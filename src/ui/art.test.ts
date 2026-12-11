@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BITE_WINDOW_MS,
+  CAST_GUARD_MS,
   cast,
   initialState,
   reel,
@@ -12,7 +13,7 @@ import { BUTTONFISH, CAT, INK, buttonfish, cat, minnow, sketch, type CatPose } f
 import {
   CAUGHT_SHOW_MS,
   METER_WINDOW_START,
-  actionMode,
+  actionView,
   approachProgress,
   describeBasket,
   meterProgress,
@@ -146,11 +147,29 @@ describe('what the scene shows', () => {
     expect(sceneView(deep, 0).target).toBe('buttonfish');
   });
 
-  it('names the button for the phase', () => {
-    expect(actionMode(start)).toBe('cast');
-    expect(actionMode(waiting)).toBe('wait');
-    expect(actionMode(biting)).toBe('reel');
-    expect(actionMode(caught)).toBe('cast');
+  it('names the button for the phase, and says when a press would do nothing', () => {
+    expect(actionView(start, 0)).toEqual({ mode: 'cast', ready: true });
+    expect(actionView(waiting, 10)).toEqual({ mode: 'wait', ready: false });
+    expect(actionView(biting, BITE_AT)).toEqual({ mode: 'reel', ready: true });
+    // Just after a catch Cast is held back, so a double tap on Reel is safe.
+    const at = BITE_AT + 100;
+    expect(actionView(caught, at + CAST_GUARD_MS - 1)).toEqual({ mode: 'cast', ready: false });
+    expect(actionView(caught, at + CAST_GUARD_MS)).toEqual({ mode: 'cast', ready: true });
+    // After a miss Cast is ready at once.
+    const missedAt = BITE_AT + BITE_WINDOW_MS;
+    expect(actionView(tick(biting, missedAt), missedAt)).toEqual({ mode: 'cast', ready: true });
+  });
+
+  it('reduced motion: the meter and the fish shadow jump, they do not glide', () => {
+    expect(meterProgress(waiting, BITE_AT / 2, true)).toBe(0);
+    expect(meterProgress(waiting, BITE_AT - 1, true)).toBe(0);
+    expect(meterProgress(biting, BITE_AT, true)).toBeCloseTo(METER_WINDOW_START);
+    expect(meterProgress(biting, BITE_AT + 400, true)).toBeCloseTo(METER_WINDOW_START);
+    expect(meterProgress(biting, BITE_AT + 500, true)).toBeCloseTo(METER_WINDOW_START + 0.1);
+    expect(meterProgress(biting, BITE_AT + 1999, true)).toBeCloseTo(METER_WINDOW_START + 0.3);
+    expect(approachProgress(waiting, BITE_AT / 2, true)).toBe(0);
+    expect(approachProgress(waiting, BITE_AT - 1, true)).toBe(0);
+    expect(approachProgress(biting, BITE_AT, true)).toBe(1);
   });
 
   it('runs the bite meter up to the window, then through it', () => {

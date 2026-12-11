@@ -16,10 +16,12 @@ import {
   fillOrder,
   initialState,
   isSpotOpen,
+  press,
   reel,
   rollWaitMs,
   selectSpot,
   sellBasket,
+  shownAction,
   tick,
   type GameState,
   type Rng,
@@ -238,6 +240,64 @@ describe('casting and reeling', () => {
     expect(cast(caught, at + 100, half)).toBe(caught);
     expect(reel(caught, at + 100)).toBe(caught);
     expect(cast(caught, at + CAST_GUARD_MS, half).phase.kind).toBe('waiting');
+  });
+});
+
+describe('pressing the main button', () => {
+  // The button is redrawn once a frame, so a press can arrive after the
+  // state has moved on. The press must do what the button showed.
+  const waiting = cast(initialState(), 0, half);
+  const biting = tick(waiting, MID_WAIT);
+  const windowEnd = MID_WAIT + BITE_WINDOW_MS;
+
+  it('shows Cast, then Wait, then Reel', () => {
+    expect(shownAction(initialState())).toBe('cast');
+    expect(shownAction(waiting)).toBe('wait');
+    expect(shownAction(biting)).toBe('reel');
+    expect(shownAction(reel(biting, MID_WAIT + 10))).toBe('cast');
+  });
+
+  it('Cast casts', () => {
+    expect(press(initialState(), 'cast', 0, half)).toEqual(waiting);
+  });
+
+  it('Wait pressed just as the bite begins shows the bite; it does not catch', () => {
+    const after = press(waiting, 'wait', MID_WAIT + 5, half);
+    expect(after.phase.kind).toBe('biting');
+    expect(after.basket.minnow).toBe(0);
+    expect(after.lastOutcome).toBeNull();
+    // Now the button shows Reel, and the next press catches.
+    expect(press(after, 'reel', MID_WAIT + 300, half).basket.minnow).toBe(1);
+  });
+
+  it('Wait pressed during the wait changes nothing', () => {
+    expect(press(waiting, 'wait', 100, half)).toBe(waiting);
+  });
+
+  it('Reel inside the window catches', () => {
+    expect(press(biting, 'reel', windowEnd - 1, half).basket.minnow).toBe(1);
+  });
+
+  it('Reel pressed just as the window closes is a miss, and does not cast again', () => {
+    for (const late of [windowEnd, windowEnd + 40]) {
+      const after = press(biting, 'reel', late, half);
+      expect(after.phase).toEqual({ kind: 'idle' });
+      expect(after.lastOutcome).toEqual({ kind: 'missed', at: windowEnd });
+      expect(after.basket.minnow).toBe(0);
+    }
+  });
+
+  it('Cast pressed straight after a catch does nothing until the guard has passed', () => {
+    const at = MID_WAIT + 50;
+    const caught = press(biting, 'reel', at, half);
+    expect(caught.basket.minnow).toBe(1);
+    expect(press(caught, 'cast', at + CAST_GUARD_MS - 1, half)).toBe(caught);
+    expect(press(caught, 'cast', at + CAST_GUARD_MS, half).phase.kind).toBe('waiting');
+  });
+
+  it('Cast pressed straight after a miss casts at once', () => {
+    const missed = press(biting, 'reel', windowEnd, half);
+    expect(press(missed, 'cast', windowEnd, half).phase.kind).toBe('waiting');
   });
 });
 

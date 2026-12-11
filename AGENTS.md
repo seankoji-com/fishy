@@ -21,6 +21,7 @@ Run lint, typecheck, format:check, test and build before you hand work back. CI 
 
 - Game rules live in `src/game/` and stay pure. They take the state, the time and a random source as arguments. Do not call `Date.now`, `Math.random`, timers, the DOM or storage from there.
 - Every acceptance criterion in issue #1 has a unit test in `src/game/rules.test.ts`. A change to prices, the bite window or the purchases needs those tests updated in the same change.
+- The main button does what it showed when it was pressed. Send its presses through `press()` in `src/game/rules.ts` with the action that was on screen, because the game can move on between two frames.
 - Wrap every `localStorage` access in try/catch. The game must play with storage blocked.
 - Every control is a real `<button>`. Mark an unavailable one with `aria-disabled`, not `disabled`, so it keeps the keyboard focus and can say why it is unavailable.
 - `.github/workflows/call-reusable-pr-gatekeeper.yml` is the organisation's shared gatekeeper workflow, copied in unchanged. Do not edit it here.

@@ -2,8 +2,8 @@
  * What the screen should show for a given state and time. Pure, so the
  * pose rules can be tested without a browser.
  */
-import type { Basket, FishId, GameState, SpotId } from '../game/rules';
-import { SPOT_FISH } from '../game/rules';
+import type { ActionKind, Basket, FishId, GameState, SpotId } from '../game/rules';
+import { SPOT_FISH, canCast, shownAction } from '../game/rules';
 import type { CatPose } from './art';
 
 /** How long the cat holds a catch up before it goes back to standing. */
@@ -12,7 +12,7 @@ export const CAUGHT_SHOW_MS = 2200;
 export const METER_WINDOW_START = 0.6;
 
 export type LineState = 'none' | 'waiting' | 'biting';
-export type ActionMode = 'cast' | 'wait' | 'reel';
+export type ActionMode = ActionKind;
 
 export interface SceneView {
   readonly pose: CatPose;
@@ -52,35 +52,52 @@ export function sceneView(state: GameState, now: number): SceneView {
   };
 }
 
-export function actionMode(state: GameState): ActionMode {
-  if (state.phase.kind === 'biting') return 'reel';
-  return state.phase.kind === 'waiting' ? 'wait' : 'cast';
+export interface ActionView {
+  readonly mode: ActionMode;
+  /** False while a press would do nothing: during the wait, and just after a catch. */
+  readonly ready: boolean;
 }
+
+/** What the main button shows, and whether pressing it does anything yet. */
+export function actionView(state: GameState, now: number): ActionView {
+  const mode = shownAction(state);
+  const ready = mode === 'reel' || (mode === 'cast' && canCast(state, now));
+  return { mode, ready };
+}
+
+/** In reduced motion the bite meter moves in this many jumps, not a glide. */
+const CALM_METER_STEPS = 4;
 
 /**
  * Position of the marker on the bite meter, 0 to 1. The wait before the bite
  * fills the first part; the bite window fills the highlighted rest.
+ *
+ * With `calm` set (reduced motion) the marker does not glide. It stays put
+ * during the wait, jumps to the window at the bite, and counts the window
+ * down in a few steps.
  */
-export function meterProgress(state: GameState, now: number): number {
+export function meterProgress(state: GameState, now: number, calm = false): number {
   const phase = state.phase;
   if (phase.kind === 'waiting') {
-    return METER_WINDOW_START * fraction(now, phase.castAt, phase.biteAt);
+    return calm ? 0 : METER_WINDOW_START * fraction(now, phase.castAt, phase.biteAt);
   }
   if (phase.kind === 'biting') {
-    return (
-      METER_WINDOW_START + (1 - METER_WINDOW_START) * fraction(now, phase.biteAt, phase.endsAt)
-    );
+    const through = fraction(now, phase.biteAt, phase.endsAt);
+    const shown = calm ? Math.floor(through * CALM_METER_STEPS) / CALM_METER_STEPS : through;
+    return METER_WINDOW_START + (1 - METER_WINDOW_START) * shown;
   }
   return 0;
 }
 
 /**
  * How close the fish shadow is to the bobber: 0 when the line lands, 1 at
- * the bite. Null when no line is in the water.
+ * the bite. Null when no line is in the water. With `calm` set (reduced
+ * motion) the shadow holds still during the wait and is at the bobber for
+ * the bite.
  */
-export function approachProgress(state: GameState, now: number): number | null {
+export function approachProgress(state: GameState, now: number, calm = false): number | null {
   const phase = state.phase;
-  if (phase.kind === 'waiting') return fraction(now, phase.castAt, phase.biteAt);
+  if (phase.kind === 'waiting') return calm ? 0 : fraction(now, phase.castAt, phase.biteAt);
   if (phase.kind === 'biting') return 1;
   return null;
 }

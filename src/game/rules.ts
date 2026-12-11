@@ -124,7 +124,8 @@ export function cast(state: GameState, now: number, rng: Rng): GameState {
  * Reel in. Inside the bite window this catches the fish that lives at the
  * selected spot. Before the bite it does nothing, so an early or double tap
  * costs the player nothing. After the window the bite has already been
- * missed.
+ * missed. The page calls this through `press`, which only reels when the
+ * button showed Reel.
  */
 export function reel(state: GameState, now: number): GameState {
   const current = tick(state, now);
@@ -137,6 +138,31 @@ export function reel(state: GameState, now: number): GameState {
     caught: addFish(current.caught, fish, 1),
     lastOutcome: { kind: 'caught', fish, at: now },
   };
+}
+
+/** What the one main button offers: Cast, Wait or Reel. */
+export type ActionKind = 'cast' | 'wait' | 'reel';
+
+/** The action the main button shows for a state. */
+export function shownAction(state: GameState): ActionKind {
+  if (state.phase.kind === 'biting') return 'reel';
+  return state.phase.kind === 'waiting' ? 'wait' : 'cast';
+}
+
+/**
+ * Press the main button. `shown` is the action the button showed when the
+ * player pressed it, which can lag the clock by a frame. The press does that
+ * action and nothing else:
+ *
+ * - "Wait" never catches a fish, even if the bite began since the last frame.
+ * - "Reel" pressed after the window has closed is a miss. It does not also
+ *   start a new cast.
+ * - "Cast" does nothing during the short guard after a catch.
+ */
+export function press(state: GameState, shown: ActionKind, now: number, rng: Rng): GameState {
+  if (shown === 'cast') return cast(state, now, rng);
+  if (shown === 'reel') return reel(state, now);
+  return tick(state, now);
 }
 
 function addFish(basket: Basket, fish: FishId, count: number): Basket {

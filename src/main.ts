@@ -2,6 +2,7 @@ import '@fontsource/gochi-hand/latin-400.css';
 import './styles.css';
 
 import { createGameClock } from './game/clock';
+import { hintFor, type Hint } from './game/hints';
 import {
   PURCHASE_COST,
   STALL_ORDER,
@@ -9,15 +10,15 @@ import {
   buy,
   canBuy,
   canFillOrder,
-  cast,
   fillOrder,
   initialState,
   isSpotOpen,
   owns,
-  reel,
+  press,
   selectSpot,
   sellBasket,
   tick,
+  type ActionKind,
   type GameState,
   type PurchaseId,
   type SpotId,
@@ -44,13 +45,19 @@ let state: GameState = loadGame(storage) ?? initialState();
 let saved = JSON.stringify(toSave(state));
 let notice: { text: string; until: number } | null = null;
 
+// Screen reader news. What happened is collected in `news` and read out with
+// the next hint, in one message, so nothing is said twice.
+let news: string[] = [];
+let spoken: Hint = hintFor(state, clock.now());
+
 const app = createApp(document, {
-  action: primaryAction,
+  action(shown: ActionKind) {
+    commit(press(state, shown, clock.now(), Math.random));
+  },
   sell() {
     if (basketCount(state.basket) === 0) return say('Catch a fish first!');
     const before = state.coins;
-    commit(sellBasket(state));
-    gained(before, 'Sold your fish');
+    commit(sellBasket(state), (next) => gained(before, next, 'Sold your fish'));
   },
   order() {
     if (!canFillOrder(state)) {
@@ -58,21 +65,22 @@ const app = createApp(document, {
       return say(`The order needs ${missing} more ${missing === 1 ? 'minnow' : 'minnows'}.`);
     }
     const before = state.coins;
-    commit(fillOrder(state));
-    gained(before, 'Stall order filled');
+    commit(fillOrder(state), (next) => gained(before, next, 'Stall order filled'));
   },
   buy(item: PurchaseId) {
     if (owns(state, item)) return;
     if (!canBuy(state, item)) {
-      return say(`Save ${PURCHASE_COST[item] - state.coins} more coins first.`);
+      const short = PURCHASE_COST[item] - state.coins;
+      return say(`Save ${short} more ${short === 1 ? 'coin' : 'coins'} first.`);
     }
-    commit(buy(state, item));
+    commit(buy(state, item), () => {
+      news.push(
+        item === 'stall'
+          ? 'You bought the Fish Stall. It has an order: 2 minnows for 6 coins.'
+          : 'You bought the Longer Rod. The deep spot is open.',
+      );
+    });
     app.showScene();
-    app.announce(
-      item === 'stall'
-        ? 'You bought the Fish Stall. It has an order: 2 minnows for 6 coins.'
-        : 'You bought the Longer Rod. The deep spot is open.',
-    );
   },
   spot(id: SpotId) {
     if (!isSpotOpen(state, id)) return say('The Longer Rod opens the deep spot.');
@@ -83,51 +91,47 @@ const app = createApp(document, {
       if (current.spot !== id) say('Finish this cast first.');
       return;
     }
-    commit(selectSpot(current, id, now));
+    commit(selectSpot(current, id, now), (next) => {
+      if (next.spot === id) news.push(id === 'deep' ? 'Deep spot chosen.' : 'Near spot chosen.');
+    });
   },
   reset() {
     clearSave(storage);
     notice = null;
-    commit(initialState());
-    app.announce('Started over.');
+    commit(initialState(), () => news.push('Started over.'));
   },
 });
 
-function primaryAction(): void {
-  const now = clock.now();
-  const before = tick(state, now);
-  const after = before.phase.kind === 'idle' ? cast(before, now, Math.random) : reel(before, now);
-  commit(after);
-}
-
+/** Show a short message in place of the hint, and read it out. */
 function say(text: string): void {
   notice = { text, until: clock.now() + NOTICE_MS };
-  app.announce(text);
+  news.push(text);
   render();
 }
 
-function gained(coinsBefore: number, what: string): void {
-  const amount = state.coins - coinsBefore;
+function gained(coinsBefore: number, next: GameState, what: string): void {
+  const amount = next.coins - coinsBefore;
   if (amount <= 0) return;
   app.showGain(amount);
-  app.announce(`${what}: ${countCoins(amount)}. You have ${countCoins(state.coins)}.`);
+  news.push(`${what}: ${countCoins(amount)}. You have ${countCoins(next.coins)}.`);
 }
 
-/** Take a new state: announce what the cast came to, save, and redraw. */
-function commit(next: GameState): void {
+/**
+ * Take a new state: note what happened, save, and redraw. `onChange` runs
+ * only if the state really changed, before the redraw.
+ */
+function commit(next: GameState, onChange?: (next: GameState) => void): void {
   if (next === state) return;
   const previous = state;
   state = next;
 
   const outcome = next.lastOutcome;
-  if (outcome && outcome !== previous.lastOutcome) {
-    app.announce(
-      outcome.kind === 'caught'
-        ? `You caught a ${FISH_NAME[outcome.fish]}!`
-        : 'It got away. Cast again.',
-    );
+  if (outcome?.kind === 'caught' && outcome !== previous.lastOutcome) {
+    news.push(`You caught a ${FISH_NAME[outcome.fish]}!`);
   }
+  // A miss needs no news of its own: the hint says "It got away!".
   if (next.phase.kind !== previous.phase.kind) notice = null;
+  onChange?.(next);
 
   const snapshot = JSON.stringify(toSave(next));
   if (snapshot !== saved) {
@@ -140,7 +144,26 @@ function commit(next: GameState): void {
 function render(): void {
   const now = clock.now();
   if (notice && now >= notice.until) notice = null;
-  app.update(state, now, notice?.text ?? null);
+  const hint = hintFor(state, now);
+  app.update(state, now, hint, notice?.text ?? null);
+  speak(hint);
+}
+
+function speak(hint: Hint): void {
+  const changed = hint.text !== spoken.text;
+  const parts = news;
+  news = [];
+  if (changed) {
+    // A bite lasts two seconds, so it interrupts. Everything else is polite.
+    app.alert(hint.id === 'reel' ? hint.text : '');
+    // After "It got away!" the plain hint returns; that is not news.
+    const settling =
+      (spoken.id === 'missed' && hint.id === 'cast') ||
+      (spoken.id === 'missed-wait' && hint.id === 'wait');
+    if (hint.id !== 'reel' && !settling) parts.push(hint.text);
+    spoken = hint;
+  }
+  if (parts.length > 0) app.announce(parts.join(' '));
 }
 
 function frame(): void {
@@ -167,7 +190,7 @@ document.addEventListener('keydown', (event) => {
   }
   if (onControl || event.altKey || event.ctrlKey || event.metaKey) return;
   event.preventDefault();
-  primaryAction();
+  app.pressAction();
 });
 
 if (document.hidden) clock.pause();

@@ -316,6 +316,10 @@ async function extras(browser, url) {
     viewport: { width: 390, height: 844 },
     reducedMotion: 'reduce',
   });
+  // Make every wait the longest one, so there is time to watch it.
+  await calm.addInitScript(() => {
+    Math.random = () => 0.999;
+  });
   const calmPage = await calm.newPage();
   await calmPage.goto(url);
   await calmPage.locator('#action').click();
@@ -324,6 +328,30 @@ async function extras(browser, url) {
     return bob ? getComputedStyle(bob).animationName : 'missing';
   });
   check(animation === 'none', 'reduced motion: the bobber does not animate');
+  const moving = () =>
+    calmPage.evaluate(() => ({
+      shadow: document.querySelector('[data-layer="approach"]')?.getAttribute('transform'),
+      marker: document.querySelector('#meter-marker')?.style.getPropertyValue('--progress'),
+    }));
+  const early = await moving();
+  await calmPage.waitForTimeout(1500);
+  const later = await moving();
+  check(
+    Boolean(early.shadow) && early.shadow === later.shadow,
+    'reduced motion: the fish shadow holds still during the wait',
+  );
+  check(
+    early.marker === later.marker,
+    'reduced motion: the meter fish holds still during the wait',
+  );
+  await calmPage.waitForFunction(
+    () => document.querySelector('#action')?.getAttribute('data-mode') === 'reel',
+  );
+  const atBite = await moving();
+  check(
+    atBite.shadow !== later.shadow && atBite.marker !== later.marker,
+    'reduced motion: the bite still shows on the shadow and the meter',
+  );
   await calm.close();
 
   // The game must play with storage blocked.
@@ -348,6 +376,122 @@ async function extras(browser, url) {
   await blocked.close();
 }
 
+/**
+ * The button is redrawn once a frame, so a press can land after the game has
+ * moved on but before the player has seen it. These checks hold the frames
+ * back across each boundary and press the button as it still looks.
+ */
+async function boundaries(browser, url) {
+  console.log('\nPresses between frames');
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await context.addInitScript(() => {
+    // Every wait is the shortest one: the bite comes 1200 ms after the cast.
+    Math.random = () => 0;
+    const draw = window.requestAnimationFrame.bind(window);
+    let frozen = false;
+    const held = [];
+    window.requestAnimationFrame = (callback) => {
+      if (!frozen) return draw(callback);
+      held.push(callback);
+      return 0;
+    };
+    window.frames_ = {
+      freeze() {
+        frozen = true;
+      },
+      thaw() {
+        frozen = false;
+        for (const callback of held.splice(0)) draw(callback);
+      },
+    };
+  });
+  const page = await context.newPage();
+  await page.goto(url);
+  await page.waitForTimeout(300);
+
+  // Press "Wait…" 90 ms after the bite began, with no frame drawn since.
+  const onset = await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const button = document.querySelector('#action');
+        const castAt = performance.now();
+        button.click();
+        setTimeout(() => window.frames_.freeze(), 1100);
+        setTimeout(() => {
+          const shown = button.dataset.mode;
+          button.click();
+          resolve({
+            castAt,
+            shown,
+            after: button.dataset.mode,
+            basket: document.querySelector('#basket .sr-only').textContent,
+          });
+          window.frames_.thaw();
+        }, 1290);
+      }),
+  );
+  check(onset.shown === 'wait', 'the button still showed Wait when the bite began');
+  check(
+    onset.after === 'reel' && onset.basket === 'Basket: empty',
+    'pressing Wait as the bite begins shows Reel and does not catch the fish',
+  );
+
+  // Press "Reel!" 40 ms after the window closed, with no frame drawn since.
+  const expiry = await page.evaluate(
+    (castAt) =>
+      new Promise((resolve) => {
+        const button = document.querySelector('#action');
+        const until = (ms) => Math.max(0, castAt + ms - performance.now());
+        setTimeout(() => window.frames_.freeze(), until(3050));
+        setTimeout(() => {
+          const shown = button.dataset.mode;
+          button.click();
+          resolve({
+            shown,
+            after: button.dataset.mode,
+            hint: document.querySelector('#hint').textContent,
+            basket: document.querySelector('#basket .sr-only').textContent,
+          });
+          window.frames_.thaw();
+        }, until(3240));
+      }),
+    onset.castAt,
+  );
+  check(expiry.shown === 'reel', 'the button still showed Reel when the window closed');
+  check(
+    expiry.after === 'cast' && expiry.hint === 'It got away! Cast again.',
+    'pressing Reel just too late is a miss and does not cast again',
+  );
+  check(expiry.basket === 'Basket: empty', 'the late Reel caught nothing');
+
+  // After a catch Cast is not ready for a moment, and says so.
+  const action = page.locator('#action');
+  await action.click();
+  await page.waitForFunction(
+    () => document.querySelector('#action')?.getAttribute('data-mode') === 'reel',
+  );
+  const doubleTap = await page.evaluate(() => {
+    const button = document.querySelector('#action');
+    button.click();
+    const first = { mode: button.dataset.mode, disabled: button.getAttribute('aria-disabled') };
+    button.click();
+    return { first, second: button.dataset.mode };
+  });
+  check(
+    doubleTap.first.mode === 'cast' && doubleTap.first.disabled === 'true',
+    'straight after a catch Cast is marked not ready',
+  );
+  check(doubleTap.second === 'cast', 'a double tap on Reel does not cast again');
+  await page.waitForFunction(
+    () => document.querySelector('#action')?.getAttribute('aria-disabled') === 'false',
+    undefined,
+    { timeout: 1500 },
+  );
+  await action.click();
+  check((await action.getAttribute('data-mode')) === 'wait', 'Cast works once it is ready again');
+  await context.close();
+}
+
 await mkdir(shots, { recursive: true });
 const server = await serve();
 const address = server.address();
@@ -365,6 +509,7 @@ try {
     await stallFirst(browser, url, viewport, label);
     await rodFirst(browser, url, viewport, label);
   }
+  await boundaries(browser, url);
   await extras(browser, url);
 } finally {
   await browser.close();

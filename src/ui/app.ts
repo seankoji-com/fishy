@@ -3,7 +3,7 @@
  * the dock and the shop. `update` is safe to call every frame; it only
  * touches the DOM where something has changed.
  */
-import { hintFor } from '../game/hints';
+import type { Hint } from '../game/hints';
 import {
   PURCHASE_COST,
   STALL_ORDER,
@@ -20,7 +20,7 @@ import {
 import { buttonfish, coin, icon, minnow, rodIcon, stallIcon } from './art';
 import { createScene } from './scene';
 import {
-  actionMode,
+  actionView,
   approachProgress,
   countCoins,
   countFish,
@@ -31,7 +31,8 @@ import {
 } from './view';
 
 export interface AppHandlers {
-  action(): void;
+  /** The main button was pressed while it showed `shown`. */
+  action(shown: ActionMode): void;
   sell(): void;
   order(): void;
   buy(item: PurchaseId): void;
@@ -41,11 +42,18 @@ export interface AppHandlers {
 
 export interface App {
   /** `notice` is a short message that replaces the hint while it is set. */
-  update(state: GameState, now: number, notice: string | null): void;
+  update(state: GameState, now: number, hint: Hint, notice: string | null): void;
+  /** Press the main button, as a click on it would. */
+  pressAction(): void;
   /** Show "+6" by the purse. */
   showGain(amount: number): void;
-  /** Tell screen reader users what just happened. */
+  /** Tell screen reader users what just happened, when they are next free. */
   announce(message: string): void;
+  /**
+   * Tell screen reader users something that cannot wait, such as a bite.
+   * An empty message clears it, so the same words can be said again later.
+   */
+  alert(message: string): void;
   /** Bring the dock back into view, for when the player was down in the shop. */
   showScene(): void;
 }
@@ -94,6 +102,7 @@ export function createApp(root: Document, handlers: AppHandlers): App {
   const order = need<HTMLButtonElement>(root, '#order');
   const orderDetail = need<HTMLElement>(root, '#order-detail');
   const status = need<HTMLElement>(root, '#status');
+  const urgent = need<HTMLElement>(root, '#alert');
   const reset = need<HTMLButtonElement>(root, '#reset');
   const confirm = need<HTMLElement>(root, '#reset-confirm');
   const resetYes = need<HTMLButtonElement>(root, '#reset-yes');
@@ -148,7 +157,12 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     setAttr(key, element, 'aria-disabled', String(disabled));
   }
 
-  action.addEventListener('click', () => handlers.action());
+  // A press does what the button showed when it was pressed. The state may
+  // have moved on since the last frame; the player has not seen that yet.
+  let shownMode: ActionMode = 'cast';
+  action.addEventListener('click', () => handlers.action(shownMode));
+
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   sell.addEventListener('click', () => handlers.sell());
   order.addEventListener('click', () => handlers.order());
   items.stall.button.addEventListener('click', () => handlers.buy('stall'));
@@ -223,13 +237,14 @@ export function createApp(root: Document, handlers: AppHandlers): App {
   }
 
   return {
-    update(state, now, notice) {
+    update(state, now, current, notice) {
       setText('coins', coins, String(state.coins));
       setText('coins-unit', coinsUnit, state.coins === 1 ? 'coin' : 'coins');
 
+      const calm = reducedMotion.matches;
       const view = sceneView(state, now);
       scene.update(view);
-      scene.frame(view, approachProgress(state, now));
+      scene.frame(view, approachProgress(state, now, calm));
       setAttr(
         'scene',
         sceneArt,
@@ -243,19 +258,19 @@ export function createApp(root: Document, handlers: AppHandlers): App {
               : `The cat is fishing at the ${view.spot} spot.`,
       );
 
-      const current = hintFor(state, now);
       const showNotice = notice !== null && current.id !== 'reel';
       setText('hint', hint, showNotice ? notice : current.text);
       setAttr('hint', hint, 'data-hint', showNotice ? 'notice' : current.id);
 
-      const mode = actionMode(state);
+      const { mode, ready } = actionView(state, now);
+      shownMode = mode;
       setAttr('action', action, 'data-mode', mode);
       setText('action', action, ACTION_LABEL[mode]);
-      setDisabled('action', action, mode === 'wait');
+      setDisabled('action', action, !ready);
 
       setAttr('meter', meter, 'data-line', view.line);
       setHtml('marker', marker, fishIcon(view.target, 'icon'));
-      const progress = Math.round(meterProgress(state, now) * 1000) / 10;
+      const progress = Math.round(meterProgress(state, now, calm) * 1000) / 10;
       if (changed('marker@left', String(progress))) {
         marker.style.setProperty('--progress', String(progress / 100));
       }
@@ -302,6 +317,10 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       }
     },
 
+    pressAction() {
+      handlers.action(shownMode);
+    },
+
     showGain(amount) {
       gain.textContent = `+${amount}`;
       gain.classList.remove('is-on');
@@ -318,10 +337,13 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       status.textContent = status.textContent === message ? message + NBSP : message;
     },
 
+    alert(message) {
+      if (urgent.textContent !== message) urgent.textContent = message;
+    },
+
     showScene() {
       if (sceneArt.getBoundingClientRect().top >= 0) return;
-      const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      window.scrollTo({ top: 0, behavior: calm ? 'auto' : 'smooth' });
+      window.scrollTo({ top: 0, behavior: reducedMotion.matches ? 'auto' : 'smooth' });
     },
   };
 }
