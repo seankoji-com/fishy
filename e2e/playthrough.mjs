@@ -67,6 +67,12 @@ function player(page, label) {
   const hint = () => page.locator('#hint').textContent();
   /** Screenshot from the top of the page, where the dock is. */
   async function shot(name) {
+    // The script plays faster than a person. Let the short pause after a
+    // catch pass, so the picture shows what a player would be looking at.
+    await page.waitForFunction(() => {
+      const button = document.querySelector('#action');
+      return button?.dataset.mode !== 'cast' || button.getAttribute('aria-disabled') === 'false';
+    });
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
     await page.screenshot({ path: join(shots, `${label}-${name}.png`) });
   }
