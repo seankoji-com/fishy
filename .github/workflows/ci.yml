@@ -20,3 +20,17 @@ jobs:
     with:
       package-manager: pnpm
       runner-json: '["ubuntu-latest"]'
+
+  # Posts the required context `gatekeeper / all-checks-passed` from this
+  # workflow's own job results (org "Native CI result" pattern). Keep the job ID
+  # `gatekeeper`, no `name:`, `if: always()`, and list every validation job in
+  # both `needs` and `expected_jobs`. The pin is the org-approved commit.
+  gatekeeper:
+    needs: [node]
+    if: always()
+    permissions: {}
+    uses: seankoji-com/.github/.github/workflows/reusable-ci-result.yml@acb92fea5f8af95c4b179627e40a47b7f6080bb0
+    with:
+      needs_json: ${{ toJSON(needs) }}
+      expected_jobs: '["node"]'
+      runner-json: '["ubuntu-latest"]'

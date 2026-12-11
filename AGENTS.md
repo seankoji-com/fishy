@@ -24,7 +24,7 @@ Run lint, typecheck, format:check, test and build before you hand work back. CI 
 - The main button does what it showed when the press began. The game can move on between two frames, and between a finger going down and coming back up. Send presses through `press()` in `src/game/rules.ts` with the `ShownAction` that was on screen at that moment. A button drawn as not ready does nothing. Each pointer and the keyboard keep their own note of what their press began on, so presses that overlap cannot swap them. `pnpm e2e` checks each boundary on a clock it drives by hand; keep those checks when you change the button.
 - Wrap every `localStorage` access in try/catch. The game must play with storage blocked.
 - Every control is a real `<button>`. Mark an unavailable one with `aria-disabled`, not `disabled`, so it keeps the keyboard focus and can say why it is unavailable.
-- `.github/workflows/call-reusable-pr-gatekeeper.yml` is the organisation's shared gatekeeper workflow, copied in unchanged. Do not edit it here.
+- The `gatekeeper` job in `.github/workflows/ci.yml` posts the required check `gatekeeper / all-checks-passed`, using the organisation's native CI result workflow at an approved pinned commit. When you add a validation job, list it in both `needs` and `expected_jobs` of that job. Do not add another workflow that posts the same check.
 
 ## Art
 
