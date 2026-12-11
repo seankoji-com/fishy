@@ -22,7 +22,7 @@ Space or Enter casts and reels. Every control is a button you can reach with Tab
 
 ## Run it locally
 
-You need Node 22.13 or newer and [pnpm](https://pnpm.io).
+You need [pnpm](https://pnpm.io) and Node 22 (22.13 or newer), Node 24, or Node 26 or newer. The lint and test tools do not support Node 23 or 25.
 
 ```sh
 pnpm install

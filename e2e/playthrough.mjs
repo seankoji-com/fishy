@@ -436,118 +436,171 @@ async function extras(browser, url) {
 }
 
 /**
- * The button is redrawn once a frame, so a press can land after the game has
- * moved on but before the player has seen it. These checks hold the frames
- * back across each boundary and press the button as it still looks.
+ * What the player sees and what the page hears can be a moment apart. The
+ * button is redrawn once a frame, and a click only arrives when the finger or
+ * the Space key comes back up. The game can move on in between.
+ *
+ * These checks run the page on a clock and on frames that the test drives by
+ * hand, so each press lands at an exact moment either side of a boundary. The
+ * presses themselves are real mouse and keyboard input.
  */
 async function boundaries(browser, url) {
-  console.log('\nPresses between frames');
+  console.log('\nPresses at the boundaries');
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   await context.addInitScript(() => {
     // Every wait is the shortest one: the bite comes 1200 ms after the cast.
     Math.random = () => 0;
-    const draw = window.requestAnimationFrame.bind(window);
-    let frozen = false;
-    const held = [];
-    window.requestAnimationFrame = (callback) => {
-      if (!frozen) return draw(callback);
-      held.push(callback);
-      return 0;
+    let now = 1000;
+    const queue = [];
+    performance.now = () => now;
+    window.requestAnimationFrame = (callback) => queue.push(callback);
+    const draw = () => {
+      for (const callback of queue.splice(0)) callback(now);
     };
-    window.frames_ = {
-      freeze() {
-        frozen = true;
+    window.game_ = {
+      /** Let time pass with no frame drawn. Stay under the clock's 250 ms step. */
+      pass(ms) {
+        now += ms;
       },
-      thaw() {
-        frozen = false;
-        for (const callback of held.splice(0)) draw(callback);
+      draw,
+      /** Let time pass, drawing a frame every 10 ms. */
+      play(ms) {
+        for (let left = ms; left > 0; left -= 10) {
+          now += Math.min(10, left);
+          draw();
+        }
       },
     };
   });
   const page = await context.newPage();
   await page.goto(url);
-  await page.waitForTimeout(300);
+  await page.evaluate(() => document.fonts.ready);
 
-  // Press "Wait…" 90 ms after the bite began, with no frame drawn since.
-  const onset = await page.evaluate(
-    () =>
-      new Promise((resolve) => {
-        const button = document.querySelector('#action');
-        const castAt = performance.now();
-        button.click();
-        setTimeout(() => window.frames_.freeze(), 1100);
-        setTimeout(() => {
-          const shown = button.dataset.mode;
-          button.click();
-          resolve({
-            castAt,
-            shown,
-            after: button.dataset.mode,
-            basket: document.querySelector('#basket .sr-only').textContent,
-          });
-          window.frames_.thaw();
-        }, 1290);
-      }),
-  );
-  check(onset.shown === 'wait', 'the button still showed Wait when the bite began');
+  const game = (method, ms) =>
+    page.evaluate(([name, amount]) => window.game_[name](amount), [method, ms]);
+  const look = () =>
+    page.evaluate(() => {
+      const button = document.querySelector('#action');
+      return {
+        mode: button.dataset.mode,
+        notReady: button.getAttribute('aria-disabled') === 'true',
+        hint: document.querySelector('#hint').textContent,
+        empty: document.querySelector('#basket .sr-only').textContent === 'Basket: empty',
+        status: document.querySelector('#status').textContent.trim(),
+      };
+    });
+
+  // Real input, sent straight to the middle of the button. Playwright's own
+  // click would wait for frames that this page only draws when told to.
+  const box = await page.locator('#action').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const tap = async () => {
+    await page.mouse.down();
+    await page.mouse.up();
+  };
+  await game('play', 100);
+  check((await look()).mode === 'cast', 'the hand-driven page starts on Cast');
+
+  // 1. Quick taps that land between two frames.
+  await tap(); // cast: the bite comes in 1200 ms and lasts 2000 ms
+  await game('play', 1190);
+  check((await look()).mode === 'wait', 'ten ms before the bite the button shows Wait');
+  await game('pass', 50);
+  await tap();
+  let seen = await look();
   check(
-    onset.after === 'reel' && onset.basket === 'Basket: empty',
-    'pressing Wait as the bite begins shows Reel and does not catch the fish',
+    seen.mode === 'reel' && seen.empty,
+    'a tap on Wait just after the bite began shows Reel and does not catch the fish',
   );
 
-  // Press "Reel!" 40 ms after the window closed, with no frame drawn since.
-  const expiry = await page.evaluate(
-    (castAt) =>
-      new Promise((resolve) => {
-        const button = document.querySelector('#action');
-        const until = (ms) => Math.max(0, castAt + ms - performance.now());
-        setTimeout(() => window.frames_.freeze(), until(3050));
-        setTimeout(() => {
-          const shown = button.dataset.mode;
-          button.click();
-          resolve({
-            shown,
-            after: button.dataset.mode,
-            hint: document.querySelector('#hint').textContent,
-            basket: document.querySelector('#basket .sr-only').textContent,
-          });
-          window.frames_.thaw();
-        }, until(3240));
-      }),
-    onset.castAt,
-  );
-  check(expiry.shown === 'reel', 'the button still showed Reel when the window closed');
+  await game('play', 1900);
+  check((await look()).mode === 'reel', 'ten ms before the window closes the button shows Reel');
+  await game('pass', 100);
+  await tap();
+  seen = await look();
   check(
-    expiry.after === 'cast' && expiry.hint === 'It got away! Cast again.',
-    'pressing Reel just too late is a miss and does not cast again',
+    seen.mode === 'cast' && seen.hint === 'It got away! Cast again.' && seen.empty,
+    'a tap on Reel just after the window closed is a miss and does not cast again',
   );
-  check(expiry.basket === 'Basket: empty', 'the late Reel caught nothing');
+  check(seen.status === 'It got away! Cast again.', 'the miss is read out');
 
-  // After a catch Cast is not ready for a moment, and says so.
-  const action = page.locator('#action');
-  await action.click();
-  await page.waitForFunction(
-    () => document.querySelector('#action')?.getAttribute('data-mode') === 'reel',
-  );
-  const doubleTap = await page.evaluate(() => {
-    const button = document.querySelector('#action');
-    button.click();
-    const first = { mode: button.dataset.mode, disabled: button.getAttribute('aria-disabled') };
-    button.click();
-    return { first, second: button.dataset.mode };
-  });
+  // 2. Casting again at once reads out the new wait, not the miss a second time.
+  await tap();
+  seen = await look();
   check(
-    doubleTap.first.mode === 'cast' && doubleTap.first.disabled === 'true',
-    'straight after a catch Cast is marked not ready',
+    seen.mode === 'wait' && seen.hint === 'It got away! Try again…',
+    'Cast works straight after a miss',
   );
-  check(doubleTap.second === 'cast', 'a double tap on Reel does not cast again');
-  await page.waitForFunction(
-    () => document.querySelector('#action')?.getAttribute('aria-disabled') === 'false',
-    undefined,
-    { timeout: 1500 },
+  check(seen.status === 'Wait for the dip…', 'the miss is not read out a second time');
+
+  // 3. Presses held across a boundary: down on one action, up after the next
+  //    one has been drawn.
+  await game('play', 1190);
+  await page.mouse.down();
+  await game('play', 60);
+  check((await look()).mode === 'reel', 'the bite is drawn while the mouse button is still down');
+  await page.mouse.up();
+  seen = await look();
+  check(seen.mode === 'reel' && seen.empty, 'a press that began on Wait does not catch the fish');
+
+  await game('play', 1890);
+  await page.mouse.down();
+  await game('play', 100);
+  check((await look()).mode === 'cast', 'the miss is drawn while the mouse button is still down');
+  await page.mouse.up();
+  seen = await look();
+  check(
+    seen.mode === 'cast' && seen.empty,
+    'a press that began on Reel does not cast after the miss',
   );
-  await action.click();
-  check((await action.getAttribute('data-mode')) === 'wait', 'Cast works once it is ready again');
+
+  await page.locator('#action').focus();
+  await page.keyboard.press('Enter'); // cast
+  check((await look()).mode === 'wait', 'Enter casts on the hand-driven page');
+  await game('play', 1190);
+  await page.keyboard.down('Space');
+  await game('play', 60);
+  await page.keyboard.up('Space');
+  seen = await look();
+  check(
+    seen.mode === 'reel' && seen.empty,
+    'Space held from Wait into the bite does not catch the fish',
+  );
+
+  await game('play', 1890);
+  await page.keyboard.down('Space');
+  await game('play', 100);
+  await page.keyboard.up('Space');
+  seen = await look();
+  check(seen.mode === 'cast' && seen.empty, 'Space held from Reel past the miss does not cast');
+
+  // 4. After a catch Cast is not ready for 350 ms, and says so.
+  await tap();
+  await game('play', 1250);
+  await tap(); // reel
+  seen = await look();
+  check(seen.mode === 'cast' && !seen.empty, 'a tap on Reel inside the window catches the fish');
+  check(seen.notReady, 'straight after a catch Cast is marked not ready');
+  check(seen.hint === 'Got one!', 'the hint does not ask for Cast while Cast is not ready');
+  await tap();
+  check((await look()).mode === 'cast', 'a double tap on Reel does not cast again');
+
+  await game('play', 200);
+  check((await look()).notReady, '200 ms after the catch Cast is still drawn as not ready');
+  await game('pass', 151);
+  await tap();
+  check(
+    (await look()).mode === 'cast',
+    'a tap on Cast while it is still drawn as not ready does nothing, even after 350 ms',
+  );
+  await game('draw');
+  seen = await look();
+  check(
+    !seen.notReady && seen.hint === 'Tap Cast',
+    'the next frame draws Cast as ready and asks for it',
+  );
+  await tap();
+  check((await look()).mode === 'wait', 'Cast works once it is drawn as ready');
   await context.close();
 }
 

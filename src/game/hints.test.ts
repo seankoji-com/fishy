@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { MISS_NOTICE_MS, hintFor } from './hints';
-import { BITE_WINDOW_MS, cast, initialState, reel, tick, type GameState } from './rules';
+import {
+  BITE_WINDOW_MS,
+  CAST_GUARD_MS,
+  cast,
+  initialState,
+  reel,
+  tick,
+  type GameState,
+} from './rules';
 
 const half = () => 0.5;
 const BITE_AT = 2200;
@@ -20,8 +28,12 @@ describe('hints', () => {
     const biting = tick(waiting, BITE_AT);
     expect(hintFor(biting, BITE_AT)).toEqual({ id: 'reel', text: 'Now! Tap Reel!' });
 
-    const caught = reel(biting, BITE_AT + 100);
-    expect(hintFor(caught, BITE_AT + 200).id).toBe('cast');
+    // Cast is not ready for a moment after a catch, so the hint waits too.
+    const at = BITE_AT + 100;
+    const caught = reel(biting, at);
+    expect(hintFor(caught, at)).toEqual({ id: 'caught', text: 'Got one!' });
+    expect(hintFor(caught, at + CAST_GUARD_MS - 1).id).toBe('caught');
+    expect(hintFor(caught, at + CAST_GUARD_MS)).toEqual({ id: 'cast', text: 'Tap Cast' });
   });
 
   it('says so when a fish gets away, then goes back to the next step', () => {

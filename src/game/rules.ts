@@ -143,25 +143,38 @@ export function reel(state: GameState, now: number): GameState {
 /** What the one main button offers: Cast, Wait or Reel. */
 export type ActionKind = 'cast' | 'wait' | 'reel';
 
-/** The action the main button shows for a state. */
-export function shownAction(state: GameState): ActionKind {
-  if (state.phase.kind === 'biting') return 'reel';
-  return state.phase.kind === 'waiting' ? 'wait' : 'cast';
+/** What the main button shows at one moment. */
+export interface ShownAction {
+  readonly kind: ActionKind;
+  /**
+   * False while a press does nothing: during the wait, and for the short
+   * guard after a catch. The page draws the button as unavailable then.
+   */
+  readonly ready: boolean;
+}
+
+/** What the main button shows for a state at a time. */
+export function shownAction(state: GameState, now: number): ShownAction {
+  if (state.phase.kind === 'biting') return { kind: 'reel', ready: true };
+  if (state.phase.kind === 'waiting') return { kind: 'wait', ready: false };
+  return { kind: 'cast', ready: canCast(state, now) };
 }
 
 /**
- * Press the main button. `shown` is the action the button showed when the
- * player pressed it, which can lag the clock by a frame. The press does that
- * action and nothing else:
+ * Press the main button. `shown` is what the button showed when the player
+ * began the press. The game may have moved on since: the button is redrawn
+ * once a frame, and a finger takes time to come back up. The press does what
+ * was shown and nothing else:
  *
- * - "Wait" never catches a fish, even if the bite began since the last frame.
+ * - "Wait" never catches a fish, even if the bite has begun since.
  * - "Reel" pressed after the window has closed is a miss. It does not also
  *   start a new cast.
- * - "Cast" does nothing during the short guard after a catch.
+ * - A button shown as not ready does nothing, even if it has become ready
+ *   since. The player presses again once they can see that it is.
  */
-export function press(state: GameState, shown: ActionKind, now: number, rng: Rng): GameState {
-  if (shown === 'cast') return cast(state, now, rng);
-  if (shown === 'reel') return reel(state, now);
+export function press(state: GameState, shown: ShownAction, now: number, rng: Rng): GameState {
+  if (shown.ready && shown.kind === 'cast') return cast(state, now, rng);
+  if (shown.ready && shown.kind === 'reel') return reel(state, now);
   return tick(state, now);
 }
 

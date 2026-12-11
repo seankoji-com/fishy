@@ -25,6 +25,7 @@ import {
   tick,
   type GameState,
   type Rng,
+  type ShownAction,
   type SpotId,
 } from './rules';
 
@@ -250,54 +251,95 @@ describe('pressing the main button', () => {
   const biting = tick(waiting, MID_WAIT);
   const windowEnd = MID_WAIT + BITE_WINDOW_MS;
 
+  const CAST: ShownAction = { kind: 'cast', ready: true };
+  const WAIT: ShownAction = { kind: 'wait', ready: false };
+  const REEL: ShownAction = { kind: 'reel', ready: true };
+
   it('shows Cast, then Wait, then Reel', () => {
-    expect(shownAction(initialState())).toBe('cast');
-    expect(shownAction(waiting)).toBe('wait');
-    expect(shownAction(biting)).toBe('reel');
-    expect(shownAction(reel(biting, MID_WAIT + 10))).toBe('cast');
+    expect(shownAction(initialState(), 0)).toEqual(CAST);
+    expect(shownAction(waiting, 10)).toEqual(WAIT);
+    expect(shownAction(biting, MID_WAIT)).toEqual(REEL);
+  });
+
+  it('shows Cast as not ready for the guard after a catch, and ready at once after a miss', () => {
+    const at = MID_WAIT + 10;
+    const caught = reel(biting, at);
+    expect(shownAction(caught, at)).toEqual({ kind: 'cast', ready: false });
+    expect(shownAction(caught, at + CAST_GUARD_MS - 1)).toEqual({ kind: 'cast', ready: false });
+    expect(shownAction(caught, at + CAST_GUARD_MS)).toEqual(CAST);
+    expect(shownAction(tick(biting, windowEnd), windowEnd)).toEqual(CAST);
   });
 
   it('Cast casts', () => {
-    expect(press(initialState(), 'cast', 0, half)).toEqual(waiting);
+    expect(press(initialState(), CAST, 0, half)).toEqual(waiting);
   });
 
   it('Wait pressed just as the bite begins shows the bite; it does not catch', () => {
-    const after = press(waiting, 'wait', MID_WAIT + 5, half);
+    const after = press(waiting, WAIT, MID_WAIT + 5, half);
     expect(after.phase.kind).toBe('biting');
     expect(after.basket.minnow).toBe(0);
     expect(after.lastOutcome).toBeNull();
     // Now the button shows Reel, and the next press catches.
-    expect(press(after, 'reel', MID_WAIT + 300, half).basket.minnow).toBe(1);
+    expect(press(after, REEL, MID_WAIT + 300, half).basket.minnow).toBe(1);
   });
 
   it('Wait pressed during the wait changes nothing', () => {
-    expect(press(waiting, 'wait', 100, half)).toBe(waiting);
+    expect(press(waiting, WAIT, 100, half)).toBe(waiting);
+  });
+
+  it('a press that began on Wait and ended after the bite does not catch', () => {
+    // The finger went down on "Wait…" and came up 40 ms into the bite, after
+    // a frame had already drawn "Reel!".
+    const drawn = tick(waiting, MID_WAIT + 20);
+    expect(shownAction(drawn, MID_WAIT + 20)).toEqual(REEL);
+    const after = press(drawn, WAIT, MID_WAIT + 40, half);
+    expect(after).toBe(drawn);
+    expect(after.basket.minnow).toBe(0);
   });
 
   it('Reel inside the window catches', () => {
-    expect(press(biting, 'reel', windowEnd - 1, half).basket.minnow).toBe(1);
+    expect(press(biting, REEL, windowEnd - 1, half).basket.minnow).toBe(1);
   });
 
   it('Reel pressed just as the window closes is a miss, and does not cast again', () => {
     for (const late of [windowEnd, windowEnd + 40]) {
-      const after = press(biting, 'reel', late, half);
+      const after = press(biting, REEL, late, half);
       expect(after.phase).toEqual({ kind: 'idle' });
       expect(after.lastOutcome).toEqual({ kind: 'missed', at: windowEnd });
       expect(after.basket.minnow).toBe(0);
     }
   });
 
+  it('a press that began on Reel and ended after the miss was drawn does not cast', () => {
+    const drawn = tick(biting, windowEnd + 10);
+    expect(shownAction(drawn, windowEnd + 10)).toEqual(CAST);
+    expect(press(drawn, REEL, windowEnd + 30, half)).toBe(drawn);
+  });
+
   it('Cast pressed straight after a catch does nothing until the guard has passed', () => {
     const at = MID_WAIT + 50;
-    const caught = press(biting, 'reel', at, half);
+    const caught = press(biting, REEL, at, half);
     expect(caught.basket.minnow).toBe(1);
-    expect(press(caught, 'cast', at + CAST_GUARD_MS - 1, half)).toBe(caught);
-    expect(press(caught, 'cast', at + CAST_GUARD_MS, half).phase.kind).toBe('waiting');
+    expect(press(caught, CAST, at + CAST_GUARD_MS - 1, half)).toBe(caught);
+    expect(press(caught, CAST, at + CAST_GUARD_MS, half).phase.kind).toBe('waiting');
+  });
+
+  it('Cast shown as not ready does nothing, even once the guard has passed', () => {
+    // The last frame drew Cast as unavailable. The guard ran out before the
+    // next frame, and the press landed in between.
+    const at = MID_WAIT + 50;
+    const caught = press(biting, REEL, at, half);
+    const shown = shownAction(caught, at + 200);
+    expect(shown).toEqual({ kind: 'cast', ready: false });
+    expect(press(caught, shown, at + CAST_GUARD_MS + 1, half)).toBe(caught);
+    // Once it is drawn as ready, it casts.
+    const ready = shownAction(caught, at + CAST_GUARD_MS + 1);
+    expect(press(caught, ready, at + CAST_GUARD_MS + 2, half).phase.kind).toBe('waiting');
   });
 
   it('Cast pressed straight after a miss casts at once', () => {
-    const missed = press(biting, 'reel', windowEnd, half);
-    expect(press(missed, 'cast', windowEnd, half).phase.kind).toBe('waiting');
+    const missed = press(biting, REEL, windowEnd, half);
+    expect(press(missed, CAST, windowEnd, half).phase.kind).toBe('waiting');
   });
 });
 

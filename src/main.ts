@@ -2,7 +2,7 @@ import '@fontsource/gochi-hand/latin-400.css';
 import './styles.css';
 
 import { createGameClock } from './game/clock';
-import { hintFor, type Hint } from './game/hints';
+import { WAITING, hintFor, type Hint } from './game/hints';
 import {
   PURCHASE_COST,
   STALL_ORDER,
@@ -18,7 +18,7 @@ import {
   selectSpot,
   sellBasket,
   tick,
-  type ActionKind,
+  type ShownAction,
   type GameState,
   type PurchaseId,
   type SpotId,
@@ -51,7 +51,7 @@ let news: string[] = [];
 let spoken: Hint = hintFor(state, clock.now());
 
 const app = createApp(document, {
-  action(shown: ActionKind) {
+  action(shown: ShownAction) {
     commit(press(state, shown, clock.now(), Math.random));
   },
   sell() {
@@ -160,7 +160,13 @@ function speak(hint: Hint): void {
     const settling =
       (spoken.id === 'missed' && hint.id === 'cast') ||
       (spoken.id === 'missed-wait' && hint.id === 'wait');
-    if (hint.id !== 'reel' && !settling) parts.push(hint.text);
+    if (spoken.id === 'missed' && hint.id === 'missed-wait') {
+      // The miss has been said. A cast straight after it is only a new wait.
+      parts.push(WAITING.text);
+    } else if (hint.id !== 'reel' && hint.id !== 'caught' && !settling) {
+      // "Got one!" is left out too: the catch is already in the news.
+      parts.push(hint.text);
+    }
     spoken = hint;
   }
   if (parts.length > 0) app.announce(parts.join(' '));

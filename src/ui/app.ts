@@ -12,27 +12,28 @@ import {
   canBuy,
   canFillOrder,
   owns,
+  shownAction,
+  type ActionKind,
   type FishId,
   type GameState,
   type PurchaseId,
+  type ShownAction,
   type SpotId,
 } from '../game/rules';
 import { buttonfish, coin, icon, minnow, rodIcon, stallIcon } from './art';
 import { createScene } from './scene';
 import {
-  actionView,
   approachProgress,
   countCoins,
   countFish,
   describeBasket,
   meterProgress,
   sceneView,
-  type ActionMode,
 } from './view';
 
 export interface AppHandlers {
   /** The main button was pressed while it showed `shown`. */
-  action(shown: ActionMode): void;
+  action(shown: ShownAction): void;
   sell(): void;
   order(): void;
   buy(item: PurchaseId): void;
@@ -43,7 +44,7 @@ export interface AppHandlers {
 export interface App {
   /** `notice` is a short message that replaces the hint while it is set. */
   update(state: GameState, now: number, hint: Hint, notice: string | null): void;
-  /** Press the main button, as a click on it would. */
+  /** Press the main button now, for a key pressed with no control focused. */
   pressAction(): void;
   /** Show "+6" by the purse. */
   showGain(amount: number): void;
@@ -60,7 +61,7 @@ export interface App {
 
 const NBSP = String.fromCharCode(160);
 
-const ACTION_LABEL: Readonly<Record<ActionMode, string>> = {
+const ACTION_LABEL: Readonly<Record<ActionKind, string>> = {
   cast: 'Cast',
   wait: 'Wait…',
   reel: 'Reel!',
@@ -157,10 +158,30 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     setAttr(key, element, 'aria-disabled', String(disabled));
   }
 
-  // A press does what the button showed when it was pressed. The state may
-  // have moved on since the last frame; the player has not seen that yet.
-  let shownMode: ActionMode = 'cast';
-  action.addEventListener('click', () => handlers.action(shownMode));
+  // A press does what the button showed when the press began. The click comes
+  // later, when the finger or the Space key comes back up, and by then the
+  // game may have moved on and a new frame may have redrawn the button.
+  let shown: ShownAction = { kind: 'cast', ready: false };
+  let pressBegan: ShownAction | null = null;
+  const forgetPress = (): void => {
+    pressBegan = null;
+  };
+  // Any new press anywhere drops one that never became a click. This runs
+  // first (capture), then the button notes its own press below.
+  root.addEventListener('pointerdown', forgetPress, true);
+  action.addEventListener('pointerdown', (event) => {
+    if (event.isPrimary && event.button === 0) pressBegan = shown;
+  });
+  action.addEventListener('keydown', (event) => {
+    if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) pressBegan = shown;
+  });
+  action.addEventListener('pointercancel', forgetPress);
+  action.addEventListener('blur', forgetPress);
+  action.addEventListener('click', () => {
+    const began = pressBegan ?? shown;
+    pressBegan = null;
+    handlers.action(began);
+  });
 
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   sell.addEventListener('click', () => handlers.sell());
@@ -271,11 +292,10 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       setText('hint', hint, showNotice ? notice : current.text);
       setAttr('hint', hint, 'data-hint', showNotice ? 'notice' : current.id);
 
-      const { mode, ready } = actionView(state, now);
-      shownMode = mode;
-      setAttr('action', action, 'data-mode', mode);
-      setText('action', action, ACTION_LABEL[mode]);
-      setDisabled('action', action, !ready);
+      shown = shownAction(state, now);
+      setAttr('action', action, 'data-mode', shown.kind);
+      setText('action', action, ACTION_LABEL[shown.kind]);
+      setDisabled('action', action, !shown.ready);
 
       setAttr('meter', meter, 'data-line', view.line);
       setHtml('marker', marker, fishIcon(view.target, 'icon'));
@@ -327,7 +347,8 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     },
 
     pressAction() {
-      handlers.action(shownMode);
+      pressBegan = null;
+      handlers.action(shown);
     },
 
     showGain(amount) {

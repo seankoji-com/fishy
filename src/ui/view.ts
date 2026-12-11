@@ -2,8 +2,8 @@
  * What the screen should show for a given state and time. Pure, so the
  * pose rules can be tested without a browser.
  */
-import type { ActionKind, Basket, FishId, GameState, SpotId } from '../game/rules';
-import { SPOT_FISH, canCast, shownAction } from '../game/rules';
+import type { Basket, FishId, GameState, SpotId } from '../game/rules';
+import { SPOT_FISH } from '../game/rules';
 import type { CatPose } from './art';
 
 /** How long the cat holds a catch up before it goes back to standing. */
@@ -12,7 +12,6 @@ export const CAUGHT_SHOW_MS = 2200;
 export const METER_WINDOW_START = 0.6;
 
 export type LineState = 'none' | 'waiting' | 'biting';
-export type ActionMode = ActionKind;
 
 export interface SceneView {
   readonly pose: CatPose;
@@ -50,19 +49,6 @@ export function sceneView(state: GameState, now: number): SceneView {
     line: phase === 'idle' ? 'none' : phase,
     target: SPOT_FISH[state.spot],
   };
-}
-
-export interface ActionView {
-  readonly mode: ActionMode;
-  /** False while a press would do nothing: during the wait, and just after a catch. */
-  readonly ready: boolean;
-}
-
-/** What the main button shows, and whether pressing it does anything yet. */
-export function actionView(state: GameState, now: number): ActionView {
-  const mode = shownAction(state);
-  const ready = mode === 'reel' || (mode === 'cast' && canCast(state, now));
-  return { mode, ready };
 }
 
 /** In reduced motion the bite meter moves in this many jumps, not a glide. */

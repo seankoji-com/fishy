@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   BITE_WINDOW_MS,
-  CAST_GUARD_MS,
   cast,
   initialState,
   reel,
@@ -13,7 +12,6 @@ import { BUTTONFISH, CAT, INK, buttonfish, cat, minnow, sketch, type CatPose } f
 import {
   CAUGHT_SHOW_MS,
   METER_WINDOW_START,
-  actionView,
   approachProgress,
   describeBasket,
   meterProgress,
@@ -145,19 +143,6 @@ describe('what the scene shows', () => {
     const deep: GameState = { ...start, hasRod: true, spot: 'deep' };
     expect(sceneView(start, 0).target).toBe('minnow');
     expect(sceneView(deep, 0).target).toBe('buttonfish');
-  });
-
-  it('names the button for the phase, and says when a press would do nothing', () => {
-    expect(actionView(start, 0)).toEqual({ mode: 'cast', ready: true });
-    expect(actionView(waiting, 10)).toEqual({ mode: 'wait', ready: false });
-    expect(actionView(biting, BITE_AT)).toEqual({ mode: 'reel', ready: true });
-    // Just after a catch Cast is held back, so a double tap on Reel is safe.
-    const at = BITE_AT + 100;
-    expect(actionView(caught, at + CAST_GUARD_MS - 1)).toEqual({ mode: 'cast', ready: false });
-    expect(actionView(caught, at + CAST_GUARD_MS)).toEqual({ mode: 'cast', ready: true });
-    // After a miss Cast is ready at once.
-    const missedAt = BITE_AT + BITE_WINDOW_MS;
-    expect(actionView(tick(biting, missedAt), missedAt)).toEqual({ mode: 'cast', ready: true });
   });
 
   it('reduced motion: the meter and the fish shadow jump, they do not glide', () => {
