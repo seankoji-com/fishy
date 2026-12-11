@@ -170,6 +170,11 @@ export function createApp(root: Document, handlers: AppHandlers): App {
   spots.near.button.addEventListener('click', () => handlers.spot('near'));
   spots.deep.button.addEventListener('click', () => handlers.spot('deep'));
 
+  function showScene(): void {
+    if (sceneArt.getBoundingClientRect().top >= 0) return;
+    window.scrollTo({ top: 0, behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+  }
+
   function closeConfirm(): void {
     confirm.hidden = true;
     reset.hidden = false;
@@ -183,7 +188,11 @@ export function createApp(root: Document, handlers: AppHandlers): App {
   resetNo.addEventListener('click', closeConfirm);
   resetYes.addEventListener('click', () => {
     handlers.reset();
-    closeConfirm();
+    confirm.hidden = true;
+    reset.hidden = false;
+    // A new game starts at the dock: hand the focus to Cast and show the cat.
+    action.focus({ preventScroll: true });
+    showScene();
   });
 
   let gainTimer: number | undefined;
@@ -341,9 +350,6 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       if (urgent.textContent !== message) urgent.textContent = message;
     },
 
-    showScene() {
-      if (sceneArt.getBoundingClientRect().top >= 0) return;
-      window.scrollTo({ top: 0, behavior: reducedMotion.matches ? 'auto' : 'smooth' });
-    },
+    showScene,
   };
 }

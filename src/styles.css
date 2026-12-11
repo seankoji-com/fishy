@@ -3,7 +3,6 @@
 :root {
   --ink: #18181b;
   --paper: #fcfcfa;
-  --muted: #52525b;
   --yellow: #ffe94d;
   --pink: #ff8cc0;
   --blue: #bdebfa;
@@ -301,25 +300,27 @@ p {
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 50%;
+  border-radius: 14px;
   background: transparent;
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Each button covers its ring and the words under it, so a tap on "deep"
+   counts as a tap on the deep spot. */
 .spot--near {
   left: 53.5%;
   top: 63.9%;
   width: 19%;
-  height: 15.5%;
+  height: 19.5%;
 }
 
 .spot--deep {
   left: 75.5%;
   top: 75.5%;
   width: 22%;
-  height: 15.5%;
+  height: 23.5%;
 }
 
 .spot[aria-disabled='true'] {
@@ -481,9 +482,9 @@ p {
   transform: translate(1px, 2px);
 }
 
+/* Not available: no highlighter and a dashed outline. The words stay black. */
 .btn[aria-disabled='true'] {
   --wash: transparent;
-  color: var(--muted);
   cursor: not-allowed;
 }
 

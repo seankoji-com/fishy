@@ -310,6 +310,65 @@ async function extras(browser, url) {
   await page.evaluate(() => document.fonts.ready);
   await noSidewaysScroll(page, 'no sideways scroll at 360px');
   await page.screenshot({ path: join(shots, 'phone-360-first-screen.png') });
+
+  const ink = 'rgb(24, 24, 27)';
+  const colours = await page.evaluate(() =>
+    ['#sell', '#buy-stall', '#buy-rod'].map(
+      (id) => getComputedStyle(document.querySelector(id)).color,
+    ),
+  );
+  check(
+    colours.every((colour) => colour === ink),
+    'the words on unavailable buttons stay black',
+  );
+
+  // A small phone, a player who owns the rod and is fishing the near spot.
+  await page.evaluate(() => {
+    const save = {
+      v: 1,
+      coins: 0,
+      basket: { minnow: 0, buttonfish: 0 },
+      hasStall: false,
+      hasRod: true,
+      spot: 'near',
+      caught: { minnow: 3, buttonfish: 0 },
+      ordersFilled: 0,
+    };
+    window.localStorage.setItem('fishy.save.v1', JSON.stringify(save));
+  });
+  await page.reload();
+  await page.evaluate(() => document.fonts.ready);
+  check(
+    (await page.locator('#hint').textContent()) === 'Tap the deep spot!',
+    'the hint names the deep spot',
+  );
+  /** Tap a point given in scene units (the drawing is 400 by 310). */
+  const tapScene = async (x, y) => {
+    const box = await page.locator('#scene').boundingBox();
+    await page.mouse.click(box.x + (x / 400) * box.width, box.y + (y / 310) * box.height);
+  };
+  const pressed = (id) => page.locator(id).getAttribute('aria-pressed');
+  await tapScene(346, 281);
+  check((await pressed('#spot-deep')) === 'true', 'a tap on the word "deep" picks the deep spot');
+  await tapScene(252, 244);
+  check((await pressed('#spot-near')) === 'true', 'a tap on the word "near" picks the near spot');
+
+  // Start over from the bottom of the page comes back to the dock.
+  await page.locator('#reset').scrollIntoViewIfNeeded();
+  await page.locator('#reset').click();
+  await page.locator('#reset-yes').click();
+  const backAtTop = await page
+    .waitForFunction(() => window.scrollY === 0, undefined, { timeout: 3000 })
+    .then(
+      () => true,
+      () => false,
+    );
+  check(backAtTop, 'Start over scrolls back up to the cat');
+  check(
+    await page.evaluate(() => document.activeElement?.id === 'action'),
+    'Start over hands the focus to Cast',
+  );
+  check(await page.locator('#reset').isVisible(), 'Start over is offered again afterwards');
   await small.close();
 
   const calm = await browser.newContext({
