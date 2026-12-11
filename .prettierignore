@@ -1,0 +1,7 @@
+dist/
+node_modules/
+.artifacts/
+.wrangler/
+pnpm-lock.yaml
+# The shared gatekeeper workflow is copied in unchanged; do not reformat it.
+.github/workflows/call-reusable-pr-gatekeeper.yml

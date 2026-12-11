@@ -1,0 +1,11 @@
+// Cloudflare Worker that serves the built game as static assets. There is no
+// Worker script: every request is answered from ./dist. The custom domain
+// fishy.seankoji.com is attached in Cloudflare, not here.
+{
+  "name": "fishy",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page"
+  }
+}

@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Runs `pnpm run lint`, `typecheck`, `prettier:check`, `pnpm test` and
+  # `pnpm run build` on the Node version in .nvmrc.
+  node:
+    uses: seankoji-com/.github/.github/workflows/reusable-node-ci.yml@main
+    with:
+      package-manager: pnpm
+      runner-json: '["ubuntu-latest"]'
+
+  # Posts the required context `gatekeeper / all-checks-passed` from this
+  # workflow's own job results (org "Native CI result" pattern). Keep the job ID
+  # `gatekeeper`, no `name:`, `if: always()`, and list every validation job in
+  # both `needs` and `expected_jobs`. The pin is the org-approved commit.
+  gatekeeper:
+    needs: [node]
+    if: always()
+    permissions: {}
+    uses: seankoji-com/.github/.github/workflows/reusable-ci-result.yml@acb92fea5f8af95c4b179627e40a47b7f6080bb0
+    with:
+      needs_json: ${{ toJSON(needs) }}
+      expected_jobs: '["node"]'
+      runner-json: '["ubuntu-latest"]'

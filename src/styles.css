@@ -1,0 +1,743 @@
+/* Felt-tip and highlighter: black marker on white printer paper. */
+
+:root {
+  --ink: #18181b;
+  --paper: #fcfcfa;
+  --yellow: #ffe94d;
+  --pink: #ff8cc0;
+  --blue: #bdebfa;
+  --mint: #a8ebc8;
+  --orange: #ffc772;
+  --hand: 'Gochi Hand', 'Comic Sans MS', 'Chalkboard SE', 'Comic Neue', cursive;
+  --line: 2.6px;
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--hand);
+  font-size: 18px;
+  line-height: 1.2;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+  font-weight: 400;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.page {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 6px 12px 20px;
+}
+
+/* A swipe of highlighter under a line of lettering. */
+.title,
+.panel h2,
+.hint {
+  background-image: linear-gradient(
+    transparent 52%,
+    var(--swipe, var(--yellow)) 52%,
+    var(--swipe, var(--yellow)) 94%,
+    transparent 94%
+  );
+  background-repeat: no-repeat;
+  background-position: 4px 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* Top bar                                                             */
+/* ------------------------------------------------------------------ */
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 2px 6px;
+}
+
+.title {
+  font-size: 32px;
+  line-height: 1.1;
+  padding: 0 8px 0 2px;
+  --swipe: var(--pink);
+}
+
+.purse {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 26px;
+  line-height: 1.1;
+}
+
+.purse__icon {
+  display: inline-flex;
+  font-size: 22px;
+}
+
+.purse__count {
+  min-width: 0.7em;
+  text-align: right;
+}
+
+.purse__gain {
+  position: absolute;
+  right: 100%;
+  top: 0;
+  margin-right: 12px;
+  font-size: 26px;
+  opacity: 0;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.purse__gain.is-on {
+  opacity: 1;
+  animation: rise 1.3s ease-out forwards;
+}
+
+@keyframes rise {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Layout                                                              */
+/* ------------------------------------------------------------------ */
+
+.layout {
+  display: grid;
+  gap: 14px;
+}
+
+.stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.side {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+@media (min-width: 900px) {
+  .page {
+    padding: 14px 24px 28px;
+  }
+
+  .layout {
+    grid-template-columns: minmax(0, 1fr) 380px;
+    align-items: start;
+    gap: 32px;
+  }
+
+  .side {
+    padding-top: 6px;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Scene                                                               */
+/* ------------------------------------------------------------------ */
+
+.scene {
+  position: relative;
+  width: 100%;
+  /* Leave room under the scene for the hint and the Cast button. */
+  max-width: max(300px, calc((100vh - 300px) * 400 / 310));
+  aspect-ratio: 400 / 310;
+}
+
+.scene__art {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.ink {
+  fill: none;
+  stroke: var(--ink);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ink .p {
+  fill: var(--paper);
+}
+
+.ink .k {
+  fill: var(--ink);
+}
+
+.wash {
+  mix-blend-mode: multiply;
+}
+
+.hand {
+  font-family: var(--hand);
+  fill: var(--ink);
+}
+
+/* Words on the striped water get a paper-coloured edge, drawn under the ink. */
+.hand--halo {
+  paint-order: stroke;
+  stroke: var(--paper);
+  stroke-width: 4.5px;
+  stroke-linejoin: round;
+}
+
+.ring {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 5 6;
+}
+
+.ring--on {
+  stroke-width: 2.8;
+  stroke-dasharray: none;
+}
+
+.shadow {
+  fill: var(--ink);
+  opacity: 0.2;
+}
+
+.drift {
+  animation: drift 5s ease-in-out infinite alternate;
+}
+
+.drift--late {
+  animation-delay: -2.4s;
+  animation-duration: 6.2s;
+}
+
+@keyframes drift {
+  from {
+    transform: translate(-3px, 1px);
+  }
+  to {
+    transform: translate(4px, -1px);
+  }
+}
+
+/* The bobber rocks on the line, then ducks under when a fish bites. */
+.bob {
+  transform-origin: 0 -10px;
+  animation: rock 1.9s ease-in-out infinite alternate;
+}
+
+.bob--bite {
+  transform: translateY(5px);
+  animation: duck 0.32s ease-in-out infinite alternate;
+}
+
+@keyframes rock {
+  from {
+    transform: rotate(-7deg);
+  }
+  to {
+    transform: rotate(7deg);
+  }
+}
+
+@keyframes duck {
+  from {
+    transform: translateY(3px);
+  }
+  to {
+    transform: translateY(7px);
+  }
+}
+
+.spot {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Each button covers its ring and the words under it, so a tap on "deep"
+   counts as a tap on the deep spot. */
+.spot--near {
+  left: 53.5%;
+  top: 63.9%;
+  width: 19%;
+  height: 19.5%;
+}
+
+.spot--deep {
+  left: 75.5%;
+  top: 75.5%;
+  width: 22%;
+  height: 23.5%;
+}
+
+.spot[aria-disabled='true'] {
+  cursor: not-allowed;
+}
+
+.spot:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+/* ------------------------------------------------------------------ */
+/* Hint and bite meter                                                 */
+/* ------------------------------------------------------------------ */
+
+.hint {
+  min-height: 34px;
+  padding: 0 12px;
+  font-size: 27px;
+  line-height: 34px;
+  text-align: center;
+}
+
+.hint[data-hint='reel'] {
+  --swipe: var(--pink);
+}
+
+.hint[data-hint='missed'],
+.hint[data-hint='missed-wait'],
+.hint[data-hint='notice'] {
+  --swipe: var(--blue);
+}
+
+.meter {
+  position: relative;
+  width: min(100%, 320px);
+  height: 30px;
+  isolation: isolate;
+}
+
+/* With no line in the water the meter rests: the pink and the fish fade,
+   but the lettering stays black. */
+.meter[data-line='none'] .meter__zone::before,
+.meter[data-line='none'] .meter__marker {
+  opacity: 0.4;
+}
+
+.meter::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: var(--line) solid var(--ink);
+  border-radius: 14px 18px 13px 17px / 16px 13px 17px 14px;
+  filter: url(#wob-ui);
+  pointer-events: none;
+}
+
+.meter__zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 40%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  border-left: 2px dashed var(--ink);
+}
+
+.meter__zone::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--pink);
+  border-radius: 0 16px 14px 0;
+  transform: translate(3px, 2px);
+}
+
+.meter__marker {
+  --progress: 0;
+  position: absolute;
+  top: 50%;
+  left: calc(var(--progress) * (100% - 40px));
+  width: 40px;
+  height: 24px;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.meter__marker .icon {
+  width: 36px;
+  height: 22px;
+}
+
+/* ------------------------------------------------------------------ */
+/* Buttons: every kind has its own shape as well as its own colour.    */
+/* ------------------------------------------------------------------ */
+
+.btn {
+  --shape: 12px;
+  --wash: transparent;
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  margin: 0;
+  padding: 8px 18px;
+  border: 0;
+  border-radius: var(--shape);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 22px;
+  line-height: 1.1;
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Highlighter fill, a little off the outline. */
+.btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  border-radius: inherit;
+  background: var(--wash);
+  transform: translate(3px, 2px);
+}
+
+/* Marker outline. */
+.btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border: var(--line) solid var(--ink);
+  border-radius: inherit;
+  filter: url(#wob-ui);
+}
+
+.btn:focus-visible,
+.plain:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 4px;
+}
+
+.btn:active:not([aria-disabled='true']) {
+  transform: translate(1px, 2px);
+}
+
+/* Not available: no highlighter and a dashed outline. The words stay black. */
+.btn[aria-disabled='true'] {
+  --wash: transparent;
+  cursor: not-allowed;
+}
+
+.btn[aria-disabled='true']::after {
+  border: 2px dashed #71717a;
+}
+
+.btn__sub {
+  font-size: 17px;
+}
+
+/* Cast: a blue rounded rectangle. */
+.action {
+  width: min(100%, 300px);
+  height: 68px;
+  font-size: 34px;
+  --shape: 12px 20px 10px 18px / 16px 10px 20px 12px;
+  --wash: var(--blue);
+}
+
+/* For a moment after a catch Cast is not ready: it keeps its shape and a
+   fainter wash, so the button does not flash away under the player's finger. */
+.action[data-mode='cast'][aria-disabled='true'] {
+  --wash: color-mix(in srgb, var(--blue) 45%, var(--paper));
+}
+
+.action[data-mode='cast'][aria-disabled='true']::after {
+  border: var(--line) solid var(--ink);
+}
+
+/* Reel: a pink oval. */
+.action[data-mode='reel'],
+.action[data-mode='wait'] {
+  --shape: 50%;
+}
+
+.action[data-mode='reel'] {
+  --wash: var(--pink);
+  animation: pulse 0.4s ease-in-out infinite alternate;
+}
+
+@keyframes pulse {
+  to {
+    transform: scale(1.05);
+  }
+}
+
+/* Sell: a yellow pill. */
+.sell {
+  --shape: 999px;
+  --wash: var(--yellow);
+}
+
+/* Stall order: a mint ticket with square corners. */
+.order {
+  --shape: 4px;
+  --wash: var(--mint);
+}
+
+/* Buy: an orange leaf, round on two corners. */
+.buy {
+  width: 100%;
+  --shape: 6px 26px 6px 26px;
+  --wash: var(--orange);
+}
+
+.plain {
+  min-height: 44px;
+  margin: 0;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 18px;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+/* ------------------------------------------------------------------ */
+/* Dock and shop                                                       */
+/* ------------------------------------------------------------------ */
+
+.panel {
+  position: relative;
+  isolation: isolate;
+  padding: 8px 14px 14px;
+}
+
+.panel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border: var(--line) solid var(--ink);
+  border-radius: 10px 14px 9px 13px / 13px 9px 14px 10px;
+  filter: url(#wob-ui);
+  pointer-events: none;
+}
+
+.panel h2 {
+  display: inline-block;
+  padding: 0 8px 0 2px;
+  font-size: 24px;
+}
+
+.panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 16px;
+  margin-bottom: 10px;
+}
+
+.basket {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 32px;
+  font-size: 22px;
+}
+
+.basket__fish {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.icon {
+  display: block;
+  width: 1.3em;
+  height: 1.3em;
+  overflow: visible;
+}
+
+.icon--minnow {
+  width: 40px;
+  height: 20px;
+}
+
+.icon--buttonfish {
+  width: 40px;
+  height: 32px;
+}
+
+.panel__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.panel__buttons .btn {
+  flex: 1 1 150px;
+}
+
+.shop {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 8px;
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  text-align: center;
+}
+
+.item__icon .icon {
+  width: 62px;
+  height: 56px;
+}
+
+.item h3 {
+  font-size: 23px;
+  line-height: 1.05;
+}
+
+.item__about {
+  flex: 1;
+  font-size: 17px;
+  line-height: 1.15;
+  margin-bottom: 6px;
+}
+
+/* Bought: a hand-lettered note, not a button. */
+.item__owned {
+  min-height: 52px;
+  padding: 8px 10px 0;
+  font-size: 28px;
+  rotate: -4deg;
+  background-image: linear-gradient(
+    transparent 50%,
+    var(--mint) 50%,
+    var(--mint) 82%,
+    transparent 82%
+  );
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 12px;
+  margin-top: 14px;
+}
+
+.confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 8px;
+  font-size: 19px;
+}
+
+.noscript {
+  padding: 16px;
+  font-size: 22px;
+  text-align: center;
+}
+
+/* ------------------------------------------------------------------ */
+/* Reduced motion: nothing bobs, drifts or pulses. State still shows.  */
+/* ------------------------------------------------------------------ */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .purse__gain.is-on {
+    opacity: 1;
+  }
+}

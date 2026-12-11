@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#FCFCFA" />
+    <meta
+      name="description"
+      content="Fishy: a cat catches fish, sells them at the dock and saves up for a fish stall and a longer rod."
+    />
+    <title>Fishy</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="top">
+        <h1 class="title">Fishy</h1>
+        <p class="purse">
+          <span class="purse__icon" id="purse-icon"></span>
+          <span class="purse__count" id="coins">0</span>
+          <span class="purse__unit" id="coins-unit">coins</span>
+          <span class="purse__gain" id="gain" aria-hidden="true"></span>
+        </p>
+      </header>
+
+      <main class="layout">
+        <section class="stage" aria-label="Fishing">
+          <div class="scene">
+            <svg
+              id="scene"
+              class="scene__art"
+              role="img"
+              aria-label="A cat stands on a dock by the water with a fishing rod."
+            ></svg>
+            <button type="button" class="spot spot--near" id="spot-near" aria-pressed="true">
+              <span class="sr-only" id="spot-near-label">Near spot: minnows</span>
+            </button>
+            <button type="button" class="spot spot--deep" id="spot-deep" aria-pressed="false">
+              <span class="sr-only" id="spot-deep-label">Deep spot</span>
+            </button>
+          </div>
+
+          <p class="hint" id="hint">Tap Cast</p>
+
+          <div class="meter" id="meter" aria-hidden="true">
+            <div class="meter__zone"><span>Reel!</span></div>
+            <div class="meter__marker" id="meter-marker"></div>
+          </div>
+
+          <button type="button" class="btn action" id="action" data-mode="cast">Cast</button>
+        </section>
+
+        <div class="side">
+          <section class="panel" aria-labelledby="dock-heading">
+            <div class="panel__head">
+              <h2 id="dock-heading">At the dock</h2>
+              <p class="basket" id="basket">Basket: empty</p>
+            </div>
+            <div class="panel__buttons">
+              <button type="button" class="btn sell" id="sell">
+                <span class="btn__main">Sell fish</span>
+                <span class="btn__sub" id="sell-detail"></span>
+              </button>
+              <button type="button" class="btn order" id="order" hidden>
+                <span class="btn__main">Stall order</span>
+                <span class="btn__sub" id="order-detail"></span>
+              </button>
+            </div>
+          </section>
+
+          <section class="panel" aria-labelledby="shop-heading">
+            <h2 id="shop-heading">Shop</h2>
+            <div class="shop">
+              <article class="item" id="item-stall">
+                <span class="item__icon" id="icon-stall"></span>
+                <h3>Fish Stall</h3>
+                <p class="item__about">Sell 2 minnows for 6 coins, again and again.</p>
+                <button type="button" class="btn buy" id="buy-stall"></button>
+                <p class="item__owned" id="owned-stall" hidden>Yours!</p>
+              </article>
+              <article class="item" id="item-rod">
+                <span class="item__icon" id="icon-rod"></span>
+                <h3>Longer Rod</h3>
+                <p class="item__about">Reach the deep spot. Buttonfish sell for 3 coins!</p>
+                <button type="button" class="btn buy" id="buy-rod"></button>
+                <p class="item__owned" id="owned-rod" hidden>Yours!</p>
+              </article>
+            </div>
+          </section>
+        </div>
+      </main>
+
+      <footer class="foot">
+        <button type="button" class="plain" id="reset">Start over</button>
+        <div class="confirm" id="reset-confirm" hidden>
+          <p id="reset-question">Erase your coins, fish and shops?</p>
+          <button type="button" class="plain" id="reset-yes">Yes, start over</button>
+          <button type="button" class="plain" id="reset-no">No, keep playing</button>
+        </div>
+      </footer>
+
+      <!-- Screen reader news. A bite cannot wait, so it has its own region. -->
+      <p class="sr-only" id="status" role="status"></p>
+      <p class="sr-only" id="alert" role="alert"></p>
+    </div>
+
+    <noscript>
+      <p class="noscript">Fishy needs JavaScript to play.</p>
+    </noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
