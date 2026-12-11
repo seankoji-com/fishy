@@ -176,10 +176,7 @@ async function stallFirst(browser, url, viewport, label) {
   await page.locator('#buy-stall').click();
   check((await p.coins()) === 0, 'Fish Stall costs 6 coins');
   check(await page.locator('#order').isVisible(), 'stall adds the order button');
-  check(
-    (await page.locator('#scene').innerHTML()).includes('FISH STALL'),
-    'crate becomes the stall',
-  );
+  check(/FISH<.*STALL</.test(await page.locator('#scene').innerHTML()), 'crate becomes the stall');
   await p.shot('3-after-fish-stall');
 
   await p.catchFish();
@@ -317,6 +314,27 @@ async function extras(browser, url) {
   await noSidewaysScroll(page, 'no sideways scroll at 360px');
   await page.screenshot({ path: join(shots, 'phone-360-first-screen.png') });
 
+  /** Check that every word in the drawing is at least 14 CSS px tall here. */
+  const letteringIsReadable = async (when, expected) => {
+    const words = await page.evaluate(() => {
+      const scene = document.querySelector('#scene');
+      const scale = scene.getBoundingClientRect().width / 400;
+      return [...scene.querySelectorAll('text')].map((word) => ({
+        word: word.textContent,
+        px: Math.round(parseFloat(getComputedStyle(word).fontSize) * scale * 10) / 10,
+      }));
+    });
+    const small = words.filter(({ px }) => px < 14).map(({ word, px }) => `"${word}" ${px}px`);
+    const missing = expected.filter((want) => !words.some(({ word }) => word === want));
+    check(
+      small.length === 0 && missing.length === 0,
+      `${when}: the words in the drawing are 14px or more at 360px wide` +
+        (small.length ? ` (too small: ${small.join(', ')})` : '') +
+        (missing.length ? ` (not found: ${missing.join(', ')})` : ''),
+    );
+  };
+  await letteringIsReadable('first screen', ['SELL', 'near', 'Longer Rod', 'opens this']);
+
   const ink = 'rgb(24, 24, 27)';
   const colours = await page.evaluate(() =>
     ['#sell', '#buy-stall', '#buy-rod'].map(
@@ -328,13 +346,14 @@ async function extras(browser, url) {
     'the words on unavailable buttons stay black',
   );
 
-  // A small phone, a player who owns the rod and is fishing the near spot.
+  // A small phone, a player who owns the stall and the rod, has one minnow
+  // in the basket and is fishing the near spot.
   await page.evaluate(() => {
     const save = {
       v: 1,
       coins: 0,
-      basket: { minnow: 0, buttonfish: 0 },
-      hasStall: false,
+      basket: { minnow: 1, buttonfish: 0 },
+      hasStall: true,
       hasRod: true,
       spot: 'near',
       caught: { minnow: 3, buttonfish: 0 },
@@ -348,15 +367,24 @@ async function extras(browser, url) {
     (await page.locator('#hint').textContent()) === 'Tap the deep spot!',
     'the hint names the deep spot',
   );
+  await letteringIsReadable('stall, rod and a fish', [
+    'FISH',
+    'STALL',
+    '= 6',
+    '×1',
+    'near',
+    'deep',
+  ]);
+  await page.screenshot({ path: join(shots, 'phone-360-stall-and-rod.png') });
   /** Tap a point given in scene units (the drawing is 400 by 310). */
   const tapScene = async (x, y) => {
     const box = await page.locator('#scene').boundingBox();
     await page.mouse.click(box.x + (x / 400) * box.width, box.y + (y / 310) * box.height);
   };
   const pressed = (id) => page.locator(id).getAttribute('aria-pressed');
-  await tapScene(346, 281);
+  await tapScene(346, 284);
   check((await pressed('#spot-deep')) === 'true', 'a tap on the word "deep" picks the deep spot');
-  await tapScene(252, 244);
+  await tapScene(252, 247);
   check((await pressed('#spot-near')) === 'true', 'a tap on the word "near" picks the near spot');
 
   // Start over from the bottom of the page comes back to the dock.
@@ -452,7 +480,10 @@ async function extras(browser, url) {
  */
 async function boundaries(browser, url) {
   console.log('\nPresses at the boundaries');
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+  });
   await context.addInitScript(() => {
     // Every wait is the shortest one: the bite comes 1200 ms after the cast.
     Math.random = () => 0;
@@ -491,6 +522,7 @@ async function boundaries(browser, url) {
         mode: button.dataset.mode,
         notReady: button.getAttribute('aria-disabled') === 'true',
         hint: document.querySelector('#hint').textContent,
+        basket: document.querySelector('#basket .sr-only').textContent,
         empty: document.querySelector('#basket .sr-only').textContent === 'Basket: empty',
         status: document.querySelector('#status').textContent.trim(),
       };
@@ -607,6 +639,122 @@ async function boundaries(browser, url) {
   );
   await tap();
   check((await look()).mode === 'wait', 'Cast works once it is drawn as ready');
+
+  // 5. Presses that overlap. Each press keeps its own note of what it began
+  //    on, so another key, another pointer or a move of the focus cannot
+  //    change what it does.
+  let basket = (await look()).basket;
+
+  await game('play', 1190);
+  await page.mouse.down(); // on Wait
+  await page.keyboard.press('Tab'); // the focus leaves the button
+  await game('play', 60);
+  check((await look()).mode === 'reel', 'the bite is drawn after Tab, with the mouse still down');
+  await page.mouse.up();
+  seen = await look();
+  check(
+    seen.mode === 'reel' && seen.basket === basket,
+    'mouse held from Wait, with Tab pressed meanwhile, does not catch the fish',
+  );
+
+  await game('play', 1890);
+  await page.mouse.down(); // on Reel
+  await page.keyboard.press('Tab');
+  await game('play', 100);
+  check((await look()).mode === 'cast', 'the miss is drawn after Tab, with the mouse still down');
+  await page.mouse.up();
+  seen = await look();
+  check(
+    seen.mode === 'cast' && seen.basket === basket,
+    'mouse held from Reel, with Tab pressed meanwhile, does not cast after the miss',
+  );
+
+  await tap(); // cast
+  check((await look()).mode === 'wait', 'Cast still works after those presses');
+  await game('play', 1190);
+  await page.mouse.down(); // on Wait
+  await game('play', 60);
+  await page.keyboard.down('Space'); // on Reel, while the mouse is still down
+  await page.mouse.up();
+  seen = await look();
+  check(
+    seen.mode === 'reel' && seen.basket === basket,
+    'Space going down on Reel does not let a mouse press that began on Wait catch the fish',
+  );
+  // Chromium drops the Space click once the mouse has been let go, so
+  // letting Space go does nothing here. A browser that does click would
+  // catch the fish, which is fair: that Space press began on Reel.
+  await page.keyboard.up('Space');
+  seen = await look();
+  check(
+    seen.mode === 'reel' ? seen.basket === basket : seen.basket !== basket,
+    'letting Space go afterwards does nothing, or catches the fish it began on',
+  );
+  if (seen.mode === 'reel') await tap();
+  seen = await look();
+  check(seen.mode === 'cast' && seen.basket !== basket, 'a fresh tap on Reel catches the fish');
+  basket = seen.basket;
+
+  await game('play', 400); // past the pause after the catch
+  await page.keyboard.press('Enter'); // cast
+  check((await look()).mode === 'wait', 'Enter casts after the pause');
+  await game('play', 1190);
+  await page.keyboard.down('Space'); // on Wait
+  await page.keyboard.press('Enter'); // a second key, tapped meanwhile
+  await game('play', 60);
+  await page.keyboard.up('Space');
+  seen = await look();
+  check(
+    seen.mode === 'reel' && seen.basket === basket,
+    'Space held from Wait, with Enter tapped meanwhile, does not catch the fish',
+  );
+
+  await game('play', 2000); // let that one get away
+  await page.keyboard.press('Enter'); // cast
+  check((await look()).mode === 'wait', 'Enter casts after the miss');
+  await game('play', 1190);
+  await page.keyboard.down('Space'); // on Wait
+  await page.keyboard.press('Tab'); // the focus leaves,
+  await page.keyboard.press('Shift+Tab'); // and comes back
+  await game('play', 60);
+  await page.keyboard.up('Space');
+  seen = await look();
+  check(
+    seen.mode === 'reel' && seen.basket === basket,
+    'Space held from Wait, with the focus moved away and back, does not catch the fish',
+  );
+
+  // A finger. Chromium takes touch input through its debugging channel.
+  const cdp = await context.newCDPSession(page);
+  const finger = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+  const touch = (type) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: type === 'touchEnd' ? [] : [finger],
+    });
+  /** Wait for the click that follows a lifted finger. */
+  const lifted = () => page.waitForTimeout(80);
+  await game('play', 2000); // let that one get away too
+  await touch('touchStart');
+  await touch('touchEnd');
+  await lifted();
+  check((await look()).mode === 'wait', 'a finger tap casts on the hand-driven page');
+  await game('play', 1190);
+  await touch('touchStart'); // on Wait
+  await game('play', 60);
+  check((await look()).mode === 'reel', 'the bite is drawn while the finger is still down');
+  await touch('touchEnd');
+  await lifted();
+  seen = await look();
+  check(
+    seen.mode === 'reel' && seen.basket === basket,
+    'a finger held from Wait into the bite does not catch the fish',
+  );
+  await touch('touchStart'); // on Reel
+  await touch('touchEnd');
+  await lifted();
+  seen = await look();
+  check(seen.mode === 'cast' && seen.basket !== basket, 'a finger tap on Reel catches the fish');
   await context.close();
 }
 

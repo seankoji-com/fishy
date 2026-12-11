@@ -230,6 +230,14 @@ p {
   fill: var(--ink);
 }
 
+/* Words on the striped water get a paper-coloured edge, drawn under the ink. */
+.hand--halo {
+  paint-order: stroke;
+  stroke: var(--paper);
+  stroke-width: 4.5px;
+  stroke-linejoin: round;
+}
+
 .ring {
   fill: none;
   stroke: var(--ink);

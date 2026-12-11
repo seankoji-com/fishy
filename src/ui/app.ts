@@ -161,26 +161,96 @@ export function createApp(root: Document, handlers: AppHandlers): App {
   // A press does what the button showed when the press began. The click comes
   // later, when the finger or the Space key comes back up, and by then the
   // game may have moved on and a new frame may have redrawn the button.
+  //
+  // Each press keeps its own note of what it began on: one per pointer (a
+  // mouse, each finger) and one for the keyboard. A click takes the note of
+  // the press that made it, so presses that overlap cannot swap notes.
   let shown: ShownAction = { kind: 'cast', ready: false };
-  let pressBegan: ShownAction | null = null;
-  const forgetPress = (): void => {
-    pressBegan = null;
-  };
-  // Any new press anywhere drops one that never became a click. This runs
-  // first (capture), then the button notes its own press below.
-  root.addEventListener('pointerdown', forgetPress, true);
+  /** A press that must do nothing, whatever the button shows by now. */
+  const NOTHING: ShownAction = { kind: 'wait', ready: false };
+  /** How many unfinished pointer presses to remember. Only fingers that slid off pile up. */
+  const MAX_POINTERS = 8;
+
+  const pointerBegan = new Map<number, ShownAction>();
+  let lastPointer: number | null = null;
   action.addEventListener('pointerdown', (event) => {
-    if (event.isPrimary && event.button === 0) pressBegan = shown;
+    if (event.button !== 0) return;
+    pointerBegan.delete(event.pointerId);
+    pointerBegan.set(event.pointerId, shown);
+    lastPointer = event.pointerId;
+    if (pointerBegan.size > MAX_POINTERS) {
+      for (const oldest of pointerBegan.keys()) {
+        pointerBegan.delete(oldest);
+        break;
+      }
+    }
   });
+  // A cancelled press (the page began to scroll, say) makes no click. Nor
+  // does a mouse press that is let go somewhere else on the page.
+  action.addEventListener('pointercancel', (event) => pointerBegan.delete(event.pointerId));
+  root.addEventListener(
+    'pointerup',
+    (event) => {
+      const onButton = event.target instanceof Node && action.contains(event.target);
+      if (!onButton) pointerBegan.delete(event.pointerId);
+    },
+    true,
+  );
+
+  /** Take the note for the pointer that made this click, if there is one. */
+  function takePointerPress(event: MouseEvent): ShownAction | null {
+    // Where a click does not name its pointer, it belongs to the latest press.
+    const named = 'pointerId' in event ? (event as PointerEvent).pointerId : -1;
+    const id = pointerBegan.has(named) ? named : lastPointer;
+    if (id === null) return null;
+    const began = pointerBegan.get(id) ?? null;
+    pointerBegan.delete(id);
+    return began;
+  }
+
+  // The keyboard. Enter clicks as the key goes down. Space clicks as the key
+  // comes up, so it keeps its note in between. `keyClick` is the note for the
+  // click the keyboard is about to make.
+  let spaceBegan: ShownAction | null = null;
+  let keyClick: ShownAction | null = null;
+  function expectKeyClick(began: ShownAction): void {
+    keyClick = began;
+    // The click comes before this timer. If no click came, drop the note.
+    window.setTimeout(() => {
+      if (keyClick === began) keyClick = null;
+    }, 0);
+  }
   action.addEventListener('keydown', (event) => {
-    if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) pressBegan = shown;
+    if (event.repeat) return;
+    if (event.key === 'Enter') expectKeyClick(shown);
+    if (event.key === ' ') spaceBegan = shown;
   });
-  action.addEventListener('pointercancel', forgetPress);
-  action.addEventListener('blur', forgetPress);
-  action.addEventListener('click', () => {
-    const began = pressBegan ?? shown;
-    pressBegan = null;
-    handlers.action(began);
+  action.addEventListener('keyup', (event) => {
+    if (event.key !== ' ') return;
+    // Space that did not go down on this button, or whose press was cut
+    // short by the focus moving away, must not act.
+    expectKeyClick(spaceBegan ?? NOTHING);
+    spaceBegan = null;
+  });
+  // Moving the focus away ends a keyboard press. A pointer press carries on.
+  action.addEventListener('blur', () => {
+    spaceBegan = null;
+    keyClick = null;
+  });
+
+  action.addEventListener('click', (event) => {
+    // `detail` counts mouse clicks and taps. It is 0 for a click made by the
+    // keyboard, by a script or by assistive technology.
+    let began: ShownAction | null;
+    if (event.detail > 0) {
+      began = takePointerPress(event);
+    } else {
+      began = keyClick;
+      keyClick = null;
+    }
+    // A click with no press behind it (assistive technology) acts on what
+    // the button shows now.
+    handlers.action(began ?? shown);
   });
 
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -347,7 +417,6 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     },
 
     pressAction() {
-      pressBegan = null;
       handlers.action(shown);
     },
 

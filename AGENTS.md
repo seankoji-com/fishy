@@ -21,7 +21,7 @@ Run lint, typecheck, format:check, test and build before you hand work back. CI 
 
 - Game rules live in `src/game/` and stay pure. They take the state, the time and a random source as arguments. Do not call `Date.now`, `Math.random`, timers, the DOM or storage from there.
 - Every acceptance criterion in issue #1 has a unit test in `src/game/rules.test.ts`. A change to prices, the bite window or the purchases needs those tests updated in the same change.
-- The main button does what it showed when the press began. The game can move on between two frames, and between a finger going down and coming back up. Send presses through `press()` in `src/game/rules.ts` with the `ShownAction` that was on screen at that moment. A button drawn as not ready does nothing. `pnpm e2e` checks each boundary on a clock it drives by hand; keep those checks when you change the button.
+- The main button does what it showed when the press began. The game can move on between two frames, and between a finger going down and coming back up. Send presses through `press()` in `src/game/rules.ts` with the `ShownAction` that was on screen at that moment. A button drawn as not ready does nothing. Each pointer and the keyboard keep their own note of what their press began on, so presses that overlap cannot swap them. `pnpm e2e` checks each boundary on a clock it drives by hand; keep those checks when you change the button.
 - Wrap every `localStorage` access in try/catch. The game must play with storage blocked.
 - Every control is a real `<button>`. Mark an unavailable one with `aria-disabled`, not `disabled`, so it keeps the keyboard focus and can say why it is unavailable.
 - `.github/workflows/call-reusable-pr-gatekeeper.yml` is the organisation's shared gatekeeper workflow, copied in unchanged. Do not edit it here.
@@ -29,6 +29,8 @@ Run lint, typecheck, format:check, test and build before you hand work back. CI 
 ## Art
 
 The look is felt-tip and highlighter: black marker outlines on white paper, with highlighter fills drawn 3px right and 2px down of the outline. Text stays black. Buttons differ by shape as well as colour.
+
+Words inside the drawing all use `LETTER_SIZE` in `src/ui/scene.ts`, which comes out at 14px on a phone 360px wide. Do not letter anything smaller; make the sign bigger. Words on the water get the paper-coloured halo. `pnpm e2e` measures both.
 
 The cat's two chest "u" marks are its paws. Standing, both are on the chest. When an arm holds the rod or lifts a catch, draw only the other paw. `src/ui/art.test.ts` checks this for every pose.
 

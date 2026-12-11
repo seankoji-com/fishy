@@ -54,14 +54,25 @@ function waves(fromX: number, y: number, count: number): string {
   return `M${fromX},${y} q10,-5 20,0` + ' t20,0'.repeat(count - 1);
 }
 
+/**
+ * Size of every word in the scene, in scene units. On a phone 360px wide the
+ * scene is drawn at 0.84 of its size, so this comes out a little over 14px.
+ * Do not letter anything smaller.
+ */
+export const LETTER_SIZE = 17;
+
+/**
+ * Hand lettering. `halo` puts a paper-coloured edge round the letters, for
+ * words that sit on the striped water.
+ */
 function text(
   x: number,
   y: number,
-  size: number,
   content: string,
-  anchor: 'start' | 'middle' = 'middle',
+  { anchor = 'middle', halo = false }: { anchor?: 'start' | 'middle'; halo?: boolean } = {},
 ): string {
-  return `<text class="hand" x="${x}" y="${y}" font-size="${size}" text-anchor="${anchor}">${content}</text>`;
+  const cls = halo ? 'hand hand--halo' : 'hand';
+  return `<text class="${cls}" x="${x}" y="${y}" font-size="${LETTER_SIZE}" text-anchor="${anchor}">${content}</text>`;
 }
 
 function defs(): string {
@@ -139,11 +150,11 @@ function crate(): Drawing {
   return {
     ink:
       `<path d="M45,122 V110"/>` +
-      `<rect class="p" x="26" y="93" width="38" height="17" rx="2"/>` +
+      `<rect class="p" x="20" y="87" width="50" height="23" rx="2"/>` +
       `<rect class="p" x="23" y="122" width="44" height="28" rx="1.5"/>` +
       `<path d="M23,131.5 H67 M23,141 H67"/>`,
     wash:
-      `<rect x="26" y="93" width="38" height="17" fill="${COLOUR.yellow}"/>` +
+      `<rect x="20" y="87" width="50" height="23" fill="${COLOUR.yellow}"/>` +
       `<rect x="23" y="122" width="44" height="28" fill="${COLOUR.dock}"/>`,
   };
 }
@@ -165,8 +176,8 @@ function stall(): Drawing {
   return {
     ink:
       `<path d="M8,114 V74 M76,114 V74"/>` +
-      `<path d="M19,57 V60 M65,57 V60"/>` +
-      `<rect class="p" x="10" y="40" width="64" height="17" rx="2"/>` +
+      `<path d="M24,56 V60 M60,56 V60"/>` +
+      `<rect class="p" x="15" y="17" width="54" height="39" rx="2"/>` +
       `<path class="p" d="M0,60 H84 V72 q-7,8 -14,0 q-7,8 -14,0 q-7,8 -14,0 q-7,8 -14,0 q-7,8 -14,0 q-7,8 -14,0 Z"/>` +
       `<path d="M14,60 V72 M28,60 V72 M42,60 V72 M56,60 V72 M70,60 V72"/>` +
       `<rect class="p" x="5" y="119" width="74" height="31" rx="1.5"/>` +
@@ -175,7 +186,7 @@ function stall(): Drawing {
       `<g transform="translate(62 142) scale(0.5)" stroke-width="3.4">${coin().ink}</g>`,
     wash:
       stripes +
-      `<rect x="10" y="40" width="64" height="17" fill="${COLOUR.yellow}"/>` +
+      `<rect x="15" y="17" width="54" height="39" fill="${COLOUR.yellow}"/>` +
       `<rect x="2" y="114" width="80" height="36" fill="${COLOUR.dock}"/>` +
       fishWash +
       `<g transform="translate(62 142) scale(0.5)">${coin().wash}</g>`,
@@ -203,8 +214,11 @@ function basketDrawing(contents: Basket): Drawing {
     })
     .join('');
   return {
+    // The band across an empty basket makes way for the count on a full one.
     ink:
-      tails + `<path class="p" d="M84,133 L88,150 H106 L110,133 Z"/>` + `<path d="M86,139 H108"/>`,
+      tails +
+      `<path class="p" d="M84,133 L88,150 H106 L110,133 Z"/>` +
+      (total === 0 ? `<path d="M86,139 H108"/>` : ''),
     wash: tailWash + `<path d="M84,133 L88,150 H106 L110,133 Z" fill="${COLOUR.dockLight}"/>`,
   };
 }
@@ -223,12 +237,12 @@ function spotRing(id: SpotId, view: SceneView): string {
     return (
       ring +
       sketch(padlock(), { at: `translate(${spot.x} ${spot.y - 3})`, stroke: 2.2 }) +
-      text(spot.x - 4, spot.y + 26, 12.5, 'Longer Rod') +
-      text(spot.x - 4, spot.y + 39, 12.5, 'opens this')
+      text(spot.x - 4, spot.y + 28, 'Longer Rod', { halo: true }) +
+      text(spot.x - 4, spot.y + 44, 'opens this', { halo: true })
     );
   }
   const label = id === 'near' ? 'near' : 'deep';
-  return glow + ring + text(spot.x, spot.y + spot.ry + 15, 13, label);
+  return glow + ring + text(spot.x, spot.y + spot.ry + 18, label, { halo: true });
 }
 
 /** Fish idling near a spot while no line is in the water there. */
@@ -298,7 +312,7 @@ function effects(view: SceneView): string {
     const width = name.length * 7.3 + 8;
     return (
       `<g class="wash" transform="translate(3 2)"><rect x="216" y="86" width="${width}" height="20" rx="4" fill="${COLOUR.yellow}"/></g>` +
-      text(220, 102, 17, name, 'start')
+      text(220, 102, name, { anchor: 'start' })
     );
   }
   return '';
@@ -364,12 +378,12 @@ export function createScene(svg: SVGSVGElement): Scene {
       draw('approach', view.target, () => fishShadow(view.target));
       draw('stall', String(view.hasStall), () =>
         view.hasStall
-          ? sketch(stall()) + text(42, 53, 11.5, 'FISH STALL') + text(34, 146, 12, '= 6')
-          : sketch(crate()) + text(45, 106, 11.5, 'SELL'),
+          ? sketch(stall()) + text(42, 34, 'FISH') + text(42, 51, 'STALL') + text(33, 148, '= 6')
+          : sketch(crate()) + text(45, 105, 'SELL'),
       );
       const total = view.basket.minnow + view.basket.buttonfish;
       draw('basket', `${view.basket.minnow}|${view.basket.buttonfish}`, () => {
-        const count = total > 0 ? text(97, 148, 10.5, `×${total}`) : '';
+        const count = total > 0 ? text(97, 148.5, `×${total}`) : '';
         return sketch(basketDrawing(view.basket)) + count;
       });
       draw('tackle', `${view.line}|${view.spot}|${view.hasRod}`, () => tackle(view));
