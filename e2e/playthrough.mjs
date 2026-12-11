@@ -1,8 +1,9 @@
 /**
  * Plays the built game in Chromium and checks it against the real page: the
- * acceptance criteria of issue #1 (prices, both purchase orders, saving) and
- * the fishing itself (reading the bobber, hooking, the fight). Run
- * `pnpm build` first, then `pnpm e2e`.
+ * acceptance criteria of issue #1 (prices, both purchase orders, saving), the
+ * fishing itself (reading the bobber, hooking, the fight) and the dock round
+ * it (walking, the bucket, the customers at the stall). Run `pnpm build`
+ * first, then `pnpm e2e`.
  *
  * It serves dist/ itself and saves screenshots to .artifacts/screenshots/.
  *
@@ -68,9 +69,16 @@ function check(condition, message) {
 
 const SAVE_KEY = 'fishy.save.v1';
 
+/** The drawing is this many scene units across and down. */
+const SCENE = { width: 480, height: 310 };
+/** The planks end here, in scene units. Past it is open water. */
+const DECK_END = 338;
+/** Where the water starts, in scene units down the drawing. */
+const WATER_Y = 178;
+
 /** A player who has caught fish before, so nothing is made easy for them. */
 const SEASONED = {
-  v: 2,
+  v: 3,
   coins: 0,
   basket: { minnow: 0, buttonfish: 0 },
   hasStall: false,
@@ -79,7 +87,11 @@ const SEASONED = {
   caught: { minnow: 4, buttonfish: 0 },
   ordersFilled: 0,
   best: { minnow: 6, buttonfish: 0 },
+  carrying: null,
 };
+
+/** The key that tells `until` to wait for a customer with a given order. */
+const ORDER_KEY = { minnow: 'orderMinnow', pair: 'orderPair', buttonfish: 'orderButtonfish' };
 
 /**
  * Runs in the page before the game starts. It replaces the clock, the frames
@@ -89,7 +101,11 @@ const SEASONED = {
  * - A frame is only drawn when the test says so.
  * - `Math.random` plays back the rolls the test queued. After those it
  *   follows `seed`, or returns 0 when `seed` is null. A roll of 0 means no
- *   nibbles, the shortest waits, the smallest fish and the earliest pulls.
+ *   nibbles, the shortest waits, the smallest fish and the earliest pulls,
+ *   and customers who come as often as they can.
+ *
+ * The page rolls its next customers after every press of the main button, so
+ * queue the rolls for a cast or a hook just before that press.
  */
 function handDriven({ seed, save, saveKey }) {
   const queued = [];
@@ -110,13 +126,32 @@ function handDriven({ seed, save, saveKey }) {
   };
   const seen = () => {
     const button = document.querySelector('#action');
+    const scene = document.querySelector('#scene');
+    const crowd = [...scene.querySelectorAll('[data-customer]')];
+    const waiting = crowd.filter((each) => each.dataset.state === 'waiting');
+    const wants = (order) => waiting.some((each) => each.dataset.order === order);
     return {
-      line: document.querySelector('#scene').dataset.line,
+      line: scene.dataset.line,
       mode: button.dataset.mode,
       pull: button.dataset.pull === 'true',
       ready: button.getAttribute('aria-disabled') !== 'true',
+      place: scene.dataset.place,
+      carrying: scene.dataset.carrying,
+      walking: scene.dataset.walking === 'true',
+      waiting: waiting.length,
+      anyWaiting: waiting.length > 0,
+      coming: crowd.filter((each) => each.dataset.state === 'coming').length,
+      customers: crowd.filter((each) => ['coming', 'waiting'].includes(each.dataset.state)).length,
+      orderMinnow: wants('minnow'),
+      orderPair: wants('pair'),
+      orderButtonfish: wants('buttonfish'),
+      // The least patience left among the customers at the counter, 1 to 0.
+      patience: Math.min(1, ...waiting.map((each) => Number(each.dataset.patience ?? 1))),
     };
   };
+
+  let hidden = false;
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
 
   window.game_ = {
     /** Let time pass with no frame drawn. Stay under the clock's 250 ms step. */
@@ -147,9 +182,17 @@ function handDriven({ seed, save, saveKey }) {
       }
       return -1;
     },
+    seen,
     /** Queue the next rolls of the dice. */
     rolls(values) {
       queued.push(...values);
+    },
+    /** How many frames the page has asked for and not yet been given. */
+    pending: () => frames.length,
+    /** Hide the page, as a tab in the background is hidden, or show it again. */
+    hide(value) {
+      hidden = value;
+      document.dispatchEvent(new Event('visibilitychange'));
     },
   };
 
@@ -191,23 +234,28 @@ function player(page, label) {
   async function until(wants, limit = 30_000) {
     const list = Array.isArray(wants) ? wants : [wants];
     const took = await game('playUntil', list, limit);
-    if (took < 0) throw new Error(`${label}: never saw ${JSON.stringify(list)}`);
+    if (took < 0) {
+      throw new Error(
+        `${label}: never saw ${JSON.stringify(list)}; saw ${JSON.stringify(await game('seen'))}`,
+      );
+    }
     return took;
   }
 
   const look = () =>
     page.evaluate(() => {
       const button = document.querySelector('#action');
+      const scene = document.querySelector('#scene');
       const text = (selector) => document.querySelector(selector).textContent.trim();
       return {
-        mode: button.dataset.mode,
+        ...window.game_.seen(),
         label: button.textContent,
         notReady: button.getAttribute('aria-disabled') === 'true',
         held: button.dataset.held === 'true',
-        pull: button.dataset.pull === 'true',
-        line: document.querySelector('#scene').dataset.line,
+        pose: scene.dataset.pose,
         hint: text('#hint'),
-        basket: text('#basket .sr-only'),
+        bucket: text('#basket .sr-only'),
+        queue: text('#queue .sr-only'),
         coins: Number(text('#coins')),
         status: text('#status'),
         alert: text('#alert'),
@@ -215,7 +263,11 @@ function player(page, label) {
           document.querySelector('#meter-marker').style.getPropertyValue('--progress') || 0,
         ),
         meter: document.querySelector('#meter').dataset.line,
-        top: Math.round(button.getBoundingClientRect().top + window.scrollY),
+        // Where the button sits in the page. A press squashes the button for
+        // a moment, which must not count as the button moving.
+        top: button.offsetTop,
+        // Where the cat is drawn, in scene units from the left.
+        x: Number(scene.querySelector('[data-layer="cat"]').getAttribute('data-x')),
       };
     });
 
@@ -248,8 +300,8 @@ function player(page, label) {
     const box = await page.locator(selector).boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   }
-  async function down() {
-    await aim();
+  async function down(selector = '#action') {
+    await aim(selector);
     await page.mouse.down();
   }
   const up = () => page.mouse.up();
@@ -266,22 +318,65 @@ function player(page, label) {
 
   const count = (selector) => page.locator(selector).count();
 
-  /** Screenshot from the top of the page, where the dock is. */
+  /**
+   * Screenshot from the top of the page, where the dock is. Things that pop
+   * up do so on the real clock, so give them a moment to finish.
+   */
   async function shot(name) {
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+    await page.waitForTimeout(350);
     await page.screenshot({ path: join(shots, `${label}-${name}.png`) });
   }
 
   /** How quickly this player reacts to what the screen shows. */
   const REACT_MS = 150;
 
+  /** Tap a place on the dock and walk there. */
+  async function walkTo(place) {
+    if ((await look()).place === place) return;
+    await click(`#go-${place}`);
+    await until({ place });
+  }
+
+  /** Carry the catch to the bucket and put it in. */
+  async function stow() {
+    await walkTo('bucket');
+    const before = (await look()).bucket;
+    await tap();
+    // The fish takes a moment to drop in.
+    await play(300);
+    const after = await look();
+    if (after.bucket === before || after.carrying !== 'none') {
+      throw new Error(`${label}: the fish did not go in the bucket: ${JSON.stringify(after)}`);
+    }
+  }
+
+  /**
+   * Walk to the stall and serve one customer. With `order`, wait for a
+   * customer who wants that. Returns the coins the sale brought in.
+   */
+  async function sell(order) {
+    await walkTo('stall');
+    const want = { mode: 'sell', ready: true };
+    if (order) want[ORDER_KEY[order]] = true;
+    await until(want, 300_000);
+    const before = (await look()).coins;
+    await tap();
+    const after = await look();
+    if (after.coins <= before) {
+      throw new Error(`${label}: nobody was served: ${JSON.stringify(after)}`);
+    }
+    return after.coins - before;
+  }
+
   /**
    * Fight the fish on the line the way the hint says: hold while it is calm,
    * let go when it pulls. `hold` and `letGo` are the input to fight with: the
    * mouse unless told otherwise.
    */
-  async function fight({ onCalm, onPull, hold = down, letGo = up } = {}) {
-    const over = { mode: 'cast' };
+  async function fight({ onCalm, onPull, hold = () => down(), letGo = up } = {}) {
+    // A fight ends on Cast after a miss, and on the way to the bucket after a catch.
+    const over = [{ mode: 'cast' }, { mode: 'go' }];
     await play(REACT_MS);
     while ((await look()).mode === 'reel') {
       await hold();
@@ -290,7 +385,7 @@ function player(page, label) {
         await onCalm();
         onCalm = null;
       }
-      await until([{ pull: true }, over]);
+      await until([{ pull: true }, ...over]);
       if ((await look()).mode !== 'reel') break;
       if (onPull) {
         await play(60);
@@ -299,16 +394,18 @@ function player(page, label) {
       }
       await play(REACT_MS);
       await letGo();
-      await until([{ pull: false }, over]);
+      await until([{ pull: false }, ...over]);
       await play(REACT_MS);
     }
     await letGo();
   }
 
-  /** Cast, read the bobber, hook the bite and fight the fish in. */
-  async function catchFish({ onWait, onBite, onHooked, onCalm, onPull, onCatch } = {}) {
-    await play(400); // past the pause after a catch
-    const before = (await look()).basket;
+  /**
+   * Walk to the edge, cast, read the bobber, hook the bite and fight the fish
+   * in. Then carry it to the bucket, unless `keep` is set.
+   */
+  async function catchFish({ onWait, onBite, onHooked, onCalm, onPull, onCatch, keep } = {}) {
+    await walkTo('edge');
     await tap();
     if (onWait) {
       await play(500);
@@ -321,10 +418,11 @@ function player(page, label) {
     if (onHooked) await onHooked();
     await fight({ onCalm, onPull });
     const after = await look();
-    if (after.basket === before) {
+    if (after.carrying === 'none') {
       throw new Error(`${label}: the fish was not landed: ${JSON.stringify(after)}`);
     }
     if (onCatch) await onCatch();
+    if (!keep) await stow();
   }
 
   return {
@@ -342,6 +440,9 @@ function player(page, label) {
     click,
     count,
     shot,
+    walkTo,
+    stow,
+    sell,
     fight,
     catchFish,
   };
@@ -356,16 +457,16 @@ async function noSidewaysScroll(page, message) {
 
 /** Check that every word in the drawing is at least 14 CSS px tall here. */
 async function letteringIsReadable(page, when, expected) {
-  const words = await page.evaluate(() => {
+  const words = await page.evaluate((across) => {
     const scene = document.querySelector('#scene');
-    const scale = scene.getBoundingClientRect().width / 400;
+    const scale = scene.getBoundingClientRect().width / across;
     return [...scene.querySelectorAll('text')]
       .filter((word) => word.getBoundingClientRect().width > 0)
       .map((word) => ({
         word: word.textContent,
         px: Math.round(parseFloat(getComputedStyle(word).fontSize) * scale * 10) / 10,
       }));
-  });
+  }, SCENE.width);
   const small = words.filter(({ px }) => px < 14).map(({ word, px }) => `"${word}" ${px}px`);
   const missing = expected.filter((want) => !words.some(({ word }) => word === want));
   check(
@@ -378,28 +479,31 @@ async function letteringIsReadable(page, when, expected) {
 
 /** Check that every word drawn on the water has the paper-coloured halo. */
 async function wordsOnWaterHaveHalo(page, when, expected) {
-  const words = await page.evaluate(() => {
-    const scene = document.querySelector('#scene');
-    const frame = scene.getBoundingClientRect();
-    const scale = frame.width / 400;
-    return (
-      [...scene.querySelectorAll('text')]
-        .map((word) => {
-          const box = word.getBoundingClientRect();
-          const style = getComputedStyle(word);
-          return {
-            word: word.textContent,
-            shown: box.width > 0 && style.visibility !== 'hidden',
-            // Where the middle of the word is, in scene units.
-            x: (box.left + box.width / 2 - frame.left) / scale,
-            y: (box.top + box.height / 2 - frame.top) / scale,
-            halo: style.paintOrder.startsWith('stroke') && parseFloat(style.strokeWidth) >= 4,
-          };
-        })
-        // The water starts at y 178, and the dock stands in it up to x 204.
-        .filter(({ shown, x, y }) => shown && y > 178 && x > 204)
-    );
-  });
+  const words = await page.evaluate(
+    ({ across, waterY, deckEnd }) => {
+      const scene = document.querySelector('#scene');
+      const frame = scene.getBoundingClientRect();
+      const scale = frame.width / across;
+      return (
+        [...scene.querySelectorAll('text')]
+          .map((word) => {
+            const box = word.getBoundingClientRect();
+            const style = getComputedStyle(word);
+            return {
+              word: word.textContent,
+              shown: box.width > 0 && style.visibility !== 'hidden',
+              // Where the middle of the word is, in scene units.
+              x: (box.left + box.width / 2 - frame.left) / scale,
+              y: (box.top + box.height / 2 - frame.top) / scale,
+              halo: style.paintOrder.startsWith('stroke') && parseFloat(style.strokeWidth) >= 4,
+            };
+          })
+          // The water starts below the dock, which stands in it up to its end.
+          .filter(({ shown, x, y }) => shown && y > waterY && x > deckEnd)
+      );
+    },
+    { across: SCENE.width, waterY: WATER_Y, deckEnd: DECK_END },
+  );
   const bare = words.filter(({ halo }) => !halo).map(({ word }) => `"${word}"`);
   const missing = expected.filter((want) => !words.some(({ word }) => word === want));
   check(
@@ -413,19 +517,34 @@ async function wordsOnWaterHaveHalo(page, when, expected) {
 /** The paws rule, read from the page: one paw per arm that is not out. */
 async function paws(p) {
   return {
-    left: await p.count('[data-part="paw-left"]'),
-    right: await p.count('[data-part="paw-right"]'),
+    left: await p.count('[data-layer="cat"] [data-part="paw-left"]'),
+    right: await p.count('[data-layer="cat"] [data-part="paw-right"]'),
     rodArm: await p.count('[data-part="arm-rod"]'),
     raisedArm: await p.count('[data-part="arm-raised"]'),
+    serveArm: await p.count('[data-part="arm-serve"]'),
   };
 }
 
-/** Catch three minnows and sell them: the six coins both routes start from. */
+/** True if the words are lettered in the drawing, each as its own line. */
+async function lettered(page, ...words) {
+  const found = await page.evaluate(() =>
+    [...document.querySelectorAll('#scene text')].map((word) => word.textContent),
+  );
+  return words.every((word) =>
+    found.some((each) => (word instanceof RegExp ? word.test(each) : each === word)),
+  );
+}
+
+/**
+ * Catch three minnows, carry each to the bucket and sell them to three
+ * customers: the six coins both routes start from.
+ */
 async function firstSixCoins(page, p, { screenshots }) {
   let seen = await p.look();
   check(seen.coins === 0, 'starts with 0 coins');
   check(seen.hint === 'Tap Cast', 'first hint is "Tap Cast"');
   check(seen.label === 'Cast', 'the main button says Cast');
+  check(seen.place === 'edge', 'the cat starts at the edge of the dock');
   let cat = await paws(p);
   check(cat.left === 1 && cat.right === 1, 'standing cat has both paws on its chest');
   check(
@@ -436,6 +555,7 @@ async function firstSixCoins(page, p, { screenshots }) {
 
   let fightTop = 0;
   await p.catchFish({
+    keep: true,
     async onWait() {
       seen = await p.look();
       check(
@@ -461,7 +581,7 @@ async function firstSixCoins(page, p, { screenshots }) {
       seen = await p.look();
       fightTop = seen.top;
       check(
-        seen.mode === 'reel' && seen.basket === 'Basket: empty',
+        seen.mode === 'reel' && seen.bucket === 'Bucket: empty' && seen.carrying === 'none',
         'hooking a fish does not catch it yet',
       );
       check(seen.label === 'Hold to reel', 'in the fight the button says "Hold to reel"');
@@ -478,7 +598,7 @@ async function firstSixCoins(page, p, { screenshots }) {
         cat.right === 0 &&
           cat.left === 1 &&
           cat.rodArm === 1 &&
-          (await p.count('[data-part="brows"]')) === 1,
+          (await p.count('[data-layer="cat"] [data-part="brows"]')) === 1,
         'fighting cat: rod arm out, only the other paw on the chest',
       );
       if (screenshots) await p.shot('3-first-fight');
@@ -502,27 +622,112 @@ async function firstSixCoins(page, p, { screenshots }) {
         cat.raisedArm === 1 && cat.right === 0 && cat.left === 1 && cat.rodArm === 0,
         'cat lifting a catch: raised arm, only the other paw on the chest',
       );
-      check(seen.basket === 'Basket: 1 minnow', 'the fight ends with the minnow in the basket');
+      check(
+        seen.carrying === 'minnow' && seen.bucket === 'Bucket: empty',
+        'the fight ends with the minnow in the paw, not yet in the bucket',
+      );
       check(
         /^You caught a minnow, \d+ centimetres\./.test(seen.status),
         'the catch is read out with its size',
       );
+      check(await lettered(page, 'Minnow', /^\d+ cm!$/), 'the catch is lettered with its size');
       check(
-        /Minnow, \d+ cm!</.test(await page.locator('#scene').innerHTML()),
-        'the catch is lettered with its size',
+        seen.hint === 'Got one! Take it to the bucket.',
+        'the catch says "Got one! Take it to the bucket."',
+      );
+      check(
+        seen.mode === 'go' && seen.label === 'Walk to the bucket' && seen.notReady,
+        'with a fish in the paw the main button names the bucket and is not ready',
       );
       if (screenshots) await p.shot('4-first-catch');
     },
   });
   check((await p.look()).top === fightTop, 'the main button stays where it is from fight to catch');
+
+  // Walk to the bucket by holding the left arrow button, and let go near it.
+  await p.down('#walk-left');
+  await p.play(600);
+  seen = await p.look();
+  cat = await paws(p);
+  check(seen.walking && seen.place === 'between', 'holding the left arrow walks the cat');
+  check(
+    seen.pose === 'caught' && cat.raisedArm === 1 && cat.left === 1 && cat.right === 0,
+    'carrying a catch: raised arm, only the other paw on the chest',
+  );
+  if (screenshots) await p.shot('5-carrying');
+  await p.play(400);
+  await p.up();
+  await p.until({ place: 'bucket' }, 2000);
+  seen = await p.look();
+  check(!seen.walking, 'letting go near the bucket walks the last steps and stops there');
+  check(
+    seen.mode === 'stow' && seen.label === 'Put in bucket' && !seen.notReady,
+    'at the bucket the main button says "Put in bucket"',
+  );
+  check(seen.hint === 'Put it in the bucket!', 'the hint says "Put it in the bucket!"');
+  check(seen.status.includes('At the bucket.'), 'arriving at the bucket is read out');
+  await p.tap();
+  await p.play(300);
+  seen = await p.look();
+  check(
+    seen.bucket === 'Bucket: 1 minnow' && seen.carrying === 'none',
+    'the minnow goes in the bucket',
+  );
+  check(seen.status.includes('In the bucket: 1 minnow.'), 'the bucket is read out');
+  cat = await paws(p);
+  check(cat.left === 1 && cat.right === 1, 'with the fish put down both paws are on the chest');
+  if (screenshots) await p.shot('6-bucket');
+
   await p.catchFish();
   await p.catchFish();
   seen = await p.look();
-  check(seen.hint === 'Sell your fish!', 'three minnows prompt "Sell your fish!"');
-  await p.click('#sell');
+  check(seen.bucket === 'Bucket: 3 minnows', 'three catches put three minnows in the bucket');
+  check(seen.coins === 0, 'fish in the bucket are not coins yet');
+
+  // Sell them at the stall, one customer at a time.
+  await p.until({ anyWaiting: true }, 60_000);
+  check(
+    (await p.look()).hint === 'A customer! Walk to the stall.',
+    'a customer the bucket can serve calls the cat to the stall',
+  );
+  await p.walkTo('stall');
+  await p.until({ mode: 'sell', ready: true }, 60_000);
+  seen = await p.look();
+  check(seen.label === 'Sell' && seen.hint === 'Tap Sell!', 'at the stall the button says Sell');
+  check(
+    /^\d customers?: 1 minnow for 2 coins/.test(seen.queue),
+    'the dock panel says what the customer wants and pays',
+  );
+  check(
+    (await p.count('[data-customer][data-state="waiting"] [data-part="wanted"]')) >= 1,
+    'the customer shows the order in a bubble, as a picture of the fish',
+  );
+  if (screenshots) await p.shot('7-queue');
+  await p.tap();
+  seen = await p.look();
+  check(seen.coins === 2 && seen.bucket === 'Bucket: 2 minnows', 'a minnow sells for 2 coins');
+  check(
+    seen.status.includes('Sold 1 minnow for 2 coins. You have 2 coins.'),
+    'the sale is read out',
+  );
+  cat = await paws(p);
+  check(
+    cat.serveArm === 1 && cat.left === 1 && cat.right === 0,
+    'serving cat: one arm out, only the other paw on the chest',
+  );
+  await p.play(200);
+  check((await p.count('[data-flyer]')) > 0, 'the fish and the coins fly over the counter');
+  if (screenshots) await p.shot('8-serving');
+  await p.sell();
+  await p.sell();
   seen = await p.look();
   check(seen.coins === 6, 'three minnows sell for 6 coins');
-  check(seen.hint === 'You can buy something! Pick one.', 'six coins prompt the purchase choice');
+  check(seen.bucket === 'Bucket: empty', 'the sold fish have left the bucket');
+  await p.play(1000);
+  check(
+    (await p.look()).hint === 'You can buy something! Pick one.',
+    'six coins prompt the purchase choice',
+  );
 }
 
 async function stallFirst(browser, url, viewport, label) {
@@ -536,19 +741,15 @@ async function stallFirst(browser, url, viewport, label) {
 
   await p.click('#buy-stall');
   check((await p.look()).coins === 0, 'Fish Stall costs 6 coins');
-  check(await page.locator('#order').isVisible(), 'stall adds the order button');
-  check(/FISH<.*STALL</.test(await page.locator('#scene').innerHTML()), 'crate becomes the stall');
-  await p.shot('5-after-fish-stall');
+  check(await lettered(page, 'FISH', 'STALL'), 'crate becomes the stall');
+  await p.shot('9-after-fish-stall');
 
   await p.catchFish();
   await p.catchFish();
-  check((await p.look()).hint === 'Fill the stall order!', 'two minnows prompt the stall order');
-  await p.click('#order');
-  check((await p.look()).coins === 6, 'order pays 6 coins for 2 minnows (5 catches so far)');
-  check(
-    (await page.locator('#order').getAttribute('aria-disabled')) === 'true',
-    'order waits for two more minnows',
-  );
+  check((await p.sell('pair')) === 6, 'a customer at the stall pays 6 coins for 2 minnows');
+  let seen = await p.look();
+  check(seen.coins === 6, 'both minnows went to one customer (5 catches so far)');
+  check(seen.bucket === 'Bucket: empty', 'the order took both minnows');
 
   await p.click('#buy-rod');
   check((await p.look()).coins === 0, 'Longer Rod costs 6 coins: both bought after 5 catches');
@@ -559,21 +760,21 @@ async function stallFirst(browser, url, viewport, label) {
 
   await p.catchFish({
     async onPull() {
-      await p.shot('6-buttonfish-pulling');
+      await p.shot('10-buttonfish-pulling');
     },
     async onCatch() {
       check((await p.count('[data-part="held-fish"]')) === 1, 'cat holds up the Buttonfish');
       check(
-        /Buttonfish, \d+ cm!</.test(await page.locator('#scene').innerHTML()),
+        await lettered(page, 'Buttonfish', /^\d+ cm!$/),
         'the Buttonfish is lettered with its size',
       );
-      await p.shot('7-after-longer-rod-buttonfish');
+      await p.shot('11-after-longer-rod-buttonfish');
     },
   });
-  await p.click('#sell');
-  check((await p.look()).coins === 3, 'a Buttonfish sells for 3 coins');
+  check((await p.sell('buttonfish')) === 3, 'a Buttonfish sells for 3 coins');
+  check((await p.look()).coins === 3, 'the Buttonfish customer paid');
 
-  // The order is repeatable, and regular sales still work beside it.
+  // The two-minnow order comes again, and single fish still sell beside it.
   await p.click('#spot-near');
   check(
     (await page.locator('#spot-near').getAttribute('aria-pressed')) === 'true',
@@ -581,23 +782,26 @@ async function stallFirst(browser, url, viewport, label) {
   );
   await p.catchFish();
   await p.catchFish();
-  await p.click('#order');
-  check((await p.look()).coins === 9, 'the stall order can be filled again');
+  await p.walkTo('stall');
+  await p.until({ mode: 'sell', ready: true, orderPair: true }, 300_000);
+  await p.shot('12-two-minnow-order');
+  check((await p.sell('pair')) === 6, 'the two-minnow order can be filled again');
+  check((await p.look()).coins === 9, 'the second order paid 6 coins');
   await p.catchFish();
-  await p.click('#sell');
+  check((await p.sell('minnow')) === 2, 'a single minnow still sells for 2 coins');
   check((await p.look()).coins === 11, 'a regular sale still pays 2 coins for a minnow');
 
   // Let a bite go by on purpose.
   await p.catchFish();
   const before = await p.look();
-  await p.play(400);
+  await p.walkTo('edge');
   await p.tap();
   await p.until({ line: 'biting' });
   await p.until({ mode: 'cast' }, 4000);
-  let seen = await p.look();
+  seen = await p.look();
   check(seen.hint === 'It got away!', 'a bite nobody hooks says "It got away!"');
   check(seen.coins === before.coins, 'a miss keeps the coins');
-  check(seen.basket === before.basket, 'a miss keeps the basket');
+  check(seen.bucket === before.bucket, 'a miss keeps the bucket');
   await p.tap();
   seen = await p.look();
   check(seen.mode === 'hook', 'after a miss the next cast starts at once');
@@ -611,21 +815,34 @@ async function stallFirst(browser, url, viewport, label) {
     'the dock lists the biggest minnow and the biggest Buttonfish',
   );
 
-  // Progress survives a reload; Start over clears it.
+  // Progress survives a reload, a fish in the paw included. Start over clears it.
+  await p.catchFish({ keep: true });
   const saved = await p.look();
   const bests = await page.locator('#bests .sr-only').textContent();
   await page.reload();
+  await page.evaluate(() => document.fonts.ready);
   await p.play(100);
-  check((await p.look()).coins === saved.coins, 'coins are saved across a reload');
-  check(await page.locator('#order').isVisible(), 'the stall is saved across a reload');
+  seen = await p.look();
+  check(seen.coins === saved.coins, 'coins are saved across a reload');
+  check(seen.bucket === saved.bucket, 'the bucket is saved across a reload');
+  check(
+    seen.carrying === 'minnow' && seen.place === 'edge' && seen.mode === 'go',
+    'the fish in the paw is saved across a reload, and the cat is back at the edge',
+  );
+  check(await lettered(page, 'FISH', 'STALL'), 'the stall is saved across a reload');
   check(
     (await page.locator('#bests .sr-only').textContent()) === bests,
     'the biggest catches are saved across a reload',
   );
+  check(seen.customers === 0, 'the customers start again after a reload');
+  await p.until({ anyWaiting: true }, 20_000);
+  check(true, 'and a new customer comes');
   await p.click('#reset');
   await p.click('#reset-yes');
-  check((await p.look()).coins === 0, 'Start over goes back to 0 coins');
-  check(await page.locator('#order').isHidden(), 'Start over removes the stall');
+  seen = await p.look();
+  check(seen.coins === 0, 'Start over goes back to 0 coins');
+  check(await lettered(page, 'SELL'), 'Start over removes the stall');
+  check(seen.carrying === 'none' && seen.bucket === 'Bucket: empty', 'Start over empties the paws');
   check(await page.locator('#bests').isHidden(), 'Start over forgets the biggest catches');
   await page.reload();
   await p.play(100);
@@ -646,50 +863,55 @@ async function rodFirst(browser, url, viewport, label) {
 
   await p.click('#buy-rod');
   check((await p.look()).coins === 0, 'Longer Rod costs 6 coins');
-  check(await page.locator('#order').isHidden(), 'no stall order without the stall');
+  check(await lettered(page, 'SELL'), 'no stall without buying it');
   await p.catchFish();
   await p.catchFish({
     async onCatch() {
-      await p.shot('8-rod-first-buttonfish');
+      await p.shot('13-rod-first-buttonfish');
     },
   });
-  check((await p.look()).hint === 'Sell your fish!', 'two Buttonfish prompt a sale');
-  await p.click('#sell');
+  check((await p.look()).bucket === 'Bucket: 2 Buttonfish', 'two casts at the deep spot');
+  check((await p.sell('buttonfish')) === 3, 'a Buttonfish customer pays 3 coins');
+  check((await p.sell('buttonfish')) === 3, 'and so does the next one');
   check((await p.look()).coins === 6, 'two Buttonfish sell for 6 coins (5 catches so far)');
   await p.click('#buy-stall');
   check((await p.look()).coins === 0, 'Fish Stall costs 6 coins: both bought after 5 catches');
-  await p.shot('9-rod-first-both-bought');
+  await p.shot('14-rod-first-both-bought');
   check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
   await context.close();
 }
 
 /**
- * A whole cast on a phone 360px wide, with a screenshot of each thing the
+ * The whole loop on a phone 360px wide, with a screenshot of each thing the
  * player has to read: the still bobber, a nibble, the bite, the fight while
- * the fish is calm and while it pulls, the catch with its size, and a snap.
- * Then the other ways to lose a fish, and the keyboard.
+ * the fish is calm and while it pulls, the catch with its size, the walk to
+ * the bucket, the bucket, the queue at the stall and a sale. Then a purchase,
+ * the ways to lose a fish, and the keyboard.
  */
 async function fishingOnASmallPhone(browser, url) {
-  console.log('\nFishing at 360px: hook, fight, catch, sell');
+  console.log('\nThe whole loop at 360px: hook, fight, carry, bucket, stall, buy');
   const label = 'phone-360';
   const { context, page, errors } = await openHandDriven(browser, url, {
     viewport: { width: 360, height: 640 },
-    save: SEASONED,
+    save: { ...SEASONED, coins: 4 },
   });
   const p = player(page, label);
   await p.play(100);
   await noSidewaysScroll(page, 'no sideways scroll at 360px');
   const start = await p.look();
-  check(start.mode === 'cast' && start.coins === 0, 'the saved game loads on the hand-driven page');
+  check(start.mode === 'cast' && start.coins === 4, 'the saved game loads on the hand-driven page');
 
-  // One nibble 1500 ms after the cast, then the bite at 2400 ms. At the hook:
-  // a fish of 11 cm, which beats the saved best of 6 cm.
-  await p.rolls(0.5, 0, 0, 0.9);
+  // One nibble 1500 ms after the cast, then the bite at 2400 ms.
+  await p.rolls(0.5, 0, 0);
   await p.tap();
   let seen = await p.look();
   check(
-    seen.mode === 'hook' && seen.notReady,
-    'straight after the cast Hook is drawn as not ready: the bobber is still landing',
+    seen.mode === 'hook' && seen.notReady && seen.line === 'casting',
+    'straight after the cast Hook is drawn as not ready: the bobber is still in the air',
+  );
+  check(
+    (await page.locator('[data-layer="cast"]').getAttribute('display')) === 'inline',
+    'the cast draws the line and the bobber flying out',
   );
   await p.play(900);
   seen = await p.look();
@@ -715,7 +937,10 @@ async function fishingOnASmallPhone(browser, url) {
     seen.label === 'Hook!' && seen.hint === 'Watch the bobber…' && seen.alert === '',
     'a nibble changes neither the button nor the hint, and is not announced',
   );
-  check((await p.count('[data-part="paw-right"]')) === 0, 'the cat does not react to a nibble');
+  check(
+    (await p.count('[data-layer="cat"] [data-part="paw-right"]')) === 0,
+    'the cat does not react to a nibble',
+  );
   await p.shot('2-nibble');
 
   const toBite = await p.until({ line: 'biting' });
@@ -739,15 +964,20 @@ async function fishingOnASmallPhone(browser, url) {
   );
   await p.shot('3-bite');
 
+  // At the hook: a fish of 11 cm, which beats the saved best of 6 cm.
   await p.play(50);
+  await p.rolls(0.9);
   await p.tap();
   seen = await p.look();
   check(
     seen.line === 'fighting' && seen.mode === 'reel',
     'a tap on Hook while the bobber is under hooks the fish',
   );
-  check(seen.basket === 'Basket: empty', 'the fish is on the line, not in the basket');
-  check(seen.status === 'Hooked! Hold to reel!', 'the hook is read out');
+  check(
+    seen.bucket === 'Bucket: empty' && seen.carrying === 'none',
+    'the fish is on the line, not in the paw or the bucket',
+  );
+  check(seen.status.includes('Hooked! Hold to reel!'), 'the hook is read out');
   check(seen.alert === '', 'the bite alert is cleared once the fish is hooked');
   const fightTop = seen.top;
   check(fightTop === start.top, 'the main button has not moved since the first screen');
@@ -785,9 +1015,14 @@ async function fishingOnASmallPhone(browser, url) {
   });
   seen = await p.look();
   check(
-    seen.mode === 'cast' && seen.basket === 'Basket: 1 minnow',
+    seen.mode === 'go' && seen.carrying === 'minnow',
     'reeling the fish all the way in catches it',
   );
+  check(
+    seen.label === 'Walk to the bucket' && seen.notReady,
+    'the main button names the bucket, and is not ready',
+  );
+  check(seen.hint === 'New best! Take it to the bucket.', 'the hint cheers the new best');
   check(
     seen.status.startsWith('You caught a minnow, 11 centimetres. New best!'),
     'the catch is read out with its size and the new best',
@@ -798,7 +1033,7 @@ async function fishingOnASmallPhone(browser, url) {
     cat.raisedArm === 1 && cat.left === 1 && cat.right === 0,
     'catch: raised arm, one paw on the chest',
   );
-  await letteringIsReadable(page, 'catch', ['Minnow, 11 cm!', 'New best!', '×1']);
+  await letteringIsReadable(page, 'catch', ['Minnow', '11 cm!', 'New best!']);
   check(
     (await page.locator('#bests .sr-only').textContent()) ===
       'Biggest catches: minnow 11 centimetres',
@@ -806,14 +1041,164 @@ async function fishingOnASmallPhone(browser, url) {
   );
   check(seen.top === fightTop, 'the main button did not move during the fight');
   await p.shot('6-catch');
-  await p.click('#sell');
+
+  // A tap on the button that names the bucket does nothing: the cat has to walk.
+  await p.tap();
   seen = await p.look();
-  check(seen.coins === 2 && seen.basket === 'Basket: empty', 'the minnow sells for 2 coins');
-  await noSidewaysScroll(page, 'still no sideways scroll at 360px after a catch');
+  check(
+    seen.mode === 'go' && seen.place === 'edge' && !seen.walking && seen.line === 'none',
+    'a tap on "Walk to the bucket" neither walks nor casts',
+  );
+
+  // Carry the fish with the left arrow button.
+  const edgeX = seen.x;
+  await p.down('#walk-left');
+  check(
+    (await page.locator('#walk-left').getAttribute('data-down')) === 'true',
+    'the arrow button shows that it is held',
+  );
+  await p.play(500);
+  seen = await p.look();
+  check(seen.walking && seen.x < edgeX, 'the left arrow button walks the cat towards the stall');
+  cat = await paws(p);
+  check(
+    seen.pose === 'caught' && cat.raisedArm === 1 && cat.left === 1 && cat.right === 0,
+    'carrying: raised arm, one paw on the chest',
+  );
+  check(
+    (await p.count('[data-layer="cat"] [data-part^="leg-"][transform]')) === 2,
+    'the cat steps as it walks',
+  );
+  await p.shot('7-carrying');
+  await p.play(500);
+  await p.up();
+  check(
+    (await page.locator('#walk-left').getAttribute('data-down')) === 'false',
+    'letting go shows on the arrow button',
+  );
+  await p.until({ place: 'bucket' }, 2000);
+  seen = await p.look();
+  check(
+    seen.label === 'Put in bucket' && !seen.notReady && seen.hint === 'Put it in the bucket!',
+    'at the bucket the button says "Put in bucket"',
+  );
+  check(seen.status.includes('At the bucket.'), 'arriving at the bucket is read out');
+  check(seen.top === fightTop, 'the main button has not moved on the way');
+  await p.tap();
+  check((await p.count('[data-flyer]')) === 1, 'the fish drops from the paw into the bucket');
+  await p.play(300);
+  seen = await p.look();
+  check(
+    seen.bucket === 'Bucket: 1 minnow' && seen.carrying === 'none',
+    'the fish is in the bucket',
+  );
+  check(seen.status.includes('In the bucket: 1 minnow.'), 'the bucket is read out');
+  check((await p.count('[data-layer="bucket"] [data-flop]')) === 2, 'the bucket shows its fish');
+  await letteringIsReadable(page, 'bucket', ['×1', 'SELL']);
+  await p.shot('8-bucket');
+
+  // Walk on to the stall with the arrow key.
+  const bucketX = seen.x;
+  await page.keyboard.down('ArrowLeft');
+  await p.play(400);
+  seen = await p.look();
+  check(seen.walking && seen.x < bucketX, 'the left arrow key walks the cat');
+  cat = await paws(p);
+  check(
+    seen.pose === 'stand' && cat.left === 1 && cat.right === 1 && cat.raisedArm === 0,
+    'walking with free paws: both paws on the chest',
+  );
+  await p.shot('9-walking');
+  const midX = seen.x;
+  // A held key repeats. The repeats are not new walks.
+  await page.keyboard.down('ArrowLeft');
+  await page.keyboard.down('ArrowLeft');
+  check((await p.look()).x === midX, 'key repeat does not move the cat by itself');
+  await p.until({ place: 'stall' }, 3000);
+  seen = await p.look();
+  check(!seen.walking, 'the cat stops at the end of the dock, with the key still down');
+  check(seen.status.includes('At the stall.'), 'arriving at the stall is read out');
+  await page.keyboard.up('ArrowLeft');
+  check((await p.look()).place === 'stall', 'letting the key go there changes nothing');
+  check(
+    (await page.locator('#walk-left').getAttribute('aria-disabled')) === 'true',
+    'at the end of the dock the left arrow is marked unavailable',
+  );
+
+  // The queue: two customers, each with an order bubble and a patience bar.
+  await p.until({ waiting: 2 }, 60_000);
+  seen = await p.look();
+  check(
+    seen.mode === 'sell' && !seen.notReady && seen.hint === 'Tap Sell!',
+    'with a customer at the counter the button says Sell',
+  );
+  check(
+    seen.queue === '2 customers: 1 minnow for 2 coins; 1 minnow for 2 coins.',
+    'the dock panel lists the queue',
+  );
+  check(
+    (await p.count('[data-customer][data-state="waiting"] [data-part="wanted"]')) === 2 &&
+      (await p.count('[data-customer][data-state="waiting"] [data-bar]')) === 2,
+    'each customer shows an order and a patience bar',
+  );
+  check(seen.patience < 1 && seen.patience > 0, 'the patience bar runs down');
+  check((await p.count('#scene [data-customer] text')) === 0, 'the order bubbles have no words');
+  await letteringIsReadable(page, 'queue', ['SELL', '×1', 'near']);
+  await p.shot('10-queue');
+
+  // Serve the first customer.
+  await p.tap();
+  seen = await p.look();
+  check(seen.coins === 6 && seen.bucket === 'Bucket: empty', 'the minnow sells for 2 coins');
+  check(
+    seen.status.includes('Sold 1 minnow for 2 coins. You have 6 coins.'),
+    'the sale is read out',
+  );
+  cat = await paws(p);
+  check(
+    seen.pose === 'serve' && cat.serveArm === 1 && cat.left === 1 && cat.right === 0,
+    'serve: one arm out, one paw on the chest',
+  );
+  check((await p.count('[data-customer][data-state="served"]')) === 1, 'the customer is served');
+  await p.play(200);
+  check((await p.count('[data-flyer]')) >= 2, 'the fish flies to the customer and coins fly back');
+  await p.shot('11-serving');
+  await p.play(400);
+  check(
+    (await p.count('[data-customer][data-state="served"] [data-part="bought"]')) === 1,
+    'the customer walks off with the fish',
+  );
+  seen = await p.look();
+  check(
+    seen.mode === 'sell' && seen.notReady && seen.waiting === 1,
+    'with an empty bucket Sell is not ready, though a customer is waiting',
+  );
+  check(
+    seen.hint === 'You can buy something! Pick one.',
+    'six coins prompt the purchase choice, at the stall too',
+  );
+  await p.play(3000);
+  check((await p.count('[data-customer][data-state="served"]')) === 0, 'and is gone');
+
+  // Buy the stall with the six coins.
+  await p.click('#buy-stall');
+  seen = await p.look();
+  check(seen.coins === 0, 'the Fish Stall costs 6 coins');
+  check(await lettered(page, 'FISH', 'STALL'), 'the crate becomes the stall');
+  await letteringIsReadable(page, 'stall', ['FISH', 'STALL', 'near']);
+  await p.shot('12-stall');
+  await noSidewaysScroll(page, 'still no sideways scroll at 360px after the loop');
+
+  // Back to the edge with the right arrow button, held all the way.
+  await p.down('#walk-right');
+  await p.until({ place: 'edge' }, 4000);
+  await p.up();
+  seen = await p.look();
+  check(seen.mode === 'cast' && !seen.notReady, 'the right arrow button walks back to the edge');
+  check(seen.status.includes('At the edge.'), 'arriving at the edge is read out');
 
   // A snap: hook the next fish and never let go.
   const kept = await p.look();
-  await p.play(400);
   await p.tap();
   await p.until({ line: 'biting' });
   await p.play(150);
@@ -825,10 +1210,10 @@ async function fishingOnASmallPhone(browser, url) {
   check(seen.line === 'snapped', 'holding through a pull snaps the line');
   check(toSnap > 800 && toSnap < 2500, 'the line snaps during the first pull, not before it');
   check(seen.hint === 'Snap! Let go when it pulls.', 'a snap says "Snap! Let go when it pulls."');
-  check(seen.status === 'Snap! Let go when it pulls.', 'the snap is read out');
+  check(seen.status.includes('Snap! Let go when it pulls.'), 'the snap is read out');
   check(
-    seen.coins === kept.coins && seen.basket === kept.basket,
-    'a snap keeps the coins and the basket',
+    seen.coins === kept.coins && seen.bucket === kept.bucket && seen.carrying === 'none',
+    'a snap keeps the coins and the bucket',
   );
   check((await p.count('[data-part="broken-line"]')) === 1, 'the broken line hangs from the rod');
   cat = await paws(p);
@@ -837,7 +1222,7 @@ async function fishingOnASmallPhone(browser, url) {
     'snap: rod arm out, one paw on the chest',
   );
   await letteringIsReadable(page, 'snap', ['Snap!']);
-  await p.shot('7-snap');
+  await p.shot('13-snap');
   await p.up();
   seen = await p.look();
   check(seen.mode === 'cast' && seen.line === 'snapped', 'letting go after the snap does not cast');
@@ -854,13 +1239,13 @@ async function fishingOnASmallPhone(browser, url) {
     seen.mode === 'cast' && seen.hint === 'Too soon! It swam off.',
     'a strike at a nibble says "Too soon! It swam off."',
   );
-  check(seen.status === 'Too soon! It swam off.', 'the spook is read out');
+  check(seen.status.includes('Too soon! It swam off.'), 'the spook is read out');
   check(
-    seen.coins === kept.coins && seen.basket === kept.basket,
-    'a spooked fish keeps the coins and the basket',
+    seen.coins === kept.coins && seen.bucket === kept.bucket,
+    'a spooked fish keeps the coins and the bucket',
   );
   check(!seen.notReady, 'after a spook Cast is ready at once');
-  await p.shot('8-spooked');
+  await p.shot('14-spooked');
 
   // A strike in still water, before anything has happened, spooks too.
   await p.tap();
@@ -881,8 +1266,8 @@ async function fishingOnASmallPhone(browser, url) {
   check(seen.hint === 'It got away! Keep reeling.', 'a fish nobody reels gets away');
   check(toEscape > 3000, 'the fish takes a few seconds to get away');
   check(
-    seen.coins === kept.coins && seen.basket === kept.basket,
-    'an escape keeps the coins and the basket',
+    seen.coins === kept.coins && seen.bucket === kept.bucket,
+    'an escape keeps the coins and the bucket',
   );
 
   // The keyboard, with nothing focused: Space casts, Enter hooks, and holding
@@ -919,12 +1304,33 @@ async function fishingOnASmallPhone(browser, url) {
   });
   seen = await p.look();
   check(
-    seen.mode === 'cast' && seen.basket === 'Basket: 1 minnow',
+    seen.mode === 'go' && seen.carrying === 'minnow',
     'a whole fight on the Space key lands the fish',
   );
 
+  // The rest of the loop on the keyboard too: arrows to walk, Space to act.
+  await page.keyboard.down('ArrowLeft');
+  await p.play(1000);
+  await page.keyboard.up('ArrowLeft');
+  await p.until({ place: 'bucket' }, 2000);
+  await page.keyboard.press('Space');
+  await p.play(300);
+  check((await p.look()).bucket === 'Bucket: 1 minnow', 'Space puts the fish in the bucket');
+  await page.keyboard.down('ArrowLeft');
+  await p.until({ place: 'stall' }, 3000);
+  await page.keyboard.up('ArrowLeft');
+  await p.until({ mode: 'sell', ready: true, orderMinnow: true }, 300_000);
+  // The stall is open now, so somebody may be waiting for two minnows as
+  // well. One minnow can only go to the customer who wants one.
+  await page.keyboard.press('Enter');
+  seen = await p.look();
+  check(seen.coins === 2 && seen.bucket === 'Bucket: empty', 'Enter sells to the customer');
+  await page.keyboard.down('ArrowRight');
+  await p.until({ place: 'edge' }, 4000);
+  await page.keyboard.up('ArrowRight');
+  check((await p.look()).mode === 'cast', 'the right arrow key walks back to the edge');
+
   // And with the button focused: Enter casts and hooks, holding Enter reels.
-  await p.play(400);
   await page.locator('#action').focus();
   await page.keyboard.press('Enter');
   check((await p.look()).mode === 'hook', 'Enter on the focused button casts once');
@@ -937,11 +1343,16 @@ async function fishingOnASmallPhone(browser, url) {
     letGo: () => page.keyboard.up('Enter'),
   });
   seen = await p.look();
-  check(seen.basket === 'Basket: 2 minnows', 'a whole fight on the Enter key lands the fish');
+  check(seen.carrying === 'minnow', 'a whole fight on the Enter key lands the fish');
   check(
     await page.evaluate(() => document.activeElement?.id === 'action'),
     'the main button keeps the focus through the fight',
   );
+  // The arrows walk the cat while the main button has the focus.
+  await page.keyboard.down('ArrowLeft');
+  await p.play(300);
+  check((await p.look()).walking, 'the arrow keys walk the cat with the main button focused');
+  await page.keyboard.up('ArrowLeft');
 
   check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
   await context.close();
@@ -958,15 +1369,16 @@ const MISS_NOTICE_MS = 2500;
  * A press acts the moment it begins, on what the button showed then. A hold
  * reels only if it began on "Hold to reel". These checks put each press at an
  * exact moment either side of a boundary. Every roll of the dice is 0: no
- * nibbles, the bite 1500 ms after the cast for 1000 ms, and the first pull
- * 900 ms after the hook.
+ * nibbles, the bite 1500 ms after the cast for 1000 ms, the first pull
+ * 900 ms after the hook, and a customer every seven seconds while there is
+ * room in the queue.
  */
 async function boundaries(browser, url) {
   console.log('\nPresses at the boundaries');
   const { context, page, errors } = await openHandDriven(browser, url, {
     viewport: { width: 390, height: 844 },
     hasTouch: true,
-    save: SEASONED,
+    save: { ...SEASONED, basket: { minnow: 5, buttonfish: 0 } },
   });
   const p = player(page, 'boundaries');
   const { play, pass, draw, tap, down, up, look } = p;
@@ -980,7 +1392,7 @@ async function boundaries(browser, url) {
   await tap();
   seen = await look();
   check(
-    seen.line === 'waiting' && seen.hint !== 'Too soon! It swam off.',
+    seen.line === 'casting' && seen.hint !== 'Too soon! It swam off.',
     'a double tap on Cast does not scare the fish',
   );
   await play(390);
@@ -988,11 +1400,12 @@ async function boundaries(browser, url) {
   await pass(20);
   await tap();
   check(
-    (await look()).line === 'waiting',
+    (await look()).line === 'casting',
     'a tap on Hook while it is still drawn as not ready does nothing, even after 400 ms',
   );
   await draw();
-  check(!(await look()).notReady, 'the next frame draws Hook as ready');
+  seen = await look();
+  check(!seen.notReady && seen.line === 'waiting', 'the next frame draws Hook as ready');
 
   // 2. The bite begins between two frames.
   await play(1080);
@@ -1001,7 +1414,7 @@ async function boundaries(browser, url) {
   await tap();
   seen = await look();
   check(
-    seen.mode === 'reel' && seen.basket === 'Basket: empty',
+    seen.mode === 'reel' && seen.carrying === 'none',
     'a tap on Hook just after the bite began, before a frame showed it, hooks the fish',
   );
 
@@ -1021,7 +1434,7 @@ async function boundaries(browser, url) {
     seen.mode === 'cast' && seen.line === 'snapped',
     'a press that began on Hold to reel does not cast after the snap',
   );
-  check(seen.status === 'Snap! Let go when it pulls.', 'the snap is read out');
+  check(seen.status.includes('Snap! Let go when it pulls.'), 'the snap is read out');
 
   // 4. Casting again at once reads out the new wait, not the miss a second time.
   await tap();
@@ -1030,7 +1443,10 @@ async function boundaries(browser, url) {
     seen.mode === 'hook' && seen.hint === 'Snap! Let go when it pulls.',
     'Cast works straight after a miss, and the news of the miss stays up for a moment',
   );
-  check(seen.status === 'Watch the bobber…', 'the miss is not read out a second time');
+  check(
+    seen.status.includes('Watch the bobber…') && !seen.status.includes('Snap'),
+    'the miss is not read out a second time',
+  );
 
   // 5. The bite runs out between two frames.
   await play(2490);
@@ -1042,10 +1458,10 @@ async function boundaries(browser, url) {
   await tap();
   seen = await look();
   check(
-    seen.mode === 'cast' && seen.hint === 'It got away!' && seen.basket === 'Basket: empty',
+    seen.mode === 'cast' && seen.hint === 'It got away!' && seen.carrying === 'none',
     'a tap on Hook just after the bite ran out is a miss and does not cast again',
   );
-  check(seen.status === 'It got away!', 'the miss is read out');
+  check(seen.status.includes('It got away!'), 'the miss is read out');
 
   // 6. A press that began on Hook, after the miss has been drawn, does not cast.
   await tap(); // cast
@@ -1072,6 +1488,10 @@ async function boundaries(browser, url) {
   check(!(await look()).held, 'letting that press go changes nothing');
   await down();
   check((await look()).held, 'a fresh press on Hold to reel reels');
+  check(
+    (await page.locator('#action').getAttribute('data-down')) === 'true',
+    'the main button is drawn pressed in while it is held',
+  );
 
   // 8. Presses that overlap. Each press is its own source, so another key,
   //    another pointer or a move of the focus cannot change what it does.
@@ -1080,6 +1500,10 @@ async function boundaries(browser, url) {
   check((await look()).held, 'moving the focus away does not end a mouse hold');
   await up();
   check(!(await look()).held, 'letting the mouse button go ends the hold');
+  check(
+    (await page.locator('#action').getAttribute('data-down')) === 'false',
+    'and the button springs back',
+  );
 
   await page.locator('#action').focus();
   await page.keyboard.down('Space');
@@ -1104,6 +1528,22 @@ async function boundaries(browser, url) {
   check(!(await look()).held, 'the window losing the player ends the hold');
   await up();
   check(!(await look()).held, 'the late mouse-up does nothing');
+
+  // The arrows do not walk a cat with a fish on the line, and do not disturb
+  // the fight.
+  await page.keyboard.down('ArrowLeft');
+  seen = await look();
+  check(
+    seen.mode === 'reel' && seen.place === 'edge' && !seen.walking,
+    'an arrow key does not walk the cat away from a fight',
+  );
+  check(seen.hint === 'Finish this cast first.', 'and the hint says why');
+  await page.keyboard.up('ArrowLeft');
+  check(
+    (await page.locator('#walk-left').getAttribute('aria-disabled')) === 'true' &&
+      (await page.locator('#go-stall').getAttribute('aria-disabled')) === 'true',
+    'the ways to walk are marked unavailable while the line is out',
+  );
 
   // A click with no press behind it, as assistive technology makes: it
   // cannot hold, so one click starts reeling and the next one stops. The page
@@ -1134,37 +1574,195 @@ async function boundaries(browser, url) {
   check(!(await look()).held, 'the mouse hold ends with the mouse');
   await p.fight();
   seen = await look();
+  check(seen.mode === 'go' && seen.carrying === 'minnow', 'the fish is landed after all that');
+
+  // 10. With a fish in the paw the button names the bucket. It is not ready,
+  //     and it does not cast.
   check(
-    seen.mode === 'cast' && seen.basket === 'Basket: 1 minnow',
-    'the fish is landed after all that',
+    seen.notReady && seen.label === 'Walk to the bucket',
+    'straight after a catch the main button is marked not ready',
+  );
+  await tap();
+  seen = await look();
+  check(
+    seen.mode === 'go' && seen.line === 'none' && !seen.walking,
+    'a tap straight after a catch does not cast again, and does not walk',
   );
 
-  // 10. After a catch Cast is not ready for 350 ms, and says so.
-  check(seen.notReady, 'straight after a catch Cast is marked not ready');
-  check(seen.hint === 'Got one!', 'the hint does not ask for Cast while Cast is not ready');
-  await tap();
-  check((await look()).mode === 'cast', 'a tap straight after a catch does not cast again');
-  await play(200);
-  check((await look()).notReady, '200 ms after the catch Cast is still drawn as not ready');
-  await pass(160);
-  await tap();
+  // 11. The cat reaches the bucket between two frames.
+  await p.click('#go-bucket'); // 1200 ms away
+  await play(1150);
+  seen = await look();
   check(
-    (await look()).mode === 'cast',
-    'a tap on Cast while it is still drawn as not ready does nothing, even after 350 ms',
+    seen.walking && seen.mode === 'go' && seen.notReady,
+    'fifty ms short of the bucket the button still names it, not ready',
+  );
+  await pass(100);
+  await tap();
+  seen = await look();
+  check(
+    seen.carrying === 'minnow' && seen.bucket === 'Bucket: 5 minnows',
+    'a tap while the button is still drawn as not ready does nothing, though the cat has arrived',
   );
   await draw();
   seen = await look();
   check(
-    !seen.notReady && seen.hint === 'Tap Cast',
-    'the next frame draws Cast as ready and asks for it',
+    seen.mode === 'stow' && !seen.notReady && seen.place === 'bucket',
+    'the next frame draws "Put in bucket" as ready',
   );
   await tap();
-  check((await look()).mode === 'hook', 'Cast works once it is drawn as ready');
+  await tap();
+  await play(300);
+  seen = await look();
+  check(
+    seen.bucket === 'Bucket: 6 minnows' && seen.carrying === 'none',
+    'two taps on "Put in bucket" put one fish in',
+  );
 
-  // 11. A finger. Chromium takes touch input through its debugging channel.
+  // 12. A customer runs out of patience between two frames. The press that
+  //     began on Sell for them does nothing: it does not serve the next one.
+  await p.walkTo('stall');
+  await p.until({ mode: 'sell', ready: true, waiting: 2 }, 120_000);
+  await p.until({ patience: 0 }, 60_000);
+  seen = await look();
+  check(
+    seen.mode === 'sell' && !seen.notReady && seen.waiting === 2,
+    'Sell is drawn for the customer at the front, who is about to give up',
+  );
+  const coinsBefore = seen.coins;
+  await pass(130);
+  await tap();
+  seen = await look();
+  check(
+    seen.coins === coinsBefore && seen.bucket === 'Bucket: 6 minnows',
+    'a tap on Sell just after that customer gave up sells nothing',
+  );
+  check(seen.waiting === 1, 'the customer has gone, and the one behind is still waiting');
+  check(seen.status.includes('A customer gave up and left.'), 'the customer leaving is read out');
+  check(
+    (await p.count('[data-customer][data-state="gone"]')) === 1,
+    'the customer who gave up walks off',
+  );
+  await draw();
+  seen = await look();
+  check(seen.mode === 'sell' && !seen.notReady, 'the next frame draws Sell for the one behind');
+  await tap();
+  seen = await look();
+  check(
+    seen.coins === coinsBefore + 2 && seen.bucket === 'Bucket: 5 minnows',
+    'and a tap then serves them',
+  );
+  await tap();
+  check((await look()).coins === coinsBefore + 2, 'a second tap with nobody waiting sells nothing');
+
+  // 13. A customer reaches the counter between two frames. Sell was drawn as
+  //     not ready, so the press does nothing.
+  await p.until({ waiting: 0, coming: 1 }, 60_000);
+  await play(1500);
+  seen = await look();
+  check(
+    seen.mode === 'sell' && seen.notReady && seen.coming === 1,
+    'while a customer is still walking up, Sell is drawn as not ready',
+  );
+  await pass(120);
+  await tap();
+  seen = await look();
+  check(
+    seen.coins === coinsBefore + 2,
+    'a tap on Sell while it is drawn as not ready does nothing, though the customer has arrived',
+  );
+  await draw();
+  check(!(await look()).notReady, 'the next frame draws Sell as ready');
+  await tap();
+  check((await look()).coins === coinsBefore + 4, 'and a tap then serves the customer');
+
+  // 14. The arrows. Each held arrow is its own source, like a press.
+  const stallX = (await look()).x;
+  await down('#walk-right');
+  await play(300);
+  seen = await look();
+  check(seen.walking && seen.x > stallX, 'holding the right arrow button walks towards the water');
+  const turnedAt = seen.x;
+  await page.keyboard.down('ArrowLeft');
+  await play(200);
+  seen = await look();
+  check(seen.walking && seen.x < turnedAt, 'an arrow key pressed meanwhile turns the cat round');
+  const backAt = seen.x;
+  await page.keyboard.up('ArrowLeft');
+  await play(200);
+  seen = await look();
+  check(
+    seen.walking && seen.x > backAt,
+    'letting the key go walks the way of the arrow that is still held',
+  );
+  await up();
+  await play(400);
+  seen = await look();
+  check(!seen.walking, 'the cat stops when the last arrow comes up');
+  const restX = seen.x;
+  await play(300);
+  check((await look()).x === restX, 'and stays stopped');
+
+  await page.keyboard.down('ArrowRight');
+  await play(200);
+  check((await look()).walking, 'the right arrow key walks');
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await play(500);
+  seen = await look();
+  check(!seen.walking, 'the window losing the player stops the walk');
+  const blurX = seen.x;
+  await page.keyboard.up('ArrowRight');
+  await play(200);
+  check((await look()).x === blurX, 'the late key-up does nothing');
+
+  // Space on a focused arrow button holds it, as a finger does.
+  await page.locator('#walk-left').focus();
+  await page.keyboard.down('Space');
+  await play(200);
+  seen = await look();
+  check(seen.walking && seen.x < blurX, 'Space on the focused left arrow walks while it is held');
+  check(seen.line === 'none', 'and does not press the main button');
+  await page.keyboard.up('Space');
+  await play(600);
+  check(!(await look()).walking, 'letting Space go stops the walk');
+
+  // A click with no press behind it cannot hold, so it walks to the next place.
+  await page.waitForTimeout(150);
+  await p.walkTo('bucket');
+  await page.evaluate(() => document.querySelector('#walk-right').click());
+  await p.until({ place: 'edge' }, 3000);
+  check(true, 'a click with no press behind it on the right arrow walks to the next place');
+  await page.evaluate(() => document.querySelector('#walk-left').click());
+  await p.until({ place: 'bucket' }, 3000);
+  await page.evaluate(() => document.querySelector('#walk-left').click());
+  await p.until({ place: 'stall' }, 3000);
+  check(true, 'and on the left arrow, one place at a time');
+  await page.evaluate(() => document.querySelector('#go-edge').click());
+  await p.until({ place: 'edge' }, 4000);
+  check(
+    (await page.locator('#go-edge').getAttribute('aria-current')) === 'true' &&
+      (await page.locator('#go-edge-label').textContent()) === 'The cat is at the edge.',
+    'a click on a place walks there, and the place says the cat is there',
+  );
+
+  // A press that began on Cast keeps to the edge: the walk does not carry it off.
+  await page.keyboard.down('ArrowLeft');
+  await tap();
+  seen = await look();
+  check(
+    seen.mode === 'go' && seen.line === 'none',
+    'a tap on the main button while the cat walks does not cast from the dock',
+  );
+  await page.keyboard.up('ArrowLeft');
+  await p.walkTo('edge');
+
+  // 15. A finger. Chromium takes touch input through its debugging channel.
   const cdp = await context.newCDPSession(page);
-  const box = await page.locator('#action').boundingBox();
-  const finger = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+  const fingerOn = async (selector) => {
+    const box = await page.locator(selector).boundingBox();
+    return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+  };
+  let finger = await fingerOn('#action');
   const touch = async (type) => {
     await cdp.send('Input.dispatchTouchEvent', {
       type,
@@ -1173,6 +1771,9 @@ async function boundaries(browser, url) {
     // Give the page a moment to take the event in.
     await page.waitForTimeout(40);
   };
+  await touch('touchStart');
+  await touch('touchEnd');
+  check((await look()).mode === 'hook', 'a finger tap casts');
   await p.until({ line: 'biting' });
   await play(100);
   await touch('touchStart'); // on Hook
@@ -1190,18 +1791,245 @@ async function boundaries(browser, url) {
   await touch('touchEnd');
   check(!(await look()).held, 'lifting the finger ends the hold');
   await p.until({ mode: 'cast' });
+
+  // A finger on an arrow walks while it is down.
+  finger = await fingerOn('#walk-left');
+  const edgeX = (await look()).x;
   await touch('touchStart');
+  await play(300);
+  seen = await look();
+  check(seen.walking && seen.x < edgeX, 'a finger on the left arrow walks the cat');
   await touch('touchEnd');
-  check((await look()).mode === 'hook', 'a finger tap casts');
+  await play(600);
+  check(!(await look()).walking, 'lifting the finger stops the walk');
+  await touch('touchStart');
+  await play(200);
+  await touch('touchCancel');
+  await play(600);
+  check(!(await look()).walking, 'a cancelled touch stops the walk too');
 
   check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
   await context.close();
 }
 
+/** What the scene's moving parts are set to at this moment. */
+function motionOf(page) {
+  return page.evaluate(() => {
+    const scene = document.querySelector('#scene');
+    const read = (selector, name) => scene.querySelector(selector)?.getAttribute(name) ?? '';
+    return {
+      seed: read('#wob feTurbulence', 'seed'),
+      movingSeed: read('#wob-m feTurbulence', 'seed'),
+      water: read('#water', 'patternTransform'),
+      surface: read('[data-move="surface"]', 'transform'),
+      cloud: read('[data-move="cloud0"]', 'transform'),
+      rays: read('[data-move="rays"]', 'transform'),
+      tail: read('[data-layer="cat"] [data-part="tail"]', 'transform'),
+      cat: read('[data-layer="cat"]', 'transform'),
+    };
+  });
+}
+
+/** Play for a while and collect each different value the moving parts took. */
+async function watchMotion(page, p, ms) {
+  const seen = {};
+  for (let played = 0; played < ms; played += 40) {
+    await p.play(40);
+    for (const [name, value] of Object.entries(await motionOf(page))) {
+      (seen[name] ??= new Set()).add(value);
+    }
+  }
+  return Object.fromEntries(Object.entries(seen).map(([name, values]) => [name, values.size]));
+}
+
+/**
+ * Everything in the drawing moves, and all of it follows the game clock, so
+ * the hand-driven page shows exactly what each second looks like. Reduced
+ * motion keeps the picture alive, but calm.
+ */
+async function animation(browser, url) {
+  console.log('\nAnimation');
+  const moving = await openHandDriven(browser, url, {
+    viewport: { width: 1024, height: 768 },
+    save: { ...SEASONED, basket: { minnow: 2, buttonfish: 0 } },
+  });
+  let p = player(moving.page, 'animation');
+  await p.play(100);
+
+  const first = await moving.page.locator('#scene').screenshot();
+  let values = await watchMotion(moving.page, p, 1200);
+  const second = await moving.page.locator('#scene').screenshot();
+  check(!first.equals(second), 'the picture is not a still: two moments differ');
+  check(
+    values.seed === 3 && values.movingSeed === 3,
+    'the marker line boils through three drawings',
+  );
+  check(values.water > 5, 'the stripes of the water slide');
+  check(values.surface > 3, 'the surface of the water sways');
+  check(values.cloud > 5, 'the clouds drift');
+  check(values.rays > 5, 'the sun turns');
+  check(values.tail > 3, "the cat's tail swishes");
+  check(values.cat === 2, 'the cat breathes');
+  // The slow things move a dozen times a second, not on every frame.
+  check(
+    values.water <= 16 && values.cloud <= 16,
+    'the slow things move about twelve times a second',
+  );
+  const driftSteps = values.cloud;
+
+  // The blink: the eyes shut for a moment every few seconds.
+  let blinked = false;
+  for (let played = 0; played < 4000 && !blinked; played += 50) {
+    await p.play(50);
+    blinked = (await p.count('[data-layer="cat"] [data-part="blink"]')) === 1;
+  }
+  check(blinked, 'the cat blinks');
+
+  // The fish in the bucket flop now and then.
+  const flops = new Set();
+  for (let played = 0; played < 5000; played += 50) {
+    await p.play(50);
+    flops.add(
+      await moving.page
+        .locator('[data-layer="bucket"] [data-flop]')
+        .first()
+        .getAttribute('transform'),
+    );
+  }
+  check(flops.size > 4, 'the fish in the bucket flop');
+
+  // Customers bob as they walk in.
+  await p.until({ coming: 1 }, 30_000);
+  const bobs = new Set();
+  const steps = new Set();
+  for (let played = 0; played < 600; played += 30) {
+    await p.play(30);
+    bobs.add(
+      await moving.page
+        .locator('[data-customer] [data-role="body"]')
+        .last()
+        .getAttribute('transform'),
+    );
+    steps.add(await moving.page.locator('[data-customer]').last().getAttribute('transform'));
+  }
+  check(steps.size > 10, 'a customer walks up to the stall');
+  check(bobs.size > 5, 'with a bob in the step');
+
+  // The cast: the bobber flies out in an arc.
+  await p.tap();
+  const flight = new Set();
+  for (let played = 0; played < 400; played += 40) {
+    flight.add(await moving.page.locator('[data-cast="bobber"]').getAttribute('transform'));
+    await p.play(40);
+  }
+  check(flight.size >= 8, 'the bobber flies out to the water when the line is cast');
+  check((await p.look()).line === 'waiting', 'and lands');
+  check(
+    (await moving.page.locator('[data-layer="cast"]').getAttribute('display')) === 'none',
+    'the flying bobber is put away once it has landed',
+  );
+  const tailFishing = new Set();
+  for (let played = 0; played < 600; played += 80) {
+    await p.play(80);
+    tailFishing.add((await motionOf(moving.page)).tail);
+  }
+  check(tailFishing.size > 2, 'the tail keeps moving while the cat fishes');
+
+  // One loop draws everything, and it stops while nobody can see the page.
+  check((await p.game('pending')) === 1, 'the page asks for one frame at a time');
+  await p.game('hide', true);
+  await p.draw();
+  check((await p.game('pending')) === 0, 'a hidden page stops asking for frames');
+  const hiddenAt = await motionOf(moving.page);
+  await p.pass(200);
+  await p.draw();
+  check(
+    JSON.stringify(await motionOf(moving.page)) === JSON.stringify(hiddenAt),
+    'and nothing moves while it is hidden',
+  );
+  await p.game('hide', false);
+  check((await p.game('pending')) === 1, 'the loop starts again when the page is shown');
+  await p.play(100);
+  check(
+    (await p.look()).line === 'waiting',
+    'the cast is where it was left: hidden time does not count',
+  );
+  check(
+    moving.errors.length === 0,
+    `no page errors${moving.errors.length ? `: ${moving.errors.join(' | ')}` : ''}`,
+  );
+  await moving.context.close();
+
+  // Reduced motion: calmer, but still alive.
+  const calm = await openHandDriven(browser, url, {
+    viewport: { width: 1024, height: 768 },
+    save: { ...SEASONED, basket: { minnow: 2, buttonfish: 0 } },
+    reducedMotion: 'reduce',
+  });
+  p = player(calm.page, 'reduced-motion');
+  await p.play(100);
+  const calmFirst = await calm.page.locator('#scene').screenshot();
+  values = await watchMotion(calm.page, p, 1200);
+  const calmSecond = await calm.page.locator('#scene').screenshot();
+  check(
+    values.seed === 1 && values.movingSeed === 1,
+    'reduced motion: the marker line holds still',
+  );
+  check(
+    values.surface === 1 && values.rays === 1,
+    'reduced motion: the water does not sway, the sun does not turn',
+  );
+  check(values.tail === 1, 'reduced motion: the tail does not swish');
+  check(
+    values.cloud > 1 && values.water > 1,
+    'reduced motion: the clouds and the water still drift',
+  );
+  check(values.cloud < driftSteps, 'reduced motion: and they drift more slowly');
+  check(!calmFirst.equals(calmSecond), 'reduced motion: the picture is still alive');
+  let breaths = 1;
+  for (let played = 0; played < 6000 && breaths < 2; played += 200) {
+    breaths = (await watchMotion(calm.page, p, 200)).cat > 1 ? 2 : breaths;
+  }
+  check(breaths === 2, 'reduced motion: the cat still breathes');
+
+  // The cat still walks, the customers still come, and a sale still shows,
+  // with nothing thrown through the air.
+  await p.walkTo('stall');
+  check((await p.look()).place === 'stall', 'reduced motion: the cat still walks');
+  await p.until({ mode: 'sell', ready: true }, 60_000);
+  check(
+    (await calm.page
+      .locator('[data-customer] [data-role="body"]')
+      .first()
+      .getAttribute('transform')) === 'translate(0 0) rotate(0)',
+    'reduced motion: customers do not bob',
+  );
+  await p.tap();
+  await p.play(150);
+  check(
+    (await p.look()).pose === 'serve' && (await p.count('[data-flyer]')) === 0,
+    'reduced motion: a sale shows on the cat and the customer, and nothing flies',
+  );
+  await p.walkTo('edge');
+  await p.tap();
+  check(
+    (await calm.page.locator('[data-cast="bobber"]').getAttribute('transform'))?.startsWith(
+      'translate(380 214)',
+    ) ?? false,
+    'reduced motion: the bobber is on the water at once',
+  );
+  check(
+    calm.errors.length === 0,
+    `no page errors${calm.errors.length ? `: ${calm.errors.join(' | ')}` : ''}`,
+  );
+  await calm.context.close();
+}
+
 /**
  * The real clock and real frames, with nothing driven by hand: a new player
- * catches a first fish. The first fight is gentle enough to win by holding
- * the button down, so this does not depend on how fast the script is.
+ * catches a first fish, carries it to the bucket and sells it. The first
+ * fight is gentle enough to win by holding the button down, so this does not
+ * depend on how fast the script is.
  */
 async function onTheRealClock(browser, url) {
   console.log('\nOn the real clock');
@@ -1220,6 +2048,12 @@ async function onTheRealClock(browser, url) {
       [selector, name, value],
       { timeout },
     );
+
+  // The page animates by itself.
+  const early = await page.locator('#scene').screenshot();
+  await page.waitForTimeout(500);
+  const later = await page.locator('#scene').screenshot();
+  check(!early.equals(later), 'the dock is animated on the real clock');
 
   await action.click();
   check((await mode()) === 'hook', 'a click on Cast casts');
@@ -1243,13 +2077,33 @@ async function onTheRealClock(browser, url) {
       () => false,
     );
   check(moving, 'holding the button moves the tension meter');
-  await showing('#action', 'data-mode', 'cast');
+  await showing('#scene', 'data-carrying', 'minnow');
   await page.mouse.up();
-  check(
-    (await page.locator('#basket .sr-only').textContent()) === 'Basket: 1 minnow',
-    'a first fish is landed by holding the button: the first fight is gentle',
+  check(true, 'a first fish is landed by holding the button: the first fight is gentle');
+
+  // Tap the bucket to walk there, and put the fish in.
+  await page.locator('#go-bucket').click();
+  await showing('#scene', 'data-place', 'bucket');
+  check((await mode()) === 'stow', 'a tap on the bucket walks the cat to it');
+  await action.click();
+  await page.waitForFunction(
+    () => document.querySelector('#basket .sr-only')?.textContent === 'Bucket: 1 minnow',
   );
-  await page.locator('#sell').click();
+  check(true, 'the fish goes in the bucket');
+
+  // Tap the stall, wait for a customer and sell.
+  await page.locator('#go-stall').click();
+  await showing('#scene', 'data-place', 'stall');
+  await page.waitForFunction(
+    () => {
+      const button = document.querySelector('#action');
+      return button.dataset.mode === 'sell' && button.getAttribute('aria-disabled') === 'false';
+    },
+    undefined,
+    { timeout: 20_000 },
+  );
+  check(true, 'a customer comes to the stall by themselves');
+  await action.click();
   check((await page.locator('#coins').textContent()) === '2', 'the minnow sells for 2 coins');
   await page.reload();
   check(
@@ -1271,16 +2125,34 @@ async function extras(browser, url) {
   await letteringIsReadable(page, 'first screen', ['SELL', 'near', 'Longer Rod', 'opens this']);
   await wordsOnWaterHaveHalo(page, 'first screen', ['near', 'Longer Rod', 'opens this']);
   check(
-    await page.evaluate(() => {
-      const button = document.querySelector('#action').getBoundingClientRect();
-      return button.bottom <= window.innerHeight;
-    }),
-    'the main button is on the first screen at 360 by 640',
+    await page.evaluate(() =>
+      ['#action', '#walk-left', '#walk-right'].every(
+        (id) => document.querySelector(id).getBoundingClientRect().bottom <= window.innerHeight,
+      ),
+    ),
+    'the main button and both arrows are on the first screen at 360 by 640',
+  );
+  check(
+    await page.evaluate(() =>
+      ['#walk-left', '#walk-right'].every((id) => {
+        const box = document.querySelector(id).getBoundingClientRect();
+        return box.width >= 44 && box.height >= 44;
+      }),
+    ),
+    'the arrows are big enough for a thumb',
+  );
+  check(
+    await page.evaluate(() =>
+      [...document.querySelectorAll('.stage button, .side button, .foot button')].every(
+        (each) => each instanceof HTMLButtonElement && !each.disabled,
+      ),
+    ),
+    'every control is a real button, and none is disabled outright',
   );
 
   const ink = 'rgb(24, 24, 27)';
   const colours = await page.evaluate(() =>
-    ['#sell', '#buy-stall', '#buy-rod'].map(
+    ['#walk-right', '#buy-stall', '#buy-rod'].map(
       (id) => getComputedStyle(document.querySelector(id)).color,
     ),
   );
@@ -1291,7 +2163,7 @@ async function extras(browser, url) {
 
   // A save written by version 1 of the game: a small phone, a player who
   // owns the stall and the rod, has one minnow in the basket and is fishing
-  // the near spot. It has no personal bests.
+  // the near spot. It has no personal bests and no fish in the paw.
   await page.evaluate((key) => {
     const save = {
       v: 1,
@@ -1312,31 +2184,50 @@ async function extras(browser, url) {
     'a save from version 1 loads, and the hint names the deep spot',
   );
   check(
-    (await page.locator('#basket .sr-only').textContent()) === 'Basket: 1 minnow' &&
-      (await page.locator('#order').isVisible()),
-    'the version 1 save keeps its basket and its stall',
+    (await page.locator('#basket .sr-only').textContent()) === 'Bucket: 1 minnow' &&
+      (await lettered(page, 'FISH', 'STALL')),
+    'the version 1 save keeps its fish, now in the bucket, and its stall',
   );
   check(await page.locator('#bests').isHidden(), 'a version 1 save has no biggest catches yet');
-  await letteringIsReadable(page, 'stall, rod and a fish', [
-    'FISH',
-    'STALL',
-    '= 6',
-    '×1',
-    'near',
-    'deep',
-  ]);
+  check(
+    (await page.locator('#scene').getAttribute('data-carrying')) === 'none',
+    'a version 1 save has nothing in the paw',
+  );
+  await letteringIsReadable(page, 'stall, rod and a fish', ['FISH', 'STALL', '×1', 'near', 'deep']);
   await wordsOnWaterHaveHalo(page, 'stall, rod and a fish', ['near', 'deep']);
   await page.screenshot({ path: join(shots, 'phone-360-stall-and-rod.png') });
-  /** Tap a point given in scene units (the drawing is 400 by 310). */
+  /** Tap a point given in scene units. */
   const tapScene = async (x, y) => {
     const box = await page.locator('#scene').boundingBox();
-    await page.mouse.click(box.x + (x / 400) * box.width, box.y + (y / 310) * box.height);
+    await page.mouse.click(
+      box.x + (x / SCENE.width) * box.width,
+      box.y + (y / SCENE.height) * box.height,
+    );
   };
   const pressed = (id) => page.locator(id).getAttribute('aria-pressed');
-  await tapScene(346, 284);
+  await tapScene(440, 279);
   check((await pressed('#spot-deep')) === 'true', 'a tap on the word "deep" picks the deep spot');
-  await tapScene(252, 247);
+  await tapScene(380, 248);
   check((await pressed('#spot-near')) === 'true', 'a tap on the word "near" picks the near spot');
+
+  // A tap on a place in the drawing walks the cat there.
+  const placed = (place) =>
+    page
+      .waitForFunction(
+        (want) => document.querySelector('#scene')?.getAttribute('data-place') === want,
+        place,
+        { timeout: 5000 },
+      )
+      .then(
+        () => true,
+        () => false,
+      );
+  await tapScene(126, 100);
+  check(await placed('stall'), 'a tap on the stall walks the cat to it');
+  await tapScene(238, 138);
+  check(await placed('bucket'), 'a tap on the bucket walks the cat to it');
+  await tapScene(300, 120);
+  check(await placed('edge'), 'a tap on the end of the dock walks the cat back to the edge');
 
   // Start over from the bottom of the page comes back to the dock.
   await page.locator('#reset').scrollIntoViewIfNeeded();
@@ -1390,13 +2281,16 @@ async function extras(browser, url) {
       const element = document.querySelector(target);
       return element ? getComputedStyle(element).animationName : 'missing';
     }, selector);
+  await calmPage.waitForFunction(
+    () => document.querySelector('#scene')?.getAttribute('data-line') === 'waiting',
+  );
   check((await animationOf('.bob')) === 'none', 'reduced motion: the bobber does not animate');
   const shadow = () =>
     calmPage.evaluate(() =>
       document.querySelector('[data-layer="approach"]')?.getAttribute('transform'),
     );
   const early = await shadow();
-  await calmPage.waitForTimeout(1500);
+  await calmPage.waitForTimeout(1200);
   const later = await shadow();
   check(
     Boolean(early) && early === later,
@@ -1479,6 +2373,7 @@ try {
   }
   await fishingOnASmallPhone(browser, url);
   await boundaries(browser, url);
+  await animation(browser, url);
   await onTheRealClock(browser, url);
   await extras(browser, url);
 } finally {
