@@ -1,0 +1,34 @@
+# Working on fishy
+
+Fishy is a static browser game built with Vite and TypeScript. Use pnpm.
+
+## Commands
+
+```sh
+pnpm install
+pnpm dev             # local dev server
+pnpm lint
+pnpm typecheck
+pnpm format:check    # `pnpm format` rewrites files
+pnpm test            # Vitest, runs once
+pnpm build           # writes dist/
+pnpm e2e             # plays dist/ in Chromium; run `pnpm build` first
+```
+
+Run lint, typecheck, format:check, test and build before you hand work back. CI runs them through the organisation's reusable Node workflow, which calls the script `prettier:check`. Keep that script and `format:check` in step.
+
+## Rules for changes
+
+- Game rules live in `src/game/` and stay pure. They take the state, the time and a random source as arguments. Do not call `Date.now`, `Math.random`, timers, the DOM or storage from there.
+- Every acceptance criterion in issue #1 has a unit test in `src/game/rules.test.ts`. A change to prices, the bite window or the purchases needs those tests updated in the same change.
+- Wrap every `localStorage` access in try/catch. The game must play with storage blocked.
+- Every control is a real `<button>`. Mark an unavailable one with `aria-disabled`, not `disabled`, so it keeps the keyboard focus and can say why it is unavailable.
+- `.github/workflows/call-reusable-pr-gatekeeper.yml` is the organisation's shared gatekeeper workflow, copied in unchanged. Do not edit it here.
+
+## Art
+
+The look is felt-tip and highlighter: black marker outlines on white paper, with highlighter fills drawn 3px right and 2px down of the outline. Text stays black. Buttons differ by shape as well as colour.
+
+The cat's two chest "u" marks are its paws. Standing, both are on the chest. When an arm holds the rod or lifts a catch, draw only the other paw. `src/ui/art.test.ts` checks this for every pose.
+
+The Buttonfish keeps the round body, dot eye, c-shaped scale marks, wavy tail and hanging fin of the original drawing.

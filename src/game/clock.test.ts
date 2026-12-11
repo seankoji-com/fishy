@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest';
+import { createGameClock } from './clock';
+import { BITE_WINDOW_MS, cast, initialState, reel, tick } from './rules';
+
+function fakeReal(start = 5000) {
+  let value = start;
+  return {
+    read: () => value,
+    advance(ms: number) {
+      value += ms;
+    },
+  };
+}
+
+describe('game clock', () => {
+  it('starts at zero and follows the real clock', () => {
+    const real = fakeReal();
+    const clock = createGameClock(real.read, 250);
+    expect(clock.now()).toBe(0);
+    real.advance(16);
+    expect(clock.now()).toBe(16);
+    real.advance(100);
+    expect(clock.now()).toBe(116);
+  });
+
+  it('never jumps by more than the largest step', () => {
+    const real = fakeReal();
+    const clock = createGameClock(real.read, 250);
+    real.advance(60_000);
+    expect(clock.now()).toBe(250);
+    real.advance(10);
+    expect(clock.now()).toBe(260);
+  });
+
+  it('does not run backwards if the real clock does', () => {
+    const real = fakeReal();
+    const clock = createGameClock(real.read, 250);
+    real.advance(100);
+    expect(clock.now()).toBe(100);
+    real.advance(-500);
+    expect(clock.now()).toBe(100);
+    real.advance(20);
+    expect(clock.now()).toBe(120);
+  });
+
+  it('stands still while paused', () => {
+    const real = fakeReal();
+    const clock = createGameClock(real.read, 250);
+    real.advance(100);
+    clock.pause();
+    expect(clock.isPaused()).toBe(true);
+    real.advance(90_000);
+    expect(clock.now()).toBe(100);
+    clock.resume();
+    expect(clock.isPaused()).toBe(false);
+    expect(clock.now()).toBe(100);
+    real.advance(30);
+    expect(clock.now()).toBe(130);
+  });
+
+  it('a hidden tab does not use up the bite window', () => {
+    const real = fakeReal();
+    const clock = createGameClock(real.read, 250);
+    let state = cast(initialState(), clock.now(), () => 0);
+    // Step through the wait in frames until the bobber dips.
+    while (state.phase.kind === 'waiting') {
+      real.advance(16);
+      state = tick(state, clock.now());
+    }
+    expect(state.phase.kind).toBe('biting');
+
+    // The player switches tabs for a minute, with a bite on the line.
+    clock.pause();
+    real.advance(60_000);
+    clock.resume();
+    state = tick(state, clock.now());
+    expect(state.phase.kind).toBe('biting');
+
+    // Back on the page there is still nearly the whole window left.
+    const resumedAt = clock.now();
+    while (clock.now() - resumedAt < BITE_WINDOW_MS - 100) {
+      real.advance(16);
+      state = tick(state, clock.now());
+    }
+    expect(state.phase.kind).toBe('biting');
+    state = reel(state, clock.now());
+    expect(state.basket.minnow).toBe(1);
+  });
+});
