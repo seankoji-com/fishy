@@ -3,14 +3,12 @@
  * thing to do, so a child can play without being coached.
  */
 import {
-  PURCHASE_COST,
   basketCount,
-  basketValue,
   canBuy,
-  canCast,
-  canFillOrder,
   fightAt,
   isBeginner,
+  servable,
+  standingAt,
   type GameState,
   type MissReason,
 } from './rules';
@@ -23,10 +21,14 @@ export type HintId =
   | 'pull'
   | 'missed'
   | 'buy'
-  | 'order'
-  | 'sell'
   | 'deep'
   | 'caught'
+  | 'carry'
+  | 'stow'
+  | 'customer'
+  | 'serve'
+  | 'stall'
+  | 'walk'
   | 'cast';
 
 export interface Hint {
@@ -36,8 +38,8 @@ export interface Hint {
 
 /** How long the news of a miss stays up before the next instruction replaces it. */
 export const MISS_NOTICE_MS = 2500;
-/** With nothing left to buy, suggest a sale once the basket holds this many. */
-const FULL_BASKET = 3;
+/** How long "Got one!" leads the hint after a catch. */
+export const CATCH_NOTICE_MS = 2600;
 
 /** The plain hint while the line is in the water. */
 export const WATCHING: Hint = { id: 'wait', text: 'Watch the bobber…' };
@@ -76,6 +78,19 @@ export function hintFor(state: GameState, now: number): Hint {
     return beginner ? FIRST_WAIT : WATCHING;
   }
 
+  const place = standingAt(state);
+
+  // A fish in the paw comes before everything else: it goes in the bucket.
+  if (state.carrying) {
+    if (place === 'bucket') return { id: 'stow', text: 'Put it in the bucket!' };
+    const fresh = last?.kind === 'caught' && now - last.at < CATCH_NOTICE_MS;
+    if (fresh) {
+      const cheer = last.newBest ? 'New best!' : 'Got one!';
+      return { id: 'caught', text: `${cheer} Take it to the bucket.` };
+    }
+    return { id: 'carry', text: 'Take it to the bucket' };
+  }
+
   if (missed) return { id: 'missed', text: MISS_TEXT[missed.why] };
 
   const stall = canBuy(state, 'stall');
@@ -84,33 +99,22 @@ export function hintFor(state: GameState, now: number): Hint {
   if (stall) return { id: 'buy', text: 'You can buy the Fish Stall!' };
   if (rod) return { id: 'buy', text: 'You can buy the Longer Rod!' };
 
-  if (canFillOrder(state)) return { id: 'order', text: 'Fill the stall order!' };
-
-  if (basketCount(state.basket) > 0) {
-    const nextCost = cheapestUnowned(state);
-    const worthSelling =
-      nextCost === null
-        ? basketCount(state.basket) >= FULL_BASKET
-        : state.coins + basketValue(state.basket) >= nextCost;
-    if (worthSelling) return { id: 'sell', text: 'Sell your fish!' };
+  const customer = servable(state, now);
+  if (place === 'stall') {
+    if (customer) return { id: 'serve', text: 'Tap Sell!' };
+    if (basketCount(state.basket) === 0)
+      return { id: 'walk', text: 'No fish to sell. Go fishing!' };
+    const waiting = state.crowd.queue.some((each) => now >= each.readyAt);
+    return waiting
+      ? { id: 'stall', text: 'They want other fish.' }
+      : { id: 'stall', text: 'Wait for a customer…' };
   }
+  if (customer) return { id: 'customer', text: 'A customer! Walk to the stall.' };
 
   if (state.hasRod && state.caught.buttonfish === 0 && state.spot === 'near') {
     return { id: 'deep', text: 'Tap the deep spot!' };
   }
 
-  // For a moment after a catch Cast is not ready. Do not ask for it yet.
-  if (!canCast(state, now)) {
-    const best = last?.kind === 'caught' && last.newBest;
-    return { id: 'caught', text: best ? 'New best!' : 'Got one!' };
-  }
-
-  return { id: 'cast', text: 'Tap Cast' };
-}
-
-function cheapestUnowned(state: GameState): number | null {
-  const costs: number[] = [];
-  if (!state.hasStall) costs.push(PURCHASE_COST.stall);
-  if (!state.hasRod) costs.push(PURCHASE_COST.rod);
-  return costs.length === 0 ? null : Math.min(...costs);
+  if (place === 'edge') return { id: 'cast', text: 'Tap Cast' };
+  return { id: 'walk', text: 'Walk to the edge to fish' };
 }

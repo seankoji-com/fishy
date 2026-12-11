@@ -9,6 +9,9 @@
  * Every pointer (a mouse, each finger) and every key is its own source, so
  * presses that overlap cannot swap what they do: letting go of one press
  * never ends, or starts, the hold of another.
+ *
+ * The arrows that walk the cat are held the same way, and `createWalkHolds`
+ * keeps their book.
  */
 import type { ShownAction } from '../game/rules';
 
@@ -62,6 +65,51 @@ export function createPresses(): Presses {
     reeling: () => reelers.size > 0,
     clear() {
       reelers.clear();
+    },
+  };
+}
+
+/** Towards the shore, or towards the water. */
+export type Direction = -1 | 1;
+
+/**
+ * The arrows held down to walk: the two arrow keys, the two buttons on the
+ * page, and any finger on either. The cat walks the way of the arrow that
+ * went down last and is still down. When that one comes up it turns to walk
+ * the way of an arrow that is still held, and it stops when none is.
+ */
+export interface WalkHolds {
+  /** An arrow went down on `source`. */
+  begin(source: string, direction: Direction): void;
+  /** The arrow on `source` came up. Returns false if it was not held. */
+  end(source: string): boolean;
+  /** End every hold whose source matches. Returns true if any ended. */
+  endWhere(matches: (source: string) => boolean): boolean;
+  /** The way the cat should walk now, or null to stand still. */
+  direction(): Direction | null;
+}
+
+export function createWalkHolds(): WalkHolds {
+  /** The arrows that are down, the one that went down last at the end. */
+  const held = new Map<string, Direction>();
+
+  return {
+    begin(source, direction) {
+      held.delete(source);
+      held.set(source, direction);
+    },
+    end: (source) => held.delete(source),
+    endWhere(matches) {
+      let ended = false;
+      for (const source of [...held.keys()]) {
+        if (matches(source)) ended = held.delete(source) || ended;
+      }
+      return ended;
+    },
+    direction() {
+      let last: Direction | null = null;
+      for (const direction of held.values()) last = direction;
+      return last;
     },
   };
 }

@@ -58,7 +58,7 @@ p {
 }
 
 .page {
-  max-width: 1180px;
+  max-width: 1400px;
   margin: 0 auto;
   padding: 6px 12px 20px;
 }
@@ -178,7 +178,7 @@ p {
   }
 
   .layout {
-    grid-template-columns: minmax(0, 1fr) 380px;
+    grid-template-columns: minmax(0, 1fr) 360px;
     align-items: start;
     gap: 32px;
   }
@@ -196,8 +196,8 @@ p {
   position: relative;
   width: 100%;
   /* Leave room under the scene for the hint and the Cast button. */
-  max-width: max(300px, calc((100vh - 300px) * 400 / 310));
-  aspect-ratio: 400 / 310;
+  max-width: max(300px, calc((100vh - 300px) * 480 / 310));
+  aspect-ratio: 480 / 310;
 }
 
 .scene__art {
@@ -328,6 +328,41 @@ p {
   }
 }
 
+/* The water where a fish has just come out: one burst, then gone. */
+.splash--once {
+  animation: burst 0.5s ease-out forwards;
+}
+
+@keyframes burst {
+  from {
+    transform: scale(0.5);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+
+/* Things that appear with a pop: an order bubble, a catch, its label. */
+.pop {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: pop 0.28s ease-out;
+}
+
+@keyframes pop {
+  0% {
+    transform: scale(0.2);
+  }
+  70% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
 /* Water thrown up by a bite or a pull. */
 .splash {
   transform-box: fill-box;
@@ -359,7 +394,8 @@ p {
   }
 }
 
-.spot {
+.spot,
+.place {
   position: absolute;
   margin: 0;
   padding: 0;
@@ -374,24 +410,53 @@ p {
 /* Each button covers its ring and the words under it, so a tap on "deep"
    counts as a tap on the deep spot. */
 .spot--near {
-  left: 53.5%;
-  top: 63.9%;
-  width: 19%;
-  height: 19.5%;
+  left: 72%;
+  top: 66%;
+  width: 14.5%;
+  height: 17.5%;
 }
 
 .spot--deep {
-  left: 75.5%;
+  left: 82.5%;
   top: 75.5%;
-  width: 22%;
-  height: 23.5%;
+  width: 17.5%;
+  height: 24%;
+}
+
+/* The places on the dock: the stall, the bucket and the edge. A tap on one
+   walks the cat there. */
+.place--stall {
+  left: 17.5%;
+  top: 2%;
+  width: 25.5%;
+  height: 51%;
+}
+
+.place--bucket {
+  left: 43.5%;
+  top: 22%;
+  width: 10.5%;
+  height: 31%;
+}
+
+.place--edge {
+  left: 54.5%;
+  top: 8%;
+  width: 16.5%;
+  height: 45%;
 }
 
 .spot[aria-disabled='true'] {
   cursor: not-allowed;
 }
 
-.spot:focus-visible {
+/* The place the cat already stands at is not a button to tap. */
+.place[aria-disabled='true'] {
+  cursor: default;
+}
+
+.spot:focus-visible,
+.place:focus-visible {
   outline: 3px solid var(--ink);
   outline-offset: 3px;
 }
@@ -426,7 +491,7 @@ p {
   }
 
   .scene {
-    max-width: max(300px, calc((100vh - 334px) * 400 / 310));
+    max-width: max(300px, calc((100vh - 334px) * 480 / 310));
   }
 }
 
@@ -607,8 +672,14 @@ p {
   outline-offset: 4px;
 }
 
-.btn:active:not([aria-disabled='true']) {
-  transform: translate(1px, 2px);
+/* A press squashes the button into the paper. */
+.btn {
+  transition: transform 0.07s ease-out;
+}
+
+.btn:active:not([aria-disabled='true']),
+.btn[data-down='true']:not([aria-disabled='true']) {
+  transform: translate(1px, 2px) scale(0.96, 0.92);
 }
 
 /* Not available: no highlighter and a dashed outline. The words stay black. */
@@ -625,11 +696,44 @@ p {
   font-size: 17px;
 }
 
+/* The main button with an arrow on each side of it. */
+.controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+}
+
+/* The arrows: orange, round on the outside and square towards the button. */
+.walk {
+  flex: 0 0 60px;
+  height: 68px;
+  padding: 0;
+  --wash: var(--orange);
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+
+.walk--left {
+  --shape: 34px 8px 8px 34px;
+}
+
+.walk--right {
+  --shape: 8px 34px 34px 8px;
+}
+
+.walk__icon .icon {
+  width: 30px;
+  height: 30px;
+}
+
 /* Cast: a blue rounded rectangle. */
 .action {
-  width: min(100%, 300px);
+  flex: 0 1 300px;
+  min-width: 0;
   height: 68px;
-  font-size: 34px;
+  font-size: 32px;
   --shape: 12px 20px 10px 18px / 16px 10px 20px 12px;
   --wash: var(--blue);
   /* The button is held down to reel, so a finger resting on it must not
@@ -638,9 +742,8 @@ p {
   -webkit-touch-callout: none;
 }
 
-/* For a moment after a catch Cast is not ready, and Hook is not ready until
-   the bobber has landed. The button keeps its shape and a fainter wash, so
-   it does not flash away under the player's finger. */
+/* Hook is not ready until the bobber has landed. The button keeps its shape
+   and a fainter wash, so it does not flash away under the player's finger. */
 .action[data-mode='cast'][aria-disabled='true'] {
   --wash: color-mix(in srgb, var(--blue) 45%, var(--paper));
 }
@@ -695,16 +798,28 @@ p {
   }
 }
 
+/* Put in bucket: an orange bucket shape, wide at the top. */
+.action[data-mode='stow'] {
+  font-size: 27px;
+  --shape: 6px 6px 26px 26px;
+  --wash: var(--orange);
+}
+
 /* Sell: a yellow pill. */
-.sell {
+.action[data-mode='sell'] {
   --shape: 999px;
   --wash: var(--yellow);
 }
 
-/* Stall order: a mint ticket with square corners. */
-.order {
-  --shape: 4px;
-  --wash: var(--mint);
+.action[data-mode='sell'][aria-disabled='true'] {
+  --wash: color-mix(in srgb, var(--yellow) 40%, var(--paper));
+}
+
+/* Nothing to do here: the button names the place to walk to. It is a plain
+   square-cornered sign, and it is never ready. */
+.action[data-mode='go'] {
+  font-size: 22px;
+  --shape: 6px;
 }
 
 /* Buy: an orange leaf, round on two corners. */
@@ -799,14 +914,40 @@ p {
   height: 32px;
 }
 
-.panel__buttons {
+/* Who is waiting at the stall, and what each will pay. Two customers take two
+   lines, so the room for both is always there and the shop below stays put. */
+.queue {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  align-items: center;
+  align-content: flex-start;
+  gap: 4px 14px;
+  min-height: 72px;
+  font-size: 22px;
 }
 
-.panel__buttons .btn {
-  flex: 1 1 150px;
+.queue > * {
+  min-height: 32px;
+}
+
+.queue__order {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.queue__pays {
+  margin-left: 2px;
+}
+
+.queue__order > .icon:last-child {
+  width: 22px;
+  height: 22px;
+}
+
+.how {
+  margin-top: 6px;
+  font-size: 18px;
 }
 
 /* The biggest fish of each kind so far. */

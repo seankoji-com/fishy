@@ -1,19 +1,29 @@
 /**
  * Saved progress. Only lasting progress is stored: a line that was in the
- * water is not, so a reload always starts with the cat standing on the dock.
+ * water is not, and neither are the customers. A reload starts with the cat
+ * standing at the edge of the dock, holding its fish if it was carrying one,
+ * and with a new queue on the way.
  *
  * Storage can be missing, full or blocked (private windows, embedded views).
  * Every access is wrapped, and the game plays the same without it.
  */
-import { SIZE_CM, initialState, type Basket, type GameState, type SpotId } from './rules';
+import {
+  SIZE_CM,
+  initialState,
+  type Basket,
+  type Catch,
+  type GameState,
+  type SpotId,
+} from './rules';
 
 /** The key keeps its first name so that saves from version 1 are found. */
 export const SAVE_KEY = 'fishy.save.v1';
 /**
- * Version 1 had no personal bests. A version 1 save still loads, with no
- * bests yet; it is written back as version 2 the next time the game saves.
+ * Version 1 had no personal bests, and version 2 had no fish in the cat's
+ * paw. Both still load, with no bests and empty paws. They are written back
+ * as the current version the next time the game saves.
  */
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -32,6 +42,8 @@ export interface SaveData {
   readonly ordersFilled: number;
   /** Biggest fish of each kind, in centimetres. Since version 2. */
   readonly best: Basket;
+  /** The landed fish the cat has not put in the bucket yet. Since version 3. */
+  readonly carrying: Catch | null;
 }
 
 export function toSave(state: GameState): SaveData {
@@ -45,12 +57,16 @@ export function toSave(state: GameState): SaveData {
     caught: { minnow: state.caught.minnow, buttonfish: state.caught.buttonfish },
     ordersFilled: state.ordersFilled,
     best: { minnow: state.best.minnow, buttonfish: state.best.buttonfish },
+    carrying: state.carrying ? { fish: state.carrying.fish, sizeCm: state.carrying.sizeCm } : null,
   };
 }
 
-/** Rebuild a state from parsed save data, or null if it is not a valid save. */
-export function fromSave(raw: unknown): GameState | null {
-  if (!isRecord(raw) || (raw.v !== 1 && raw.v !== SAVE_VERSION)) return null;
+/**
+ * Rebuild a state from parsed save data, or null if it is not a valid save.
+ * `now` is the game time the restored game starts at.
+ */
+export function fromSave(raw: unknown, now = 0): GameState | null {
+  if (!isRecord(raw) || (raw.v !== 1 && raw.v !== 2 && raw.v !== SAVE_VERSION)) return null;
   const basket = readBasket(raw.basket);
   const caught = readBasket(raw.caught);
   const best = raw.v === 1 ? { minnow: 0, buttonfish: 0 } : readBasket(raw.best);
@@ -60,12 +76,17 @@ export function fromSave(raw: unknown): GameState | null {
   // Buttonfish and the deep spot both need the rod; a save that says
   // otherwise has been edited or damaged.
   if (!raw.hasRod && (raw.spot === 'deep' || basket.buttonfish > 0)) return null;
+  const carrying = raw.v === SAVE_VERSION ? readCatch(raw.carrying) : null;
+  if (carrying === undefined) return null;
+  // A carried fish was caught, and a Buttonfish needs the rod.
+  if (carrying && caught[carrying.fish] === 0) return null;
+  if (carrying?.fish === 'buttonfish' && !raw.hasRod) return null;
   // A best needs a catch behind it, and no fish is bigger than its kind gets.
   for (const fish of ['minnow', 'buttonfish'] as const) {
     if (best[fish] > SIZE_CM[fish][1] || (best[fish] > 0 && caught[fish] === 0)) return null;
   }
   return {
-    ...initialState(),
+    ...initialState(now),
     coins: raw.coins,
     basket,
     hasStall: raw.hasStall,
@@ -74,7 +95,17 @@ export function fromSave(raw: unknown): GameState | null {
     caught,
     ordersFilled: raw.ordersFilled,
     best,
+    carrying,
   };
+}
+
+/** The carried fish, null for none, or undefined if the save is damaged. */
+function readCatch(raw: unknown): Catch | null | undefined {
+  if (raw === null) return null;
+  if (!isRecord(raw) || (raw.fish !== 'minnow' && raw.fish !== 'buttonfish')) return undefined;
+  const [smallest, biggest] = SIZE_CM[raw.fish];
+  if (!isCount(raw.sizeCm) || raw.sizeCm < smallest || raw.sizeCm > biggest) return undefined;
+  return { fish: raw.fish, sizeCm: raw.sizeCm };
 }
 
 function readBasket(raw: unknown): Basket | null {
@@ -90,12 +121,12 @@ function isCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
-export function loadGame(storage: StorageLike | null): GameState | null {
+export function loadGame(storage: StorageLike | null, now = 0): GameState | null {
   if (!storage) return null;
   try {
     const text = storage.getItem(SAVE_KEY);
     if (text === null) return null;
-    return fromSave(JSON.parse(text));
+    return fromSave(JSON.parse(text), now);
   } catch {
     return null;
   }

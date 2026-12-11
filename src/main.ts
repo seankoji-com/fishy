@@ -4,31 +4,35 @@ import './styles.css';
 import { createGameClock } from './game/clock';
 import { hintFor, type Hint } from './game/hints';
 import {
+  ORDERS,
+  PLACE_X,
   PURCHASE_COST,
-  STALL_ORDER,
-  basketCount,
   buy,
   canBuy,
-  canFillOrder,
-  fillOrder,
+  catX,
   initialState,
   isSpotOpen,
   owns,
   press,
   release,
+  rollCrowd,
   selectSpot,
-  sellBasket,
+  standingAt,
   tick,
-  type ShownAction,
+  walkEnd,
+  walkStart,
+  walkTo,
   type GameState,
+  type PlaceId,
   type PurchaseId,
+  type ShownAction,
   type SpotId,
 } from './game/rules';
 import { clearSave, loadGame, saveGame, toSave, type StorageLike } from './game/save';
 import { createApp } from './ui/app';
-import { FISH_NAME, countCoins } from './ui/view';
+import { FISH_NAME, countCoins, describeBasket, describeOrder } from './ui/view';
 
-/** How long a notice ("Catch a fish first!") stays in place of the hint. */
+/** How long a notice ("Finish this cast first.") stays in place of the hint. */
 const NOTICE_MS = 2200;
 
 function findStorage(): StorageLike | null {
@@ -42,7 +46,15 @@ function findStorage(): StorageLike | null {
 const storage = findStorage();
 const clock = createGameClock(() => performance.now());
 
-let state: GameState = loadGame(storage) ?? initialState();
+/**
+ * Roll the next customers. `tick` reads these rolls and never rolls its own,
+ * so the dice are thrown here: when a game starts and after the player acts.
+ */
+function withCrowd(next: GameState): GameState {
+  return rollCrowd(next, Math.random);
+}
+
+let state: GameState = withCrowd(loadGame(storage, clock.now()) ?? initialState(clock.now()));
 let saved = JSON.stringify(toSave(state));
 let notice: { text: string; until: number } | null = null;
 
@@ -51,25 +63,45 @@ let notice: { text: string; until: number } | null = null;
 let news: string[] = [];
 let spoken: Hint = hintFor(state, clock.now());
 
+/** Why the cat cannot walk just now, said once per try. */
+function cannotWalk(): boolean {
+  if (tick(state, clock.now()).phase.kind === 'idle') return false;
+  say('Finish this cast first.');
+  return true;
+}
+
+const PLACES: readonly PlaceId[] = ['stall', 'bucket', 'edge'];
+
 const app = createApp(document, {
   action(shown: ShownAction) {
     commit(press(state, shown, clock.now(), Math.random));
+    state = withCrowd(state);
   },
   release() {
     commit(release(state, clock.now()));
   },
-  sell() {
-    if (basketCount(state.basket) === 0) return say('Catch a fish first!');
-    const before = state.coins;
-    commit(sellBasket(state), (next) => gained(before, next, 'Sold your fish'));
+  walk(direction) {
+    const now = clock.now();
+    if (direction === null) return commit(walkEnd(state, now));
+    if (cannotWalk()) return;
+    commit(walkStart(state, direction, now));
   },
-  order() {
-    if (!canFillOrder(state)) {
-      const missing = STALL_ORDER.minnows - state.basket.minnow;
-      return say(`The order needs ${missing} more ${missing === 1 ? 'minnow' : 'minnows'}.`);
-    }
-    const before = state.coins;
-    commit(fillOrder(state), (next) => gained(before, next, 'Stall order filled'));
+  stride(direction) {
+    if (cannotWalk()) return;
+    const now = clock.now();
+    const from = catX(tick(state, now), now);
+    // The next place that way, or the last one if the cat is already past it.
+    const ahead = PLACES.filter((place) =>
+      direction < 0 ? PLACE_X[place] < from - 0.5 : PLACE_X[place] > from + 0.5,
+    );
+    const next = direction < 0 ? ahead[ahead.length - 1] : ahead[0];
+    if (next) commit(walkTo(state, next, now));
+  },
+  go(place: PlaceId) {
+    const now = clock.now();
+    if (standingAt(tick(state, now)) === place) return;
+    if (cannotWalk()) return;
+    commit(walkTo(state, place, now));
   },
   buy(item: PurchaseId) {
     if (owns(state, item)) return;
@@ -80,10 +112,11 @@ const app = createApp(document, {
     commit(buy(state, item), () => {
       news.push(
         item === 'stall'
-          ? 'You bought the Fish Stall. It has an order: 2 minnows for 6 coins.'
+          ? 'You bought the Fish Stall. More customers will come, and some want 2 minnows for 6 coins.'
           : 'You bought the Longer Rod. The deep spot is open.',
       );
     });
+    state = withCrowd(state);
     app.showScene();
   },
   spot(id: SpotId) {
@@ -102,7 +135,8 @@ const app = createApp(document, {
   reset() {
     clearSave(storage);
     notice = null;
-    commit(initialState(), () => news.push('Started over.'));
+    app.letGo();
+    commit(withCrowd(initialState(clock.now())), () => news.push('Started over.'));
   },
 });
 
@@ -113,11 +147,48 @@ function say(text: string): void {
   render();
 }
 
-function gained(coinsBefore: number, next: GameState, what: string): void {
-  const amount = next.coins - coinsBefore;
-  if (amount <= 0) return;
-  app.showGain(amount);
-  news.push(`${what}: ${countCoins(amount)}. You have ${countCoins(next.coins)}.`);
+const ARRIVAL: Readonly<Record<PlaceId, string>> = {
+  stall: 'At the stall.',
+  bucket: 'At the bucket.',
+  edge: 'At the edge.',
+};
+
+/** Collect the news of what changed between two states, for screen readers. */
+function report(previous: GameState, next: GameState): void {
+  const outcome = next.lastOutcome;
+  if (outcome?.kind === 'caught' && outcome !== previous.lastOutcome) {
+    const best = outcome.newBest ? ' New best!' : '';
+    news.push(`You caught a ${FISH_NAME[outcome.fish]}, ${outcome.sizeCm} centimetres.${best}`);
+  }
+  if (next.phase.kind === 'fighting' && previous.phase.kind !== 'fighting') news.push('Hooked!');
+
+  const place = standingAt(next);
+  if (place && place !== standingAt(previous)) news.push(ARRIVAL[place]);
+
+  if (next.lastStow && next.lastStow !== previous.lastStow) {
+    news.push(`In the bucket: ${describeBasket(next.basket)}.`);
+  }
+
+  // Customers: who has come, who was served and who gave up.
+  if (next.crowd !== previous.crowd) {
+    const before = new Set(previous.crowd.queue.map((each) => each.id));
+    for (const each of next.crowd.queue) {
+      if (!before.has(each.id)) news.push(`A customer wants ${describeOrder(each.order)}.`);
+    }
+    const gone = new Set(previous.crowd.left);
+    for (const each of next.crowd.left) {
+      if (gone.has(each)) continue;
+      if (each.served) {
+        const pays = ORDERS[each.customer.order].pays;
+        app.showGain(pays);
+        news.push(
+          `Sold ${describeOrder(each.customer.order)}. You have ${countCoins(next.coins)}.`,
+        );
+      } else {
+        news.push('A customer gave up and left.');
+      }
+    }
+  }
 }
 
 /**
@@ -129,12 +200,7 @@ function commit(next: GameState, onChange?: (next: GameState) => void): void {
   const previous = state;
   state = next;
 
-  const outcome = next.lastOutcome;
-  if (outcome?.kind === 'caught' && outcome !== previous.lastOutcome) {
-    const best = outcome.newBest ? ' New best!' : '';
-    news.push(`You caught a ${FISH_NAME[outcome.fish]}, ${outcome.sizeCm} centimetres.${best}`);
-  }
-  if (next.phase.kind === 'fighting' && previous.phase.kind !== 'fighting') news.push('Hooked!');
+  report(previous, next);
   // A miss needs no news of its own: the hint says what went wrong.
   if (next.phase.kind !== previous.phase.kind) notice = null;
   onChange?.(next);
@@ -181,9 +247,13 @@ function speak(hint: Hint): void {
     } else if (spoken.id === 'pull' && hint.id === 'fight') {
       // The pull is over. One word, not the whole lesson again.
       parts.push('Calm. Reel!');
-    } else if (hint.id !== 'hook' && hint.id !== 'pull' && hint.id !== 'caught' && !settling) {
-      // The bite and the pull were alerts. "Got one!" is left out too: the
-      // catch is already in the news.
+    } else if (hint.id === 'carry' && spoken.id === 'caught') {
+      // "Take it to the bucket" has been said with the catch.
+    } else if (hint.id === 'caught') {
+      // The catch is already in the news. Say only where it goes.
+      parts.push('Take it to the bucket.');
+    } else if (hint.id !== 'hook' && hint.id !== 'pull' && !settling) {
+      // The bite and the pull were alerts.
       parts.push(hint.text);
     }
     spoken = hint;
@@ -191,22 +261,36 @@ function speak(hint: Hint): void {
   if (parts.length > 0) app.announce(parts.join(' '));
 }
 
+// One loop draws everything. It stops while nobody can see the page.
+let looping = false;
+
 function frame(): void {
+  if (document.hidden) {
+    looping = false;
+    return;
+  }
   commit(tick(state, clock.now()));
   render();
   window.requestAnimationFrame(frame);
 }
 
+function startLoop(): void {
+  if (looping || document.hidden) return;
+  looping = true;
+  window.requestAnimationFrame(frame);
+}
+
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
-    // Nobody is holding the button on a page nobody can see.
+    // Nobody is holding a button on a page nobody can see.
     app.letGo();
     clock.pause();
   } else {
     clock.resume();
+    startLoop();
   }
 });
 
 if (document.hidden) clock.pause();
 render();
-window.requestAnimationFrame(frame);
+startLoop();

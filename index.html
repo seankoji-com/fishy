@@ -7,7 +7,7 @@
     <meta name="theme-color" content="#FCFCFA" />
     <meta
       name="description"
-      content="Fishy: a cat hooks fish, fights them in, sells them at the dock and saves up for a fish stall and a longer rod."
+      content="Fishy: a cat hooks fish, fights them in, carries them to the bucket and sells them to the customers at its stall."
     />
     <title>Fishy</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -33,6 +33,16 @@
               role="img"
               aria-label="A cat stands on a dock by the water with a fishing rod."
             ></svg>
+            <!-- Tap a place on the dock to walk there. -->
+            <button type="button" class="place place--stall" id="go-stall">
+              <span class="sr-only" id="go-stall-label">Walk to the stall</span>
+            </button>
+            <button type="button" class="place place--bucket" id="go-bucket">
+              <span class="sr-only" id="go-bucket-label">Walk to the bucket</span>
+            </button>
+            <button type="button" class="place place--edge" id="go-edge">
+              <span class="sr-only" id="go-edge-label">Walk to the edge</span>
+            </button>
             <button type="button" class="spot spot--near" id="spot-near" aria-pressed="true">
               <span class="sr-only" id="spot-near-label">Near spot: minnows</span>
             </button>
@@ -51,25 +61,31 @@
             <div class="meter__marker" id="meter-marker"></div>
           </div>
 
-          <button type="button" class="btn action" id="action" data-mode="cast">Cast</button>
+          <!-- The arrows walk the cat while they are held. The arrow keys do the same. -->
+          <div class="controls">
+            <button type="button" class="btn walk walk--left" id="walk-left" aria-label="Walk left">
+              <span class="walk__icon" id="walk-left-icon"></span>
+            </button>
+            <button type="button" class="btn action" id="action" data-mode="cast">Cast</button>
+            <button
+              type="button"
+              class="btn walk walk--right"
+              id="walk-right"
+              aria-label="Walk right"
+            >
+              <span class="walk__icon" id="walk-right-icon"></span>
+            </button>
+          </div>
         </section>
 
         <div class="side">
           <section class="panel" aria-labelledby="dock-heading">
             <div class="panel__head">
               <h2 id="dock-heading">At the dock</h2>
-              <p class="basket" id="basket">Basket: empty</p>
+              <p class="basket" id="basket">Bucket: empty</p>
             </div>
-            <div class="panel__buttons">
-              <button type="button" class="btn sell" id="sell">
-                <span class="btn__main">Sell fish</span>
-                <span class="btn__sub" id="sell-detail"></span>
-              </button>
-              <button type="button" class="btn order" id="order" hidden>
-                <span class="btn__main">Stall order</span>
-                <span class="btn__sub" id="order-detail"></span>
-              </button>
-            </div>
+            <p class="queue" id="queue">Customers: nobody yet</p>
+            <p class="how">Stand at the stall to sell them fish from the bucket.</p>
             <p class="bests" id="bests" hidden></p>
           </section>
 
@@ -79,7 +95,7 @@
               <article class="item" id="item-stall">
                 <span class="item__icon" id="icon-stall"></span>
                 <h3>Fish Stall</h3>
-                <p class="item__about">Sell 2 minnows for 6 coins, again and again.</p>
+                <p class="item__about">More customers. Some pay 6 coins for 2 minnows.</p>
                 <button type="button" class="btn buy" id="buy-stall"></button>
                 <p class="item__owned" id="owned-stall" hidden>Yours!</p>
               </article>

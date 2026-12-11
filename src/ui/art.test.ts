@@ -1,46 +1,68 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DOCK_LENGTH,
   FIGHT_ESCAPE,
   FIGHT_START,
+  HOOK_SETTLE_MS,
   NIBBLE_MS,
+  PATIENCE_MS,
+  PLACE_X,
   SIZE_CM,
   cast,
-  holdEnd,
   holdStart,
   hook,
-  initialState,
-  isPulling,
-  sellBasket,
+  serve,
+  stow,
   tick,
+  walkStart,
+  walkTo,
   type FightingPhase,
   type GameState,
   type WaitingPhase,
 } from '../game/rules';
+import { fightWell, fresh, goTo, half, low, withCustomers } from '../game/test-helpers';
+import { actionLabel } from './app';
 import {
+  BUCKET_SLOTS,
   BUTTONFISH,
   CAT,
   CAT_POSES,
+  CUSTOMER_HEIGHT,
+  CUSTOMER_NAMES,
   INK,
+  bucket,
   buttonfish,
   cat,
+  customer,
   minnow,
+  orderBubble,
   sketch,
   type CatPose,
 } from './art';
-import { LETTER_SIZE, SCENE, SPOTS, fishPoint } from './scene';
+import { BUCKET_X, LETTER_SIZE, QUEUE_X, SCENE, SPOTS, dockX, fishPoint } from './scene';
 import {
+  BLINK_EVERY_MS,
+  BLINK_MS,
   CAUGHT_SHOW_MS,
+  HANDOVER_MS,
+  LEAVE_SHOW_MS,
+  LIFT_MS,
+  SERVE_SHOW_MS,
   SNAP_SHOW_MS,
+  STEP_MS,
+  STOW_MS,
   approachProgress,
+  bucketFish,
+  castProgress,
   catchLabel,
+  crowdView,
   describeBasket,
   describeBests,
+  describeOrder,
+  describeQueue,
   fightView,
   sceneView,
 } from './view';
-
-const low = () => 0;
-const half = () => 0.5;
 
 function count(haystack: string, needle: string): number {
   return haystack.split(needle).length - 1;
@@ -56,21 +78,10 @@ function fightingPhase(state: GameState): FightingPhase {
   return state.phase;
 }
 
-/** Hold while calm, let go while it pulls, until the fight is over. */
-function fightWell(start: GameState, from: number): { state: GameState; now: number } {
-  let state = start;
-  let now = from;
-  while (state.phase.kind === 'fighting') {
-    now += 10;
-    state = isPulling(state.phase, now) ? holdEnd(state, now) : holdStart(state, now);
-  }
-  return { state, now };
-}
-
 describe("the cat's paws", () => {
   it('covers every pose there is', () => {
     expect([...CAT_POSES].sort()).toEqual(
-      ['alert', 'caught', 'fight', 'fish', 'stand', 'strain'].sort(),
+      ['alert', 'caught', 'fight', 'fish', 'serve', 'stand', 'strain'].sort(),
     );
   });
 
@@ -82,8 +93,8 @@ describe("the cat's paws", () => {
     expect(ink).not.toContain(CAT.raisedArm);
   });
 
-  it.each<CatPose>(['fish', 'alert', 'fight', 'strain'])(
-    '%s: the rod arm is out, so only the other paw stays on the chest',
+  it.each<CatPose>(['fish', 'alert', 'fight', 'strain', 'serve'])(
+    '%s: the right arm is out, so only the other paw stays on the chest',
     (pose) => {
       const { ink } = cat(pose);
       expect(count(ink, CAT.rodArm)).toBe(1);
@@ -106,14 +117,60 @@ describe("the cat's paws", () => {
     }
   });
 
-  it('never draws an arm and its paw at the same time, in any pose', () => {
+  it('never draws an arm and its paw at the same time, in any pose, at any step of the walk', () => {
     for (const pose of CAT_POSES) {
-      const { ink } = cat(pose, 'minnow');
-      const arms = count(ink, CAT.rodArm) + count(ink, CAT.raisedArm);
-      const paws = count(ink, CAT.pawLeft) + count(ink, CAT.pawRight);
-      expect(arms + paws).toBe(2);
-      expect(arms).toBe(pose === 'stand' ? 0 : 1);
+      for (const step of [0, 1, 2] as const) {
+        for (const blink of [false, true]) {
+          const { ink } = cat(pose, 'minnow', 0.5, { step, blink, lift: step === 1 });
+          const arms = count(ink, CAT.rodArm) + count(ink, CAT.raisedArm);
+          const paws = count(ink, CAT.pawLeft) + count(ink, CAT.pawRight);
+          expect(arms + paws).toBe(2);
+          expect(arms).toBe(pose === 'stand' ? 0 : 1);
+        }
+      }
     }
+  });
+
+  it('walking with free paws: both paws stay on the chest while the legs step', () => {
+    const standing = cat('stand').ink;
+    const left = cat('stand', null, 0.5, { step: 1 }).ink;
+    const right = cat('stand', null, 0.5, { step: 2 }).ink;
+    for (const ink of [left, right]) {
+      expect(count(ink, CAT.pawLeft)).toBe(1);
+      expect(count(ink, CAT.pawRight)).toBe(1);
+      expect(ink).toContain(CAT.legLeft);
+      expect(ink).toContain(CAT.legRight);
+    }
+    // The two steps are different drawings, and neither is the standing one.
+    expect(left).not.toBe(right);
+    expect(left).not.toBe(standing);
+    expect(standing).not.toContain('data-part="leg-left" transform');
+    expect(left).toContain('data-part="leg-left" transform="translate(3 -4)"');
+    expect(right).toContain('data-part="leg-right" transform="translate(3 -4)"');
+  });
+
+  it('carrying a catch along the dock: the raised arm keeps its paw off the chest', () => {
+    for (const step of [1, 2] as const) {
+      const { ink } = cat('caught', 'buttonfish', 0.5, { step });
+      expect(count(ink, CAT.raisedArm)).toBe(1);
+      expect(count(ink, CAT.pawLeft)).toBe(1);
+      expect(ink).not.toContain(CAT.pawRight);
+      expect(ink).toContain('data-part="held-fish"');
+    }
+  });
+
+  it('serving: the arm that hands over the fish is not the rod arm by name', () => {
+    expect(cat('serve').ink).toContain('data-part="arm-serve"');
+    expect(cat('fish').ink).toContain('data-part="arm-rod"');
+    expect(cat('serve').ink).toContain(CAT.happyEyes);
+  });
+
+  it('blinks with the dot eyes only', () => {
+    expect(cat('stand', null, 0.5, { blink: true }).ink).toContain(CAT.blink);
+    expect(cat('stand').ink).not.toContain(CAT.blink);
+    // Wide eyes at a bite and a happy face do not blink.
+    expect(cat('alert', null, 0.5, { blink: true }).ink).not.toContain(CAT.blink);
+    expect(cat('caught', 'minnow', 0.5, { blink: true }).ink).not.toContain(CAT.blink);
   });
 
   it("keeps the drawing's round body, long curved tail and pointy ears in every pose", () => {
@@ -161,6 +218,72 @@ describe('fish drawings', () => {
   });
 });
 
+describe('customers, their orders and the bucket', () => {
+  it('there are three customers, each a different drawing', () => {
+    expect(CUSTOMER_NAMES).toEqual(['duck', 'frog', 'rabbit']);
+    expect(CUSTOMER_HEIGHT).toHaveLength(CUSTOMER_NAMES.length);
+    const drawings = CUSTOMER_NAMES.map((_, look) => customer(look).ink);
+    expect(new Set(drawings).size).toBe(3);
+    for (const ink of drawings) {
+      expect(ink).toContain('data-part="body"');
+      expect(ink).toContain('data-part="head"');
+    }
+    // A look past the end still draws somebody.
+    expect(customer(7).ink).toBe(customer(1).ink);
+  });
+
+  it('a customer shows how the visit went', () => {
+    for (const look of [0, 1, 2]) {
+      const calm = customer(look, 'calm').ink;
+      const happy = customer(look, 'happy').ink;
+      const sad = customer(look, 'sad').ink;
+      expect(new Set([calm, happy, sad]).size).toBe(3);
+      expect(sad).toContain('data-part="brows"');
+      expect(calm).not.toContain('data-part="brows"');
+    }
+  });
+
+  it('a served customer walks off with what they bought', () => {
+    expect(customer(0).ink).not.toContain('data-part="bought"');
+    const one = customer(0, 'happy', 'minnow');
+    const two = customer(0, 'happy', 'pair');
+    const big = customer(0, 'happy', 'buttonfish');
+    expect(one.ink).toContain('data-part="bought"');
+    expect(count(two.wash, '#A8EBC8')).toBe(count(one.wash, '#A8EBC8') + 1);
+    expect(big.wash).toContain('#FFB45C');
+  });
+
+  it('the order bubble draws one fish for each fish wanted, and a patience bar', () => {
+    expect(count(orderBubble('minnow').ink, 'data-part="wanted"')).toBe(1);
+    expect(count(orderBubble('pair').ink, 'data-part="wanted"')).toBe(2);
+    expect(count(orderBubble('buttonfish').ink, 'data-part="wanted"')).toBe(1);
+    expect(orderBubble('buttonfish').ink).toContain(BUTTONFISH.tail);
+    expect(orderBubble('pair').ink).not.toContain(BUTTONFISH.tail);
+    for (const order of ['minnow', 'pair', 'buttonfish'] as const) {
+      expect(count(orderBubble(order).ink, 'data-part="patience"')).toBe(1);
+      // No words: the order is read from the pictures.
+      expect(orderBubble(order).ink).not.toContain('<text');
+    }
+  });
+
+  it('the bucket shows a tail for each fish, up to four', () => {
+    expect(count(bucket([]).ink, 'data-flop')).toBe(0);
+    expect(count(bucket(['minnow']).ink, 'data-flop')).toBe(1);
+    expect(count(bucket(['buttonfish', 'minnow', 'minnow']).ink, 'data-flop')).toBe(3);
+    const many = bucket(['minnow', 'minnow', 'minnow', 'minnow', 'minnow', 'minnow']);
+    expect(count(many.ink, 'data-flop')).toBe(BUCKET_SLOTS.length);
+    expect(bucket(['buttonfish']).wash).toContain('#FFB45C');
+    expect(bucket(['minnow']).wash).toContain('#A8EBC8');
+  });
+
+  it('picks which fish show over the rim', () => {
+    expect(bucketFish({ minnow: 0, buttonfish: 0 })).toEqual([]);
+    expect(bucketFish({ minnow: 2, buttonfish: 1 })).toEqual(['buttonfish', 'minnow', 'minnow']);
+    expect(bucketFish({ minnow: 9, buttonfish: 0 })).toHaveLength(4);
+    expect(bucketFish({ minnow: 9, buttonfish: 9 })).toEqual(Array(4).fill('buttonfish'));
+  });
+});
+
 describe('sketch', () => {
   it('draws black ink first and the highlighter offset on top', () => {
     const svg = sketch(minnow(), { at: 'translate(10 20) scale(2)', scale: 2 });
@@ -174,11 +297,18 @@ describe('sketch', () => {
   it('can leave the wobble off for things that move', () => {
     expect(sketch(minnow(), { filter: '' })).not.toContain('filter=');
   });
+
+  it('a mirrored drawing keeps its highlighter right and down of the outline', () => {
+    const svg = sketch(minnow(), { at: 'scale(0.85)', scale: 0.85, mirror: true });
+    expect(count(svg, 'transform="scale(0.85) scale(-1 1)"')).toBe(2);
+    expect(svg).toContain('<g class="wash" transform="translate(3 2)">');
+    expect(sketch(minnow(), { mirror: true })).toContain('transform="scale(-1 1)"');
+  });
 });
 
 describe('what the scene shows', () => {
   // A seasoned player: `half` gives one nibble before the bite.
-  const start: GameState = { ...initialState(), caught: { minnow: 3, buttonfish: 0 } };
+  const start: GameState = fresh({ caught: { minnow: 3, buttonfish: 0 } });
   const waiting = cast(start, 0, half);
   const { nibbles, biteAt, biteEndsAt } = waitingPhase(waiting);
   const nibbleAt = nibbles[0] ?? 0;
@@ -191,7 +321,8 @@ describe('what the scene shows', () => {
 
   it('picks the pose from the state', () => {
     expect(sceneView(start, 0)).toMatchObject({ pose: 'stand', line: 'none' });
-    expect(sceneView(waiting, 10)).toMatchObject({ pose: 'fish', line: 'waiting' });
+    expect(sceneView(waiting, 10)).toMatchObject({ pose: 'fish', line: 'casting' });
+    expect(sceneView(waiting, HOOK_SETTLE_MS)).toMatchObject({ pose: 'fish', line: 'waiting' });
     expect(sceneView(biting, biteAt)).toMatchObject({ pose: 'alert', line: 'biting' });
     expect(sceneView(fight, HOOKED + 10)).toMatchObject({ pose: 'fight', line: 'fighting' });
     expect(sceneView(fight, pull.from + 10)).toMatchObject({ pose: 'strain', line: 'fighting' });
@@ -210,20 +341,46 @@ describe('what the scene shows', () => {
     expect(sceneView(waiting, nibbleAt + NIBBLE_MS).line).toBe('waiting');
   });
 
-  it('holds the catch up for a moment, with its size, then stands again', () => {
+  it('the bobber flies out for a moment after the cast, then sits on the water', () => {
+    expect(castProgress(start, 0)).toBeNull();
+    expect(castProgress(waiting, 0)).toBe(0);
+    expect(castProgress(waiting, HOOK_SETTLE_MS / 2)).toBeCloseTo(0.5);
+    expect(castProgress(waiting, HOOK_SETTLE_MS)).toBeNull();
+    expect(castProgress(biting, biteAt)).toBeNull();
+    // Reduced motion: it is on the water at once.
+    expect(castProgress(waiting, 10, true)).toBe(1);
+  });
+
+  it('letters the size of a catch for a moment, and keeps the fish held up until the bucket', () => {
     const view = sceneView(landed.state, caughtAt + CAUGHT_SHOW_MS - 1);
-    expect(view).toMatchObject({ pose: 'caught', heldCm: SIZE_CM.minnow[0], heldSize: 0 });
-    expect(sceneView(landed.state, caughtAt + CAUGHT_SHOW_MS)).toMatchObject({
-      pose: 'stand',
-      held: null,
+    expect(view).toMatchObject({
+      pose: 'caught',
+      held: 'minnow',
+      heldCm: SIZE_CM.minnow[0],
+      heldSize: 0,
+      catchShown: true,
     });
-    expect(catchLabel('minnow', 7)).toBe('Minnow, 7 cm!');
-    expect(catchLabel('buttonfish', 21)).toBe('Buttonfish, 21 cm!');
+    // The words go; the fish stays in the paw.
+    expect(sceneView(landed.state, caughtAt + CAUGHT_SHOW_MS)).toMatchObject({
+      pose: 'caught',
+      held: 'minnow',
+      catchShown: false,
+    });
+    expect(sceneView(landed.state, caughtAt + 60_000).pose).toBe('caught');
+    expect(catchLabel('minnow', 7)).toEqual(['Minnow', '7 cm!']);
+    expect(catchLabel('buttonfish', 21)).toEqual(['Buttonfish', '21 cm!']);
+  });
+
+  it('the catch pops up out of the water', () => {
+    expect(sceneView(landed.state, caughtAt).lift).toBe(true);
+    expect(sceneView(landed.state, caughtAt + LIFT_MS - 1).lift).toBe(true);
+    expect(sceneView(landed.state, caughtAt + LIFT_MS).lift).toBe(false);
   });
 
   it('marks a catch that beat the personal best', () => {
     const record: GameState = {
       ...landed.state,
+      carrying: { fish: 'minnow', sizeCm: 12 },
       lastOutcome: { kind: 'caught', fish: 'minnow', at: caughtAt, sizeCm: 12, newBest: true },
     };
     expect(sceneView(record, caughtAt + 10)).toMatchObject({
@@ -232,11 +389,57 @@ describe('what the scene shows', () => {
       heldSize: 1,
     });
     expect(sceneView(landed.state, caughtAt + 10).newBest).toBe(false);
+    // "New best!" goes with the rest of the lettering.
+    expect(sceneView(record, caughtAt + CAUGHT_SHOW_MS).newBest).toBe(false);
   });
 
-  it('puts the catch down once it has been sold', () => {
-    const sold = sellBasket(landed.state);
-    expect(sceneView(sold, caughtAt + 200)).toMatchObject({ pose: 'stand', held: null });
+  it('carries the catch along the dock, one paw on the chest', () => {
+    const walking = walkTo(landed.state, 'bucket', landed.now);
+    const view = sceneView(walking, landed.now + 200);
+    expect(view).toMatchObject({ pose: 'caught', held: 'minnow', walking: true, facing: -1 });
+    expect(view.step).not.toBe(0);
+    expect(view.place).toBeNull();
+    expect(view.x).toBeLessThan(PLACE_X.edge);
+  });
+
+  it('puts the catch down once it is in the bucket', () => {
+    const atBucket = goTo(landed.state, 'bucket', landed.now);
+    expect(sceneView(atBucket.state, atBucket.now)).toMatchObject({
+      pose: 'caught',
+      place: 'bucket',
+      walking: false,
+      step: 0,
+    });
+    const stowed = stow(atBucket.state, atBucket.now);
+    const dropping = sceneView(stowed, atBucket.now + 10);
+    expect(dropping).toMatchObject({ pose: 'stand', held: null, catchShown: false });
+    // The fish is in the air for a moment before it shows over the rim.
+    expect(dropping.stowing).toEqual({ fish: 'minnow', at: atBucket.now });
+    expect(dropping.bucket).toEqual([]);
+    expect(dropping.basket.minnow).toBe(1);
+    const settled = sceneView(stowed, atBucket.now + STOW_MS);
+    expect(settled.stowing).toBeNull();
+    expect(settled.bucket).toEqual(['minnow']);
+  });
+
+  it('walks in two steps, facing the way it goes', () => {
+    const walking = walkStart(start, -1, 1000);
+    expect(sceneView(start, 1000)).toMatchObject({ walking: false, step: 0, facing: 1 });
+    expect(sceneView(walking, 1000)).toMatchObject({ walking: true, step: 1, facing: -1 });
+    expect(sceneView(walking, 1000 + STEP_MS).step).toBe(2);
+    expect(sceneView(walking, 1000 + 2 * STEP_MS).step).toBe(1);
+    expect(sceneView(walking, 1000 + STEP_MS).pose).toBe('stand');
+    // It gets somewhere.
+    expect(sceneView(walking, 2000).x).toBeLessThan(sceneView(walking, 1500).x);
+  });
+
+  it('blinks now and then', () => {
+    expect(sceneView(start, 0).blink).toBe(false);
+    expect(sceneView(start, BLINK_EVERY_MS - BLINK_MS - 1).blink).toBe(false);
+    expect(sceneView(start, BLINK_EVERY_MS - BLINK_MS).blink).toBe(true);
+    expect(sceneView(start, BLINK_EVERY_MS - 1).blink).toBe(true);
+    expect(sceneView(start, BLINK_EVERY_MS).blink).toBe(false);
+    expect(sceneView(start, BLINK_EVERY_MS * 2 - 1).blink).toBe(true);
   });
 
   it('stands after a fish gets away', () => {
@@ -252,7 +455,7 @@ describe('what the scene shows', () => {
     expect(sceneView(snapped, at + SNAP_SHOW_MS - 1).line).toBe('snapped');
     expect(sceneView(snapped, at + SNAP_SHOW_MS)).toMatchObject({ pose: 'stand', line: 'none' });
     // A new cast replaces it at once.
-    expect(sceneView(cast(snapped, at + 50, low), at + 60).line).toBe('waiting');
+    expect(sceneView(cast(snapped, at + 50, low), at + 60).line).toBe('casting');
   });
 
   it('shows the fish that lives at the selected spot, and the one on the line', () => {
@@ -332,7 +535,8 @@ describe('what the scene shows', () => {
       expect(fishPoint(spot, -20)).toEqual(landedAt);
       expect(fishPoint(spot, FIGHT_ESCAPE * 3)).toEqual(away);
       for (const point of [hooked, halfway, landedAt, away]) {
-        expect(point.x).toBeGreaterThan(204);
+        // Past the end of the planks: the fish stays in the water.
+        expect(point.x).toBeGreaterThan(dockX(DOCK_LENGTH) + 62);
         expect(point.x).toBeLessThan(SCENE.width - 20);
         expect(point.y).toBeGreaterThan(178);
         expect(point.y).toBeLessThan(SCENE.height - 20);
@@ -341,9 +545,48 @@ describe('what the scene shows', () => {
   });
 
   it('letters every word at the one size', () => {
-    expect(LETTER_SIZE).toBe(17);
+    expect(LETTER_SIZE).toBe(20.5);
     // On a phone 360px wide the scene is 336px across.
     expect((LETTER_SIZE * 336) / SCENE.width).toBeGreaterThanOrEqual(14);
+  });
+
+  it('lays the dock out left to right: queue, stall, bucket, edge, water', () => {
+    const [front = 0, behind = 0] = QUEUE_X;
+    expect(behind).toBeLessThan(front);
+    expect(front).toBeLessThan(dockX(PLACE_X.stall));
+    expect(dockX(PLACE_X.stall)).toBeLessThan(dockX(PLACE_X.bucket));
+    expect(dockX(PLACE_X.bucket)).toBeLessThan(BUCKET_X);
+    expect(BUCKET_X).toBeLessThan(dockX(PLACE_X.edge));
+    expect(dockX(PLACE_X.edge)).toBeLessThan(SPOTS.near.x - SPOTS.near.rx);
+    expect(SPOTS.deep.x + SPOTS.deep.rx).toBeLessThan(SCENE.width);
+    // A place off the end of the dock is held at the end.
+    expect(dockX(-50)).toBe(dockX(0));
+    expect(dockX(900)).toBe(dockX(DOCK_LENGTH));
+  });
+
+  it('names what the main button does in each place', () => {
+    expect(actionLabel({ kind: 'cast', ready: true })).toBe('Cast');
+    expect(actionLabel({ kind: 'hook', ready: true })).toBe('Hook!');
+    expect(actionLabel({ kind: 'reel', ready: true })).toBe('Hold to reel');
+    expect(actionLabel({ kind: 'stow', ready: true })).toBe('Put in bucket');
+    expect(actionLabel({ kind: 'sell', ready: true, customer: 3 })).toBe('Sell');
+    expect(actionLabel({ kind: 'sell', ready: false })).toBe('Sell');
+    expect(actionLabel({ kind: 'go', ready: false, to: 'edge' })).toBe('Walk to the edge');
+    expect(actionLabel({ kind: 'go', ready: false, to: 'bucket' })).toBe('Walk to the bucket');
+    expect(actionLabel({ kind: 'go', ready: false, to: 'stall' })).toBe('Walk to the stall');
+  });
+
+  it('describes orders and the queue in words', () => {
+    expect(describeOrder('minnow')).toBe('1 minnow for 2 coins');
+    expect(describeOrder('buttonfish')).toBe('1 Buttonfish for 3 coins');
+    expect(describeOrder('pair')).toBe('2 minnows for 6 coins');
+    expect(describeQueue([])).toBe('No customers.');
+    const one = withCustomers(fresh(), 0, 'minnow');
+    expect(describeQueue(crowdView(one, 10))).toBe('1 customer: 1 minnow for 2 coins.');
+    const two = withCustomers(fresh({ hasStall: true }), 0, 'pair', 'minnow');
+    expect(describeQueue(crowdView(two, 10))).toBe(
+      '2 customers: 2 minnows for 6 coins; 1 minnow for 2 coins.',
+    );
   });
 
   it('describes the basket and the personal bests in words', () => {
@@ -355,5 +598,66 @@ describe('what the scene shows', () => {
     expect(describeBests({ minnow: 9, buttonfish: 24 })).toBe(
       'minnow 9 centimetres and Buttonfish 24 centimetres',
     );
+  });
+});
+
+describe('what the scene shows of the customers', () => {
+  const stocked = fresh({ basket: { minnow: 2, buttonfish: 0 }, x: PLACE_X.stall, facing: -1 });
+
+  it('a customer walks in, then waits at the counter with the order showing', () => {
+    const coming = withCustomers(stocked, 1000, 'minnow');
+    expect(crowdView(coming, 500)).toMatchObject([
+      { slot: 0, ready: false, patience: 1, mood: 'calm', holding: false },
+    ]);
+    expect(crowdView(coming, 1000)).toMatchObject([{ slot: 0, ready: true, patience: 1 }]);
+  });
+
+  it('the patience bar runs down while they wait', () => {
+    const waiting = withCustomers(stocked, 0, 'minnow');
+    expect(crowdView(waiting, PATIENCE_MS / 2)[0]?.patience).toBeCloseTo(0.5);
+    expect(crowdView(waiting, PATIENCE_MS - 250)[0]?.patience).toBeCloseTo(0.01);
+    expect(crowdView(waiting, PATIENCE_MS * 2)[0]?.patience).toBe(0);
+  });
+
+  it('the queue keeps its order: first in line first', () => {
+    const two = withCustomers({ ...stocked, hasStall: true }, 0, 'pair', 'minnow');
+    expect(crowdView(two, 10).map((each) => [each.slot, each.order])).toEqual([
+      [0, 'pair'],
+      [1, 'minnow'],
+    ]);
+  });
+
+  it('a served customer catches the fish, then walks off happy with it', () => {
+    const waiting = withCustomers(stocked, 0, 'minnow');
+    const id = waiting.crowd.queue[0]?.id ?? 0;
+    const sold = serve(waiting, id, 1000);
+    expect(sold.coins).toBe(2);
+
+    expect(crowdView(sold, 1000)).toMatchObject([
+      { id, slot: null, served: true, mood: 'happy', holding: false, leftFor: 0 },
+    ]);
+    expect(crowdView(sold, 1000 + HANDOVER_MS)[0]).toMatchObject({ holding: true });
+    expect(crowdView(sold, 1000 + LEAVE_SHOW_MS - 1)).toHaveLength(1);
+    expect(crowdView(sold, 1000 + LEAVE_SHOW_MS)).toEqual([]);
+
+    // The cat holds its paw out for a moment after the sale.
+    expect(sceneView(sold, 1000).pose).toBe('serve');
+    expect(sceneView(sold, 1000 + SERVE_SHOW_MS - 1).pose).toBe('serve');
+    expect(sceneView(sold, 1000 + SERVE_SHOW_MS).pose).toBe('stand');
+  });
+
+  it('a customer who gave up walks off sad, with nothing', () => {
+    const waiting = withCustomers(stocked, 0, 'minnow');
+    const gone = tick(waiting, PATIENCE_MS);
+    expect(crowdView(gone, PATIENCE_MS + 100)).toMatchObject([
+      { slot: null, served: false, mood: 'sad', holding: false },
+    ]);
+    // Nobody was served, so the cat does not hold its paw out.
+    expect(sceneView(gone, PATIENCE_MS + 100).pose).toBe('stand');
+  });
+
+  it('shows the cat where it stands', () => {
+    expect(sceneView(stocked, 0)).toMatchObject({ place: 'stall', x: 0, facing: -1 });
+    expect(sceneView(fresh(), 0)).toMatchObject({ place: 'edge', x: DOCK_LENGTH, facing: 1 });
   });
 });

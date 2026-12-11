@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ShownAction } from '../game/rules';
-import { createPresses } from './presses';
+import { createPresses, createWalkHolds } from './presses';
 
 const CAST: ShownAction = { kind: 'cast', ready: true };
 const HOOK: ShownAction = { kind: 'hook', ready: true };
@@ -88,5 +88,68 @@ describe('presses on the main button', () => {
     // The lift was never reported; the same pointer goes down on Cast.
     expect(presses.begin('pointer:1', CAST)).toBe(false);
     expect(presses.reeling()).toBe(false);
+  });
+});
+
+describe('arrows held to walk', () => {
+  it('walks the way of a held arrow, and stops when it comes up', () => {
+    const holds = createWalkHolds();
+    expect(holds.direction()).toBeNull();
+    holds.begin('key:ArrowLeft', -1);
+    expect(holds.direction()).toBe(-1);
+    expect(holds.end('key:ArrowLeft')).toBe(true);
+    expect(holds.direction()).toBeNull();
+  });
+
+  it('the arrow that went down last wins while both are held', () => {
+    const holds = createWalkHolds();
+    holds.begin('key:ArrowLeft', -1);
+    holds.begin('pointer:1', 1);
+    expect(holds.direction()).toBe(1);
+    // Letting the later one go walks the way of the one still held.
+    expect(holds.end('pointer:1')).toBe(true);
+    expect(holds.direction()).toBe(-1);
+    expect(holds.end('key:ArrowLeft')).toBe(true);
+    expect(holds.direction()).toBeNull();
+  });
+
+  it('letting go of the earlier arrow leaves the later one walking', () => {
+    const holds = createWalkHolds();
+    holds.begin('key:ArrowLeft', -1);
+    holds.begin('key:ArrowRight', 1);
+    expect(holds.end('key:ArrowLeft')).toBe(true);
+    expect(holds.direction()).toBe(1);
+  });
+
+  it('an arrow that comes up without having gone down changes nothing', () => {
+    const holds = createWalkHolds();
+    holds.begin('pointer:1', 1);
+    expect(holds.end('pointer:2')).toBe(false);
+    expect(holds.end('key:ArrowRight')).toBe(false);
+    expect(holds.direction()).toBe(1);
+  });
+
+  it('a source that goes down again becomes the latest', () => {
+    const holds = createWalkHolds();
+    holds.begin('key:ArrowLeft', -1);
+    holds.begin('key:ArrowRight', 1);
+    holds.begin('key:ArrowLeft', -1);
+    expect(holds.direction()).toBe(-1);
+    // It is still one hold: one lift ends it.
+    expect(holds.end('key:ArrowLeft')).toBe(true);
+    expect(holds.direction()).toBe(1);
+  });
+
+  it('can end the holds of one kind, or all of them at once', () => {
+    const holds = createWalkHolds();
+    holds.begin('key:ArrowLeft', -1);
+    holds.begin('pointer:1', 1);
+    expect(holds.endWhere((source) => source.startsWith('key:'))).toBe(true);
+    expect(holds.direction()).toBe(1);
+    expect(holds.endWhere((source) => source.startsWith('key:'))).toBe(false);
+    expect(holds.endWhere(() => true)).toBe(true);
+    expect(holds.direction()).toBeNull();
+    // With nothing held there is nothing to end.
+    expect(holds.endWhere(() => true)).toBe(false);
   });
 });
