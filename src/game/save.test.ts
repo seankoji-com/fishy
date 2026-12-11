@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { cast, initialState, type GameState } from './rules';
+import { cast, hook, initialState, type GameState } from './rules';
 import {
   SAVE_KEY,
+  SAVE_VERSION,
   clearSave,
   fromSave,
   loadGame,
@@ -45,6 +46,7 @@ const progress: GameState = {
   spot: 'deep',
   caught: { minnow: 8, buttonfish: 3 },
   ordersFilled: 2,
+  best: { minnow: 11, buttonfish: 24 },
 };
 
 describe('saving', () => {
@@ -63,6 +65,57 @@ describe('saving', () => {
     expect(loaded?.phase).toEqual({ kind: 'idle' });
     expect(loaded?.lastOutcome).toBeNull();
     expect(loaded?.coins).toBe(7);
+  });
+
+  it('does not save a fish that is still on the line', () => {
+    const storage = memoryStorage();
+    const waiting = cast(progress, 100, () => 0);
+    if (waiting.phase.kind !== 'waiting') throw new Error('not waiting');
+    const fight = hook(waiting, waiting.phase.biteAt + 10, () => 0);
+    expect(fight.phase.kind).toBe('fighting');
+    saveGame(storage, fight);
+    expect(loadGame(storage)).toEqual(progress);
+  });
+
+  it('saves personal bests', () => {
+    const storage = memoryStorage();
+    saveGame(storage, progress);
+    expect(JSON.parse(storage.data.get(SAVE_KEY) ?? '{}')).toMatchObject({
+      v: 2,
+      best: { minnow: 11, buttonfish: 24 },
+    });
+    expect(loadGame(storage)?.best).toEqual({ minnow: 11, buttonfish: 24 });
+  });
+
+  it('loads a save from version 1, with no personal bests yet', () => {
+    // Exactly what version 1 of the game wrote.
+    const v1 = {
+      v: 1,
+      coins: 7,
+      basket: { minnow: 2, buttonfish: 1 },
+      hasStall: true,
+      hasRod: true,
+      spot: 'deep',
+      caught: { minnow: 8, buttonfish: 3 },
+      ordersFilled: 2,
+    };
+    const storage = memoryStorage();
+    storage.setItem(SAVE_KEY, JSON.stringify(v1));
+    const loaded = loadGame(storage);
+    expect(loaded).toEqual({ ...progress, best: { minnow: 0, buttonfish: 0 } });
+    // A version 1 save that is damaged is still rejected.
+    expect(fromSave({ ...v1, coins: -1 })).toBeNull();
+    expect(fromSave({ ...v1, hasRod: false })).toBeNull();
+
+    // The next save writes version 2, in the same place.
+    if (!loaded) throw new Error('the version 1 save did not load');
+    saveGame(storage, loaded);
+    expect(JSON.parse(storage.data.get(SAVE_KEY) ?? '{}')).toMatchObject({
+      v: 2,
+      coins: 7,
+      best: { minnow: 0, buttonfish: 0 },
+    });
+    expect(loadGame(storage)).toEqual(loaded);
   });
 
   it('has nothing to load on a first visit', () => {
@@ -100,7 +153,9 @@ describe('saving', () => {
     expect(fromSave(null)).toBeNull();
     expect(fromSave('fish')).toBeNull();
     expect(fromSave([])).toBeNull();
-    expect(fromSave({ ...good, v: 2 })).toBeNull();
+    expect(fromSave({ ...good, v: 0 })).toBeNull();
+    expect(fromSave({ ...good, v: SAVE_VERSION + 1 })).toBeNull();
+    expect(fromSave({ ...good, v: '2' })).toBeNull();
     expect(fromSave({ ...good, coins: -1 })).toBeNull();
     expect(fromSave({ ...good, coins: 1.5 })).toBeNull();
     expect(fromSave({ ...good, coins: '6' })).toBeNull();
@@ -109,6 +164,20 @@ describe('saving', () => {
     expect(fromSave({ ...good, hasStall: 'yes' })).toBeNull();
     expect(fromSave({ ...good, spot: 'far' })).toBeNull();
     expect(fromSave({ ...good, ordersFilled: null })).toBeNull();
+    // Personal bests: whole centimetres, no bigger than the fish gets, and
+    // only for a fish that has been caught.
+    expect(fromSave({ ...good, best: undefined })).toBeNull();
+    expect(fromSave({ ...good, best: { minnow: 7 } })).toBeNull();
+    expect(fromSave({ ...good, best: { minnow: 7.5, buttonfish: 0 } })).toBeNull();
+    expect(fromSave({ ...good, best: { minnow: -1, buttonfish: 0 } })).toBeNull();
+    expect(fromSave({ ...good, best: { minnow: 500, buttonfish: 0 } })).toBeNull();
+    expect(
+      fromSave({
+        ...good,
+        caught: { minnow: 8, buttonfish: 0 },
+        best: { minnow: 7, buttonfish: 20 },
+      }),
+    ).toBeNull();
     // The deep spot and Buttonfish need the rod.
     expect(fromSave({ ...good, hasRod: false })).toBeNull();
     expect(

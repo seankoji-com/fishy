@@ -1,53 +1,155 @@
 import { describe, expect, it } from 'vitest';
-import { MISS_NOTICE_MS, hintFor } from './hints';
 import {
-  BITE_WINDOW_MS,
+  FIGHT_ON,
+  FIRST_FIGHT,
+  FIRST_WAIT,
+  MISS_NOTICE_MS,
+  MISS_TEXT,
+  PULLING,
+  WATCHING,
+  hintFor,
+} from './hints';
+import {
   CAST_GUARD_MS,
   cast,
+  holdEnd,
+  holdStart,
+  hook,
   initialState,
-  reel,
+  isPulling,
   tick,
+  type FightingPhase,
   type GameState,
+  type WaitingPhase,
 } from './rules';
 
+const low = () => 0;
 const half = () => 0.5;
-const BITE_AT = 2200;
 
 function withState(patch: Partial<GameState>): GameState {
   return { ...initialState(), ...patch };
 }
 
+/** A player who has caught fish before. */
+function seasoned(patch: Partial<GameState> = {}): GameState {
+  return withState({ caught: { minnow: 4, buttonfish: 0 }, ...patch });
+}
+
+function waitingPhase(state: GameState): WaitingPhase {
+  if (state.phase.kind !== 'waiting') throw new Error('not waiting');
+  return state.phase;
+}
+
+function fightingPhase(state: GameState): FightingPhase {
+  if (state.phase.kind !== 'fighting') throw new Error('not fighting');
+  return state.phase;
+}
+
+/** Hold while calm, let go while it pulls, until the fight is over. */
+function fightWell(start: GameState, from: number): { state: GameState; now: number } {
+  let state = start;
+  let now = from;
+  while (state.phase.kind === 'fighting') {
+    now += 10;
+    state = isPulling(state.phase, now) ? holdEnd(state, now) : holdStart(state, now);
+  }
+  return { state, now };
+}
+
 describe('hints', () => {
-  it('walks a new player through cast, wait and reel', () => {
+  it('walks a new player through the first cast, the first bite and the first fight', () => {
     const start = initialState();
     expect(hintFor(start, 0)).toEqual({ id: 'cast', text: 'Tap Cast' });
 
-    const waiting = cast(start, 0, half);
-    expect(hintFor(waiting, 100).id).toBe('wait');
+    const waiting = cast(start, 0, low);
+    const { biteAt } = waitingPhase(waiting);
+    expect(hintFor(waiting, 100)).toEqual({ id: 'wait', text: 'Wait for it to go right under' });
+    expect(hintFor(waiting, 100)).toBe(FIRST_WAIT);
 
-    const biting = tick(waiting, BITE_AT);
-    expect(hintFor(biting, BITE_AT)).toEqual({ id: 'reel', text: 'Now! Tap Reel!' });
+    const biting = tick(waiting, biteAt);
+    expect(hintFor(biting, biteAt)).toEqual({ id: 'hook', text: 'Now! Tap Hook!' });
+
+    const fight = hook(biting, biteAt + 100, low);
+    const pull = fightingPhase(fight).pulls[0] ?? { from: 0, to: 0 };
+    expect(hintFor(fight, biteAt + 200)).toEqual({
+      id: 'fight',
+      text: 'Hold to reel. Let go when it pulls!',
+    });
+    expect(hintFor(fight, biteAt + 200)).toBe(FIRST_FIGHT);
+    expect(hintFor(fight, pull.from)).toEqual({ id: 'pull', text: "It's pulling! Let go!" });
+    expect(hintFor(fight, pull.to - 1)).toBe(PULLING);
+    expect(hintFor(fight, pull.to)).toBe(FIRST_FIGHT);
 
     // Cast is not ready for a moment after a catch, so the hint waits too.
-    const at = BITE_AT + 100;
-    const caught = reel(biting, at);
-    expect(hintFor(caught, at)).toEqual({ id: 'caught', text: 'Got one!' });
-    expect(hintFor(caught, at + CAST_GUARD_MS - 1).id).toBe('caught');
-    expect(hintFor(caught, at + CAST_GUARD_MS)).toEqual({ id: 'cast', text: 'Tap Cast' });
+    const landed = fightWell(fight, biteAt + 100);
+    const at = landed.state.lastOutcome?.at ?? 0;
+    expect(hintFor(landed.state, at)).toEqual({ id: 'caught', text: 'Got one!' });
+    expect(hintFor(landed.state, at + CAST_GUARD_MS - 1).id).toBe('caught');
+    expect(hintFor(landed.state, at + CAST_GUARD_MS)).toEqual({ id: 'cast', text: 'Tap Cast' });
   });
 
-  it('says so when a fish gets away, then goes back to the next step', () => {
-    const waiting = cast(initialState(), 0, half);
-    const missedAt = BITE_AT + BITE_WINDOW_MS;
-    const missed = tick(waiting, missedAt);
-    expect(hintFor(missed, missedAt).id).toBe('missed');
-    expect(hintFor(missed, missedAt + MISS_NOTICE_MS - 1).id).toBe('missed');
-    expect(hintFor(missed, missedAt + MISS_NOTICE_MS).id).toBe('cast');
+  it('after the first catch the one-line lessons are gone and the bite is not announced', () => {
+    const waiting = cast(seasoned(), 0, low);
+    const { biteAt } = waitingPhase(waiting);
+    expect(hintFor(waiting, 100)).toBe(WATCHING);
+    expect(WATCHING.text).toBe('Watch the bobber…');
 
-    // Casting again straight away keeps the news on screen for a moment.
-    const again = cast(missed, missedAt + 50, half);
-    expect(hintFor(again, missedAt + 100).id).toBe('missed-wait');
-    expect(hintFor(again, missedAt + MISS_NOTICE_MS).id).toBe('wait');
+    // The hint says the same thing during the bite: the bobber is the signal.
+    const biting = tick(waiting, biteAt);
+    expect(hintFor(biting, biteAt + 10)).toBe(WATCHING);
+
+    const fight = hook(biting, biteAt + 100, low);
+    const pull = fightingPhase(fight).pulls[0] ?? { from: 0, to: 0 };
+    expect(hintFor(fight, biteAt + 150)).toBe(FIGHT_ON);
+    expect(FIGHT_ON.text).toBe('Hold to reel!');
+    expect(hintFor(fight, pull.from + 10)).toBe(PULLING);
+  });
+
+  it('says "New best!" for a fish that beats the record', () => {
+    const state = seasoned({
+      basket: { minnow: 0, buttonfish: 0 },
+      lastOutcome: { kind: 'caught', fish: 'minnow', at: 1000, sizeCm: 11, newBest: true },
+    });
+    expect(hintFor(state, 1100)).toEqual({ id: 'caught', text: 'New best!' });
+  });
+
+  it('says what went wrong after each kind of miss, then goes back to the next step', () => {
+    expect(MISS_TEXT).toEqual({
+      spooked: 'Too soon! It swam off.',
+      away: 'It got away!',
+      snapped: 'Snap! Let go when it pulls.',
+      escaped: 'It got away! Keep reeling.',
+    });
+
+    const waiting = cast(seasoned(), 0, half);
+    const { nibbles, biteAt, biteEndsAt } = waitingPhase(waiting);
+
+    const spooked = hook(waiting, (nibbles[0] ?? 0) + 100, low);
+    expect(hintFor(spooked, (nibbles[0] ?? 0) + 100)).toEqual({
+      id: 'missed',
+      text: 'Too soon! It swam off.',
+    });
+
+    const away = tick(waiting, biteEndsAt);
+    expect(hintFor(away, biteEndsAt)).toEqual({ id: 'missed', text: 'It got away!' });
+    expect(hintFor(away, biteEndsAt + MISS_NOTICE_MS - 1).id).toBe('missed');
+    expect(hintFor(away, biteEndsAt + MISS_NOTICE_MS).id).toBe('cast');
+
+    const fight = hook(waiting, biteAt + 50, low);
+    const snapped = tick(holdStart(fight, biteAt + 50), biteAt + 10_000);
+    expect(hintFor(snapped, snapped.lastOutcome?.at ?? 0).text).toBe('Snap! Let go when it pulls.');
+
+    const escaped = tick(fight, biteAt + 60_000);
+    expect(hintFor(escaped, escaped.lastOutcome?.at ?? 0).text).toBe('It got away! Keep reeling.');
+  });
+
+  it('casting again straight after a miss keeps the news on screen for a moment', () => {
+    const waiting = cast(seasoned(), 0, low);
+    const missedAt = waitingPhase(waiting).biteEndsAt;
+    const missed = tick(waiting, missedAt);
+    const again = cast(missed, missedAt + 50, low);
+    expect(hintFor(again, missedAt + 100)).toEqual({ id: 'missed-wait', text: 'It got away!' });
+    expect(hintFor(again, missedAt + MISS_NOTICE_MS)).toBe(WATCHING);
   });
 
   it('prompts a sale when the basket would pay for something', () => {

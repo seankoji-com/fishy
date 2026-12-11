@@ -2,7 +2,7 @@ import '@fontsource/gochi-hand/latin-400.css';
 import './styles.css';
 
 import { createGameClock } from './game/clock';
-import { WAITING, hintFor, type Hint } from './game/hints';
+import { hintFor, type Hint } from './game/hints';
 import {
   PURCHASE_COST,
   STALL_ORDER,
@@ -15,6 +15,7 @@ import {
   isSpotOpen,
   owns,
   press,
+  release,
   selectSpot,
   sellBasket,
   tick,
@@ -53,6 +54,9 @@ let spoken: Hint = hintFor(state, clock.now());
 const app = createApp(document, {
   action(shown: ShownAction) {
     commit(press(state, shown, clock.now(), Math.random));
+  },
+  release() {
+    commit(release(state, clock.now()));
   },
   sell() {
     if (basketCount(state.basket) === 0) return say('Catch a fish first!');
@@ -127,9 +131,11 @@ function commit(next: GameState, onChange?: (next: GameState) => void): void {
 
   const outcome = next.lastOutcome;
   if (outcome?.kind === 'caught' && outcome !== previous.lastOutcome) {
-    news.push(`You caught a ${FISH_NAME[outcome.fish]}!`);
+    const best = outcome.newBest ? ' New best!' : '';
+    news.push(`You caught a ${FISH_NAME[outcome.fish]}, ${outcome.sizeCm} centimetres.${best}`);
   }
-  // A miss needs no news of its own: the hint says "It got away!".
+  if (next.phase.kind === 'fighting' && previous.phase.kind !== 'fighting') news.push('Hooked!');
+  // A miss needs no news of its own: the hint says what went wrong.
   if (next.phase.kind !== previous.phase.kind) notice = null;
   onChange?.(next);
 
@@ -149,22 +155,35 @@ function render(): void {
   speak(hint);
 }
 
+/** What cannot wait for a polite moment: the bite, and each pull. */
+function urgentNews(hint: Hint): string {
+  if (state.phase.kind === 'biting') return 'A bite! Hook it!';
+  if (hint.id === 'pull') return 'Pulling! Let go!';
+  return '';
+}
+
 function speak(hint: Hint): void {
-  const changed = hint.text !== spoken.text;
+  // A bite and a pull are short, so they interrupt. Everything else is
+  // polite. Clearing the alert in between lets the next pull be said again.
+  app.alert(urgentNews(hint));
+
+  const changed = hint.text !== spoken.text || hint.id !== spoken.id;
   const parts = news;
   news = [];
   if (changed) {
-    // A bite lasts two seconds, so it interrupts. Everything else is polite.
-    app.alert(hint.id === 'reel' ? hint.text : '');
-    // After "It got away!" the plain hint returns; that is not news.
+    // After the news of a miss the plain hint returns; that is not news.
     const settling =
       (spoken.id === 'missed' && hint.id === 'cast') ||
       (spoken.id === 'missed-wait' && hint.id === 'wait');
     if (spoken.id === 'missed' && hint.id === 'missed-wait') {
       // The miss has been said. A cast straight after it is only a new wait.
-      parts.push(WAITING.text);
-    } else if (hint.id !== 'reel' && hint.id !== 'caught' && !settling) {
-      // "Got one!" is left out too: the catch is already in the news.
+      parts.push(hintFor({ ...state, lastOutcome: null }, clock.now()).text);
+    } else if (spoken.id === 'pull' && hint.id === 'fight') {
+      // The pull is over. One word, not the whole lesson again.
+      parts.push('Calm. Reel!');
+    } else if (hint.id !== 'hook' && hint.id !== 'pull' && hint.id !== 'caught' && !settling) {
+      // The bite and the pull were alerts. "Got one!" is left out too: the
+      // catch is already in the news.
       parts.push(hint.text);
     }
     spoken = hint;
@@ -179,24 +198,13 @@ function frame(): void {
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) clock.pause();
-  else clock.resume();
-});
-
-// Space or Enter anywhere on the page casts and reels, unless a control has
-// the focus, in which case the key belongs to that control.
-document.addEventListener('keydown', (event) => {
-  if (event.key !== ' ' && event.key !== 'Enter') return;
-  const target = event.target instanceof Element ? event.target : null;
-  const onControl = target?.closest('button, a, input, select, textarea, [tabindex]') ?? null;
-  if (event.repeat) {
-    // Holding a key down must not fish by itself.
-    if (!onControl || onControl instanceof HTMLButtonElement) event.preventDefault();
-    return;
+  if (document.hidden) {
+    // Nobody is holding the button on a page nobody can see.
+    app.letGo();
+    clock.pause();
+  } else {
+    clock.resume();
   }
-  if (onControl || event.altKey || event.ctrlKey || event.metaKey) return;
-  event.preventDefault();
-  app.pressAction();
 });
 
 if (document.hidden) clock.pause();

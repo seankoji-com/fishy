@@ -5,10 +5,15 @@
  * Storage can be missing, full or blocked (private windows, embedded views).
  * Every access is wrapped, and the game plays the same without it.
  */
-import { initialState, type Basket, type GameState, type SpotId } from './rules';
+import { SIZE_CM, initialState, type Basket, type GameState, type SpotId } from './rules';
 
+/** The key keeps its first name so that saves from version 1 are found. */
 export const SAVE_KEY = 'fishy.save.v1';
-const SAVE_VERSION = 1;
+/**
+ * Version 1 had no personal bests. A version 1 save still loads, with no
+ * bests yet; it is written back as version 2 the next time the game saves.
+ */
+export const SAVE_VERSION = 2;
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -25,6 +30,8 @@ export interface SaveData {
   readonly spot: SpotId;
   readonly caught: Basket;
   readonly ordersFilled: number;
+  /** Biggest fish of each kind, in centimetres. Since version 2. */
+  readonly best: Basket;
 }
 
 export function toSave(state: GameState): SaveData {
@@ -37,20 +44,26 @@ export function toSave(state: GameState): SaveData {
     spot: state.spot,
     caught: { minnow: state.caught.minnow, buttonfish: state.caught.buttonfish },
     ordersFilled: state.ordersFilled,
+    best: { minnow: state.best.minnow, buttonfish: state.best.buttonfish },
   };
 }
 
 /** Rebuild a state from parsed save data, or null if it is not a valid save. */
 export function fromSave(raw: unknown): GameState | null {
-  if (!isRecord(raw) || raw.v !== SAVE_VERSION) return null;
+  if (!isRecord(raw) || (raw.v !== 1 && raw.v !== SAVE_VERSION)) return null;
   const basket = readBasket(raw.basket);
   const caught = readBasket(raw.caught);
-  if (!isCount(raw.coins) || !isCount(raw.ordersFilled) || !basket || !caught) return null;
+  const best = raw.v === 1 ? { minnow: 0, buttonfish: 0 } : readBasket(raw.best);
+  if (!isCount(raw.coins) || !isCount(raw.ordersFilled) || !basket || !caught || !best) return null;
   if (typeof raw.hasStall !== 'boolean' || typeof raw.hasRod !== 'boolean') return null;
   if (raw.spot !== 'near' && raw.spot !== 'deep') return null;
   // Buttonfish and the deep spot both need the rod; a save that says
   // otherwise has been edited or damaged.
   if (!raw.hasRod && (raw.spot === 'deep' || basket.buttonfish > 0)) return null;
+  // A best needs a catch behind it, and no fish is bigger than its kind gets.
+  for (const fish of ['minnow', 'buttonfish'] as const) {
+    if (best[fish] > SIZE_CM[fish][1] || (best[fish] > 0 && caught[fish] === 0)) return null;
+  }
   return {
     ...initialState(),
     coins: raw.coins,
@@ -60,6 +73,7 @@ export function fromSave(raw: unknown): GameState | null {
     spot: raw.spot,
     caught,
     ordersFilled: raw.ordersFilled,
+    best,
   };
 }
 

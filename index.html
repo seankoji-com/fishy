@@ -7,7 +7,7 @@
     <meta name="theme-color" content="#FCFCFA" />
     <meta
       name="description"
-      content="Fishy: a cat catches fish, sells them at the dock and saves up for a fish stall and a longer rod."
+      content="Fishy: a cat hooks fish, fights them in, sells them at the dock and saves up for a fish stall and a longer rod."
     />
     <title>Fishy</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -41,10 +41,13 @@
             </button>
           </div>
 
-          <p class="hint" id="hint">Tap Cast</p>
+          <p class="hint-box"><span class="hint" id="hint">Tap Cast</span></p>
 
-          <div class="meter" id="meter" aria-hidden="true">
-            <div class="meter__zone"><span>Reel!</span></div>
+          <!-- The load on the line during a fight. Screen readers hear the same
+               news as words: pulling, calm, snapped. -->
+          <div class="meter" id="meter" aria-hidden="true" data-line="none" data-level="low">
+            <div class="meter__fill" id="meter-fill"></div>
+            <div class="meter__zone"><span>Snap!</span></div>
             <div class="meter__marker" id="meter-marker"></div>
           </div>
 
@@ -67,6 +70,7 @@
                 <span class="btn__sub" id="order-detail"></span>
               </button>
             </div>
+            <p class="bests" id="bests" hidden></p>
           </section>
 
           <section class="panel" aria-labelledby="shop-heading">
@@ -100,7 +104,7 @@
         </div>
       </footer>
 
-      <!-- Screen reader news. A bite cannot wait, so it has its own region. -->
+      <!-- Screen reader news. A bite and a pull cannot wait, so they have their own region. -->
       <p class="sr-only" id="status" role="status"></p>
       <p class="sr-only" id="alert" role="alert"></p>
     </div>

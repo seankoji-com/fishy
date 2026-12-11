@@ -69,12 +69,24 @@ function round(value: number): number {
  * - `stand`: both paws rest on the chest.
  * - `fish`: the right arm holds the rod.
  * - `alert`: as `fish`, with ears up and wide eyes for a bite.
+ * - `fight`: as `fish`, with a set brow: a fish is on the line.
+ * - `strain`: as `fight`, ears up and eyes screwed shut while the fish pulls.
  * - `caught`: the right arm lifts the catch.
  *
  * The two "u" marks on the chest are the cat's paws. An arm that is reaching
  * out has taken its paw with it, so only the other paw stays on the chest.
  */
-export type CatPose = 'stand' | 'fish' | 'alert' | 'caught';
+export type CatPose = 'stand' | 'fish' | 'alert' | 'fight' | 'strain' | 'caught';
+
+/** Every pose, for code and tests that must cover them all. */
+export const CAT_POSES: readonly CatPose[] = [
+  'stand',
+  'fish',
+  'alert',
+  'fight',
+  'strain',
+  'caught',
+];
 
 export const CAT = {
   tail: 'M-22,-36 C-46,-34 -50,-72 -40,-96 C-38,-102 -30,-102 -31,-94 C-38,-74 -36,-48 -18,-44',
@@ -86,6 +98,9 @@ export const CAT = {
   earRightAlert: 'M4,-111 L17,-131 L13,-105',
   nose: 'M-2,-91 L2,-91 L0,-88 Z',
   happyEyes: 'M-10,-96 q3.5,-5 7,0 M3,-96 q3.5,-5 7,0',
+  brows: 'M-11,-103.5 l7,2.5 M11,-103.5 l-7,2.5',
+  shutEyes: 'M-10,-100 l6,3 l-6,3 M10,-100 l-6,3 l6,3',
+  sweat: 'M-24,-112 q-4,5 0,7 q4,-2 0,-7 Z',
   mouth: 'M-5,-86 q2.5,3 5,0 q2.5,3 5,0',
   pawLeft: 'M-16,-63 q5.5,11 11,0',
   pawRight: 'M5,-63 q5.5,11 11,0',
@@ -105,9 +120,16 @@ const HELD: Readonly<Record<FishId, { x: number; y: number; scale: number }>> = 
   buttonfish: { x: 50, y: -135, scale: 0.72 },
 };
 
-/** The cat, with its feet at (0, 0) and the centre of its head at (0, -95). */
-export function cat(pose: CatPose, held: FishId | null = null): Drawing {
-  const alert = pose === 'alert';
+/** How much bigger the biggest fish of a kind is drawn than the smallest. */
+const HELD_GROWTH = 0.4;
+
+/**
+ * The cat, with its feet at (0, 0) and the centre of its head at (0, -95).
+ * `heldSize` runs from 0 for the smallest fish of its kind to 1 for the
+ * biggest, and makes the fish in the raised paw a little smaller or bigger.
+ */
+export function cat(pose: CatPose, held: FishId | null = null, heldSize = 0.5): Drawing {
+  const alert = pose === 'alert' || pose === 'strain';
   const armOut = pose !== 'stand';
   const ink: string[] = [
     `<path class="p" data-part="tail" d="${CAT.tail}"/>`,
@@ -123,12 +145,17 @@ export function cat(pose: CatPose, held: FishId | null = null): Drawing {
   ];
   if (pose === 'caught') {
     ink.push(`<path d="${CAT.happyEyes}"/>`);
+  } else if (pose === 'strain') {
+    ink.push(`<path data-part="eyes-shut" d="${CAT.shutEyes}"/>`);
+    ink.push(`<path class="p" d="${CAT.sweat}"/>`);
   } else {
     const r = alert ? 2.8 : 1.9;
     ink.push(`<circle class="k" cx="-6" cy="-97" r="${r}"/>`);
     ink.push(`<circle class="k" cx="6" cy="-97" r="${r}"/>`);
+    if (pose === 'fight') ink.push(`<path data-part="brows" d="${CAT.brows}"/>`);
   }
   ink.push(`<path d="${CAT.mouth}"/>`);
+  // One paw per arm: the paw of an arm that is out is not on the chest.
   ink.push(`<path data-part="paw-left" d="${CAT.pawLeft}"/>`);
   if (!armOut) ink.push(`<path data-part="paw-right" d="${CAT.pawRight}"/>`);
 
@@ -136,14 +163,17 @@ export function cat(pose: CatPose, held: FishId | null = null): Drawing {
     `<path d="M-12,-108 L-14.5,-120 L-6,-112 Z" fill="${COLOUR.pinkSoft}"/>`,
     `<path d="M6,-112 L14.5,-120 L12,-108 Z" fill="${COLOUR.pinkSoft}"/>`,
   ];
+  if (pose === 'strain') wash.push(`<path d="${CAT.sweat}" fill="${COLOUR.waterDark}"/>`);
 
   if (pose === 'caught') {
     if (held) {
       const spot = HELD[held];
-      const place = `translate(${spot.x} ${spot.y}) scale(${spot.scale})`;
+      const size = Math.min(Math.max(heldSize, 0), 1);
+      const scale = round(spot.scale * (1 - HELD_GROWTH / 2 + HELD_GROWTH * size));
+      const place = `translate(${spot.x} ${spot.y}) scale(${scale})`;
       const fishDrawing = fish(held);
       ink.push(
-        `<g data-part="held-fish" transform="${place}" stroke-width="${round(STROKE / CAT_SCALE / spot.scale)}">${fishDrawing.ink}</g>`,
+        `<g data-part="held-fish" transform="${place}" stroke-width="${round(STROKE / CAT_SCALE / scale)}">${fishDrawing.ink}</g>`,
       );
       wash.push(`<g transform="${place}">${fishDrawing.wash}</g>`);
     }

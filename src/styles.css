@@ -256,6 +256,11 @@ p {
   opacity: 0.2;
 }
 
+/* The fish by the line is the one to watch, so it shows a little more. */
+.shadow--line {
+  opacity: 0.3;
+}
+
 .drift {
   animation: drift 5s ease-in-out infinite alternate;
 }
@@ -274,15 +279,24 @@ p {
   }
 }
 
-/* The bobber rocks on the line, then ducks under when a fish bites. */
+/* The bobber is how the player reads the water. It rocks while nothing
+   happens, twitches at a nibble, and goes right under at the real bite. */
 .bob {
   transform-origin: 0 -10px;
   animation: rock 1.9s ease-in-out infinite alternate;
 }
 
-.bob--bite {
-  transform: translateY(5px);
-  animation: duck 0.32s ease-in-out infinite alternate;
+/* A nibble: a small dip, with the top of the bobber still showing. */
+.bob--nibble {
+  transform: translateY(3px);
+  animation: twitch 0.2s ease-in-out infinite alternate;
+}
+
+/* The bite: pulled down under the water, where it is only a pale shape. */
+.bob--under {
+  transform: translateY(12px);
+  opacity: 0.3;
+  animation: plunge 0.22s ease-out;
 }
 
 @keyframes rock {
@@ -294,12 +308,54 @@ p {
   }
 }
 
-@keyframes duck {
+@keyframes twitch {
   from {
-    transform: translateY(3px);
+    transform: translateY(1px) rotate(-4deg);
   }
   to {
-    transform: translateY(7px);
+    transform: translateY(4px) rotate(4deg);
+  }
+}
+
+@keyframes plunge {
+  from {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  to {
+    transform: translateY(12px);
+    opacity: 0.3;
+  }
+}
+
+/* Water thrown up by a bite or a pull. */
+.splash {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: splash 0.3s ease-in-out infinite alternate;
+}
+
+.ripple {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: ripple 0.4s ease-out;
+}
+
+@keyframes splash {
+  from {
+    transform: scale(0.8);
+  }
+  to {
+    transform: scale(1.15);
+  }
+}
+
+@keyframes ripple {
+  from {
+    transform: scale(0.5);
+  }
+  to {
+    transform: scale(1.2);
   }
 }
 
@@ -341,19 +397,46 @@ p {
 }
 
 /* ------------------------------------------------------------------ */
-/* Hint and bite meter                                                 */
+/* Hint and tension meter                                              */
 /* ------------------------------------------------------------------ */
 
-.hint {
+.hint-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   min-height: 34px;
-  padding: 0 12px;
-  font-size: 27px;
-  line-height: 34px;
+  padding: 0 6px;
   text-align: center;
 }
 
-.hint[data-hint='reel'] {
+/* Each line of a hint that wraps gets its own swipe of highlighter. */
+.hint {
+  padding: 0 8px;
+  font-size: 27px;
+  line-height: 34px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* On a narrow screen the longer hints take two lines. Keep room for both, so
+   the button under the hint does not move while a finger is on it. */
+@media (max-width: 520px) {
+  .hint-box {
+    min-height: 68px;
+  }
+
+  .scene {
+    max-width: max(300px, calc((100vh - 334px) * 400 / 310));
+  }
+}
+
+.hint[data-hint='hook'],
+.hint[data-hint='pull'] {
   --swipe: var(--pink);
+}
+
+.hint[data-hint='fight'] {
+  --swipe: var(--mint);
 }
 
 .hint[data-hint='missed'],
@@ -369,11 +452,49 @@ p {
   isolation: isolate;
 }
 
-/* With no line in the water the meter rests: the pink and the fish fade,
-   but the lettering stays black. */
-.meter[data-line='none'] .meter__zone::before,
-.meter[data-line='none'] .meter__marker {
+/* The meter shows the load on the line in a fight: the fish on it slides
+   towards "Snap!" while the button is held, faster when the fish pulls.
+   With no fish on the line it rests: the pink and the fish fade, but the
+   lettering stays black. */
+.meter:not([data-line='fighting']) .meter__zone::before,
+.meter:not([data-line='fighting']) .meter__marker {
   opacity: 0.4;
+}
+
+/* The highlighter that follows the fish along the meter. */
+.meter__fill {
+  --progress: 0;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: -1;
+  width: calc(20px + var(--progress) * (100% - 40px));
+  background: var(--mint);
+  border-radius: 14px 0 0 14px;
+  transform: translate(3px, 2px);
+}
+
+.meter:not([data-line='fighting']) .meter__fill {
+  opacity: 0;
+}
+
+/* Close to snapping: the fill turns pink and the fish shakes. */
+.meter[data-level='high'] .meter__fill {
+  background: var(--pink);
+}
+
+.meter[data-level='high'] .meter__marker .icon {
+  animation: judder 0.1s linear infinite alternate;
+}
+
+@keyframes judder {
+  from {
+    transform: translate(-1.5px, 1px);
+  }
+  to {
+    transform: translate(1.5px, -1px);
+  }
 }
 
 .meter::after {
@@ -391,7 +512,7 @@ p {
   top: 0;
   bottom: 0;
   right: 0;
-  width: 40%;
+  width: 30%;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -511,32 +632,66 @@ p {
   font-size: 34px;
   --shape: 12px 20px 10px 18px / 16px 10px 20px 12px;
   --wash: var(--blue);
+  /* The button is held down to reel, so a finger resting on it must not
+     scroll the page, zoom it or open a menu. */
+  touch-action: none;
+  -webkit-touch-callout: none;
 }
 
-/* For a moment after a catch Cast is not ready: it keeps its shape and a
-   fainter wash, so the button does not flash away under the player's finger. */
+/* For a moment after a catch Cast is not ready, and Hook is not ready until
+   the bobber has landed. The button keeps its shape and a fainter wash, so
+   it does not flash away under the player's finger. */
 .action[data-mode='cast'][aria-disabled='true'] {
   --wash: color-mix(in srgb, var(--blue) 45%, var(--paper));
 }
 
-.action[data-mode='cast'][aria-disabled='true']::after {
+.action[data-mode='hook'][aria-disabled='true'] {
+  --wash: color-mix(in srgb, var(--pink) 45%, var(--paper));
+}
+
+.action[data-mode='cast'][aria-disabled='true']::after,
+.action[data-mode='hook'][aria-disabled='true']::after {
   border: var(--line) solid var(--ink);
 }
 
-/* Reel: a pink oval. */
-.action[data-mode='reel'],
-.action[data-mode='wait'] {
+/* Hook: a pink oval. It looks the same before and during the bite: the
+   bobber tells the player when, not the button. */
+.action[data-mode='hook'] {
   --shape: 50%;
-}
-
-.action[data-mode='reel'] {
   --wash: var(--pink);
-  animation: pulse 0.4s ease-in-out infinite alternate;
 }
 
-@keyframes pulse {
+/* Hold to reel: a mint lozenge with a heavy outline. */
+.action[data-mode='reel'] {
+  --shape: 34px 14px 34px 14px;
+  --wash: var(--mint);
+}
+
+.action[data-mode='reel']::after {
+  border-width: 4px;
+}
+
+/* Held: pushed into the paper, so the player can see the hold has taken. */
+.action[data-mode='reel'][data-held='true'] {
+  transform: translate(2px, 3px);
+}
+
+.action[data-mode='reel'][data-held='true']::before {
+  transform: translate(1px, 0);
+}
+
+/* The fish is pulling: the button turns pink and shakes. Time to let go. */
+.action[data-mode='reel'][data-pull='true'] {
+  --wash: var(--pink);
+  animation: tug 0.09s linear infinite alternate;
+}
+
+@keyframes tug {
+  from {
+    translate: -2px 0;
+  }
   to {
-    transform: scale(1.05);
+    translate: 2px 0;
   }
 }
 
@@ -654,6 +809,22 @@ p {
   flex: 1 1 150px;
 }
 
+/* The biggest fish of each kind so far. */
+.bests {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin-top: 10px;
+  font-size: 20px;
+}
+
+.bests__fish {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
 .shop {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -726,7 +897,9 @@ p {
 }
 
 /* ------------------------------------------------------------------ */
-/* Reduced motion: nothing bobs, drifts or pulses. State still shows.  */
+/* Reduced motion: nothing bobs, drifts, shakes or splashes. State     */
+/* still shows: the nibbling bobber sits lower, the biting one is      */
+/* under, and a pulling fish turns the button and the hint pink.       */
 /* ------------------------------------------------------------------ */
 
 @media (prefers-reduced-motion: reduce) {

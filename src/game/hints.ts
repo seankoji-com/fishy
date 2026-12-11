@@ -9,13 +9,18 @@ import {
   canBuy,
   canCast,
   canFillOrder,
+  fightAt,
+  isBeginner,
   type GameState,
+  type MissReason,
 } from './rules';
 
 export type HintId =
-  | 'reel'
+  | 'hook'
   | 'wait'
   | 'missed-wait'
+  | 'fight'
+  | 'pull'
   | 'missed'
   | 'buy'
   | 'order'
@@ -29,24 +34,49 @@ export interface Hint {
   readonly text: string;
 }
 
-/** How long "It got away!" stays up before the next instruction replaces it. */
+/** How long the news of a miss stays up before the next instruction replaces it. */
 export const MISS_NOTICE_MS = 2500;
 /** With nothing left to buy, suggest a sale once the basket holds this many. */
 const FULL_BASKET = 3;
 
 /** The plain hint while the line is in the water. */
-export const WAITING: Hint = { id: 'wait', text: 'Wait for the dip…' };
+export const WATCHING: Hint = { id: 'wait', text: 'Watch the bobber…' };
+/** The first cast explains what to watch for. */
+export const FIRST_WAIT: Hint = { id: 'wait', text: 'Wait for it to go right under' };
+/** The first fight explains the whole of it in one line. */
+export const FIRST_FIGHT: Hint = { id: 'fight', text: 'Hold to reel. Let go when it pulls!' };
+export const FIGHT_ON: Hint = { id: 'fight', text: 'Hold to reel!' };
+export const PULLING: Hint = { id: 'pull', text: "It's pulling! Let go!" };
+
+/** What to say about a miss. Each one names what to do differently. */
+export const MISS_TEXT: Readonly<Record<MissReason, string>> = {
+  spooked: 'Too soon! It swam off.',
+  away: 'It got away!',
+  snapped: 'Snap! Let go when it pulls.',
+  escaped: 'It got away! Keep reeling.',
+};
 
 export function hintFor(state: GameState, now: number): Hint {
   const last = state.lastOutcome;
-  const justMissed = last?.kind === 'missed' && now - last.at < MISS_NOTICE_MS;
+  const missed = last?.kind === 'missed' && now - last.at < MISS_NOTICE_MS ? last : null;
+  const beginner = isBeginner(state);
+  const phase = state.phase;
 
-  if (state.phase.kind === 'biting') return { id: 'reel', text: 'Now! Tap Reel!' };
-  if (state.phase.kind === 'waiting') {
-    return justMissed ? { id: 'missed-wait', text: 'It got away! Try again…' } : WAITING;
+  if (phase.kind === 'fighting') {
+    if (fightAt(phase, now).pulling) return PULLING;
+    return beginner ? FIRST_FIGHT : FIGHT_ON;
+  }
+  if (phase.kind === 'biting') {
+    // A beginner is told. After the first catch the player reads the bobber.
+    return beginner ? { id: 'hook', text: 'Now! Tap Hook!' } : WATCHING;
+  }
+  if (phase.kind === 'waiting') {
+    // A cast straight after a miss keeps the news on screen for a moment.
+    if (missed) return { id: 'missed-wait', text: MISS_TEXT[missed.why] };
+    return beginner ? FIRST_WAIT : WATCHING;
   }
 
-  if (justMissed) return { id: 'missed', text: 'It got away! Cast again.' };
+  if (missed) return { id: 'missed', text: MISS_TEXT[missed.why] };
 
   const stall = canBuy(state, 'stall');
   const rod = canBuy(state, 'rod');
@@ -70,7 +100,10 @@ export function hintFor(state: GameState, now: number): Hint {
   }
 
   // For a moment after a catch Cast is not ready. Do not ask for it yet.
-  if (!canCast(state, now)) return { id: 'caught', text: 'Got one!' };
+  if (!canCast(state, now)) {
+    const best = last?.kind === 'caught' && last.newBest;
+    return { id: 'caught', text: best ? 'New best!' : 'Got one!' };
+  }
 
   return { id: 'cast', text: 'Tap Cast' };
 }
