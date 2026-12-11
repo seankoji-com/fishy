@@ -21,9 +21,13 @@ Run lint, typecheck, format:check, test and build before you hand work back. CI 
 
 - Game rules live in `src/game/` and stay pure. They take the state, the time and a random source as arguments. Do not call `Date.now`, `Math.random`, timers, the DOM or storage from there.
 - Every acceptance criterion in issue #1 has a unit test in `src/game/rules.test.ts`. A change to prices, the hook window, the fight or the purchases needs those tests updated in the same change.
-- Roll every random number when the player acts: `cast()` rolls the nibbles and the bite, `hook()` rolls the size of the fish and its pulls. `tick()` takes no random source, so the same cast replays the same way at any frame rate.
+- Roll every random number when the player acts: `cast()` rolls the nibbles and the bite, `hook()` rolls the size of the fish and its pulls. `tick()` takes no random source, so the same cast replays the same way at any frame rate. Customers read the rolls kept in `state.crowd.rolls`. `src/main.ts` refills them with `rollCrowd()` when a game starts and after each press and purchase.
+- The dock is a line from 0 at the stall to `DOCK_LENGTH` at the edge, with the places in `PLACE_X`. A walk is stored as where and when it began (`Walk`), and `catX()` works out where the cat is from the time, as `fightAt()` does for a fight. Customers come and go inside `tick()` in the order it happens, so a late frame gives the same queue as an early one. `src/game/world.test.ts` covers walking, the bucket and the customers.
+- A change to the customers (how often they come, their patience, what they ask for) needs the two route tests in `src/game/rules.test.ts` to pass: a player who serves customers as they come still earns both purchases with five catches. Run `pnpm exec vitest run src/game/rules.test.ts --silent=false` to read how long each route takes.
 - The numbers that set the difficulty are the exported constants at the top of `src/game/rules.ts`. `src/game/difficulty.test.ts` plays a thousand casts with each of several scripted players and holds their catch rates inside a range. When you change a number, run `pnpm exec vitest run src/game/difficulty.test.ts --silent=false` to read the new rates. Move a range only when the owner asked for a different difficulty.
 - The main button acts the moment a press begins, on what it showed then. Hooking is timed and reeling is a hold, so neither waits for a click. Send the press through `press()` in `src/game/rules.ts` with the `ShownAction` the last frame drew, and send the end of a hold through `release()`. A button drawn as not ready does nothing. Only a press that began on a ready "Hold to reel" reels, and only until it ends. `src/ui/presses.ts` keeps one note per pointer and per key, so presses that overlap cannot swap what they do. `pnpm e2e` checks each boundary on a clock it drives by hand; keep those checks when you change the button.
+- What the main button offers depends on where the cat stands: `shownAction()` returns Cast, Hook and Reel at the edge, "Put in bucket" at the bucket and Sell at the stall. Anywhere else it returns `go`, which names the place to walk to and is never ready. A ready Sell carries the id of the customer it was drawn for, and the press serves that customer or nobody. Give a new action a case in `shownAction()`, `press()` and `actionLabel()` in `src/ui/app.ts`.
+- Walking is a hold. An arrow key or arrow button calls `walkStart()` when it goes down and `walkEnd()` when it comes up, and `createWalkHolds()` in `src/ui/presses.ts` keeps one note per held arrow. A tap on a place calls `walkTo()`.
 - Wrap every `localStorage` access in try/catch. The game must play with storage blocked.
 - Saves from every earlier version keep loading. When you add a field to the save, raise `SAVE_VERSION` in `src/game/save.ts`, give the field a default for older saves and add a test that loads one.
 - Every control is a real `<button>`. Mark an unavailable one with `aria-disabled`, not `disabled`, so it keeps the keyboard focus and can say why it is unavailable.
@@ -33,8 +37,20 @@ Run lint, typecheck, format:check, test and build before you hand work back. CI 
 
 The look is felt-tip and highlighter: black marker outlines on white paper, with highlighter fills drawn 3px right and 2px down of the outline. Text stays black. Buttons differ by shape as well as colour.
 
-Words inside the drawing all use `LETTER_SIZE` in `src/ui/scene.ts`, which comes out at 14px on a phone 360px wide. Do not letter anything smaller; make the sign bigger. Words on the water get the paper-coloured halo. `pnpm e2e` measures both.
+Words inside the drawing all use `LETTER_SIZE` in `src/ui/scene.ts`, which comes out at 14px on a phone 360px wide. Do not letter anything smaller; make the sign bigger. Words on the water get the paper-coloured halo. `pnpm e2e` measures both. Order bubbles show pictures of fish and no words.
 
-The cat's two chest "u" marks are its paws. Standing, both are on the chest. When an arm holds the rod, fights a fish or lifts a catch, draw only the other paw. `src/ui/art.test.ts` checks this for every pose.
+The cat's two chest "u" marks are its paws. Standing or walking with free paws, both are on the chest. When an arm holds the rod, fights a fish, carries a catch or serves a customer, draw only the other paw. `src/ui/art.test.ts` checks this for every pose and every step of the walk.
+
+A drawing that faces the other way is mirrored with `mirror` in `sketch()`, which keeps the highlighter right and down of the outline.
+
+## Animation
+
+Everything in the scene moves, and all of it is worked out from the game time passed to `frame()` in `src/ui/scene.ts`. That keeps the rules pure and lets `pnpm e2e` step the picture by hand.
+
+- `update()` redraws a layer when its key changes. `frame()` moves things by attribute, through `move()`, which writes only what changed.
+- Things that move for show (the wobble of the line, the water, the clouds, the tail, the fish in the bucket) step every `AMBIENT_MS`. Things the player steers or reads (the cat's walk, the customers, the line and the fish in a fight) move every frame.
+- Give a drawing that moves the `wob-m` filter. The `wob` filter covers the scene and stays where it is.
+- `Motion.calm` is reduced motion. The line does not wobble and nothing shakes, bobs or flies, but the cat still walks, breathes and blinks, and the clouds and the water drift slowly. Give every new movement a calm form.
+- `src/main.ts` runs the one `requestAnimationFrame` loop and stops it while the page is hidden.
 
 The Buttonfish keeps the round body, dot eye, c-shaped scale marks, wavy tail and hanging fin of the original drawing.
