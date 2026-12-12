@@ -815,8 +815,24 @@ describe('fish sizes and pulls', () => {
     }
   });
 
-  it('a Buttonfish pulls harder and more often than a minnow', () => {
-    expect(FIGHT.buttonfish.pullStrainPerS).toBeGreaterThan(FIGHT.minnow.pullStrainPerS);
+  it('a Buttonfish is heavier on the line and pulls longer and more often than a minnow', () => {
+    // Reeling it loads the line three times as fast, pull or no pull.
+    expect(FIGHT.buttonfish.strainPerS).toBeGreaterThan(FIGHT.minnow.strainPerS * 3);
+    // A pull still loads the line faster than calm water does, for both.
+    expect(FIGHT.buttonfish.pullStrainPerS).toBeGreaterThan(FIGHT.buttonfish.strainPerS * 2);
+    expect(FIGHT.minnow.pullStrainPerS).toBeGreaterThan(FIGHT.minnow.strainPerS * 2);
+    // Held through the longest calm and a quarter of a second of pull, the
+    // line is at breaking point: there is nothing to spare for a slow hand.
+    const longestCalm = (FIGHT.buttonfish.calmMs[1] - 250) / 1000;
+    expect(
+      longestCalm * FIGHT.buttonfish.strainPerS + 0.25 * FIGHT.buttonfish.pullStrainPerS,
+    ).toBeGreaterThan(1);
+    // A minnow leaves plenty.
+    expect(
+      ((FIGHT.minnow.calmMs[1] - 250) / 1000) * FIGHT.minnow.strainPerS +
+        0.25 * FIGHT.minnow.pullStrainPerS,
+    ).toBeLessThan(0.75);
+    expect(FIGHT.buttonfish.pullPerS).toBeGreaterThan(FIGHT.minnow.pullPerS);
     expect(FIGHT.buttonfish.calmMs[1]).toBeLessThan(FIGHT.minnow.calmMs[1]);
     expect(FIGHT.buttonfish.pullMs[1]).toBeGreaterThan(FIGHT.minnow.pullMs[1]);
     expect(GENTLE_FIGHT.pullStrainPerS).toBeLessThan(FIGHT.minnow.pullStrainPerS);
@@ -864,13 +880,13 @@ describe('the fight', () => {
     expect(fightAt(fighting(let_go), HOOKED + 790).tension).toBe(0);
   });
 
-  it('during a pull the line loads much faster and the fish gains ground', () => {
+  it('during a pull the line loads faster and the fish gains ground', () => {
     const held = holdStart(start, firstPull.from);
     const reading = fightAt(fighting(held), firstPull.from + 200);
     expect(reading.pulling).toBe(true);
     expect(reading.tension).toBeCloseTo(tuning.pullStrainPerS * 0.2);
     expect(reading.distance).toBeGreaterThan(fightAt(fighting(held), firstPull.from).distance);
-    expect(tuning.pullStrainPerS).toBeGreaterThan(tuning.strainPerS * 4);
+    expect(tuning.pullStrainPerS).toBeGreaterThan(tuning.strainPerS * 2);
 
     // With the button up the fish runs further, but the line is safe.
     const loose = fightAt(fighting(start), firstPull.from + 200);

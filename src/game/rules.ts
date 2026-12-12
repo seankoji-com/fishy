@@ -182,7 +182,7 @@ export const EARLY_MAX_VISITORS = 1;
  * After a tiddler or a snag the cat takes this long to let it go. Cast is
  * not ready until it has.
  */
-export const RELEASE_MS = 800;
+export const RELEASE_MS = 1000;
 /**
  * The bobber takes this long to land. Hook is not ready until it has, so a
  * double tap on Cast does not scare the fish.
@@ -234,13 +234,16 @@ export const FIGHT: Readonly<Record<FishId, FightTuning>> = {
     pullMs: [450, 750],
     calmMs: [1000, 1700],
   },
+  // A heavy fish. The line loads all the while it is reeled, so even a quick
+  // hand loses one now and then: after a long calm stretch there is not
+  // much left for the pull. Easing off for a moment in the calm saves it.
   buttonfish: {
     reelPerS: 46,
     driftPerS: 6,
     pullPerS: 18,
     pullHeldPerS: 8,
-    strainPerS: 0.28,
-    pullStrainPerS: 1.9,
+    strainPerS: 0.57,
+    pullStrainPerS: 1.2,
     easePerS: 1.4,
     firstPullMs: [800, 1400],
     pullMs: [600, 1000],

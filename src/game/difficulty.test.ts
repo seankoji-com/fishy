@@ -224,10 +224,16 @@ describe('difficulty, measured with bots', () => {
     expect(tally.rate('nothing')).toBeLessThanOrEqual(0.1);
   });
 
-  it('a skilled player lands at least 75% of Buttonfish, in a longer fight', () => {
+  it('a skilled player lands 75% to 95% of Buttonfish, in a longer fight, and loses some', () => {
     const tally = play(experienced('buttonfish'), skilled, 2);
     report('skilled, Buttonfish', tally);
     expect(tally.rate('caught')).toBeGreaterThanOrEqual(0.75);
+    expect(tally.rate('caught')).toBeLessThanOrEqual(0.95);
+    // Even this player feels the strain: a few fights in a hundred end in a
+    // snapped line, on top of the casts where nothing bit.
+    const fights = tally.casts - tally.counts.nothing;
+    expect(tally.counts.snapped / fights).toBeGreaterThanOrEqual(0.02);
+    expect(tally.counts.snapped / fights).toBeLessThanOrEqual(0.12);
     expect(tally.meanFightS).toBeGreaterThanOrEqual(5);
     expect(tally.meanFightS).toBeLessThanOrEqual(8);
   });
@@ -291,9 +297,11 @@ describe('difficulty, measured with bots', () => {
     const buttonfish = play(experienced('buttonfish'), sloppy, 10);
     report('slow hand, minnow', minnows);
     report('slow hand, Buttonfish', buttonfish);
-    // A slow hand still lands most minnows, and finds the Buttonfish harder.
+    // A slow hand still lands most minnows, and finds the Buttonfish harder,
+    // but not out of reach.
     expect(minnows.rate('caught')).toBeGreaterThanOrEqual(0.6);
     expect(buttonfish.rate('caught')).toBeLessThan(minnows.rate('caught'));
+    expect(buttonfish.rate('caught')).toBeGreaterThanOrEqual(0.4);
   });
 
   it('plays the same game twice from the same seed', () => {
