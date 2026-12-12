@@ -2874,7 +2874,7 @@ async function extras(browser, url) {
   await page.reload();
   await page.evaluate(() => document.fonts.ready);
   check(
-    (await page.locator('#hint').textContent()) === 'Hold Space or tap deep!',
+    (await page.locator('#hint').textContent()) === 'Hold Space for deep!',
     'a save from version 1 loads, and the hint names the deep spot',
   );
   check(
@@ -3176,7 +3176,22 @@ async function farmAndCasting(browser, url) {
   check((await p.look()).mode === 'cast', 'losing focus cancels a cast in progress');
   await p.play(5000);
   await p.shot('cow');
+  await p.click('#pause');
+  await p.game('hide', true);
+  await p.play(100);
+  await p.game('hide', false);
+  await p.click('#resume');
+  await page.waitForSelector('#action:focus');
   await p.click('#visit');
+  await p.play(50);
+  const kitty = page.locator('#land [data-kitty]');
+  const doorway = await kitty.getAttribute('transform');
+  await p.play(600);
+  check(
+    (await kitty.getAttribute('transform')) !== doorway &&
+      (await page.locator('#farm').evaluate((el) => el.style.filter === '')),
+    'after a tab switch while paused the farm brightens and the cat walks out',
+  );
   await p.click('.beds button:first-child');
   await p.click('#melon');
   await p.click('.beds button:nth-child(2)');

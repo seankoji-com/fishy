@@ -249,9 +249,11 @@ describe('hints', () => {
 
   it('points at the deep spot after the rod is bought', () => {
     const rodAtNear = fresh({ hasRod: true, spot: 'near' });
-    expect(hintFor(rodAtNear, 0)).toEqual({ id: 'deep', text: 'Hold Space or tap deep!' });
+    expect(hintFor(rodAtNear, 0)).toEqual({ id: 'deep', text: 'Hold Space for deep!' });
+    expect(hintFor(rodAtNear, 0, true).text).toBe('Tap deep, then Cast');
     const rodAtDeep = fresh({ hasRod: true, spot: 'deep' });
     expect(hintFor(rodAtDeep, 0).id).toBe('cast');
+    expect(hintFor(rodAtDeep, 0, true).text).toBe('Tap a ring, then Cast');
   });
 
   it('away from the edge with nothing else to do, sends the cat back to fish', () => {

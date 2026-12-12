@@ -46,7 +46,12 @@ export function createFarm(read: () => Farm, write: (farm: Farm) => void, resume
         bed.type = 'button';
         bed.dataset.ready = String(plot?.nights === 0);
         bed.innerHTML = plantArt(plot) + '<span>' + label + '</span>';
-        bed.setAttribute('aria-label', `Bed ${index + 1}. ${label} ${plot?.crop ?? seed}`);
+        const task = !plot
+          ? `Plant a ${seed}`
+          : plot.nights
+            ? `${plot.crop} ready in ${label}`
+            : `Pick the ${plot.crop}`;
+        bed.setAttribute('aria-label', `Bed ${index + 1}. ${task}.`);
         bed.setAttribute('aria-disabled', String(Boolean(plot?.nights)));
         bed.onclick = () => {
           const next = tend(farm, index, seed);

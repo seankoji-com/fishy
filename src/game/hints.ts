@@ -149,7 +149,7 @@ export function hintFor(state: GameState, now: number, touch = false): Hint {
   if (customer) return { id: 'customer', text: 'A customer! Walk to the stall.' };
 
   if (state.hasRod && state.caught.buttonfish === 0 && state.spot === 'near') {
-    return { id: 'deep', text: 'Hold Space or tap deep!' };
+    return { id: 'deep', text: touch ? 'Tap deep, then Cast' : 'Hold Space for deep!' };
   }
 
   if (place === 'edge') {

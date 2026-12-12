@@ -475,7 +475,7 @@ export function customer(
     }).join(' ');
     const color = octo ? COLOUR.pinkSoft : COLOUR.waterDark;
     ink = `<path data-part="body" d="${arms}"/><path data-part="head" class="p" d="${dome}"/>
-      ${face({ y: -45, gap: 6, mouthY: -38 }, mood)}
+      ${face({ y: -45, gap: 6, mouthY: octo ? -38 : -40 }, mood)}
       ${octo ? '<path stroke-width="3" d="M-4 -53h.1M2 -55h.1M10 -40h.1M-10 -39h.1M-7 -33h.1M6 -32h.1M0 -30h.1"/>' : ''}`;
     wash = `<path fill="${color}" d="${dome}"/><path fill="none" stroke="${color}" stroke-width="3" d="${arms}"/>`;
   } else {

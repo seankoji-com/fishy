@@ -199,7 +199,12 @@ function report(previous: GameState, next: GameState): void {
       if (each.served) {
         const pays = next.coins - previous.coins;
         const dish = sideDish(previous.farm);
-        if (dish) news.push(`${dish} side dish! ${crops[dish].bonus} extra coins.`);
+        if (dish)
+          news.push(
+            dish === 'carrot'
+              ? 'Carrot side dish! 1 extra coin.'
+              : `Melon side dish! ${crops[dish].bonus} extra coins.`,
+          );
         app.showGain(pays);
         news.push(
           `Sold ${describeOrder(each.customer.order, dish ? crops[dish].bonus : 0)}. You have ${countCoins(next.coins)}.`,
@@ -246,7 +251,11 @@ function render(): void {
   if (visit.dataset.sales !== progress) {
     visit.dataset.sales = progress;
     visit.style.setProperty('--day', (sales * 100) / DAY_SALES + '%');
-    visit.setAttribute('aria-label', `Farm. Day ${day}. ${DAY_SALES - sales} sales until night.`);
+    const remaining = DAY_SALES - sales;
+    visit.setAttribute(
+      'aria-label',
+      `Farm. Day ${day}. ${remaining} sale${remaining === 1 ? '' : 's'} until night.`,
+    );
     document.body.dataset.sunset = String(sales >= DAY_SALES - 1);
   }
   const unavailable = String(state.phase.kind !== 'idle' || !!state.carrying);
@@ -418,9 +427,10 @@ document.addEventListener('visibilitychange', () => {
     clock.pause();
     yardClock.pause();
     sound.pause(true);
-  } else if (!guide.open) {
-    sound.pause(false);
+  } else {
     yardClock.resume();
+    if (guide.open) return;
+    sound.pause(false);
     if (!yard.dialog.open) clock.resume();
     startLoop();
   }
