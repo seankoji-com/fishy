@@ -11,8 +11,17 @@ The game and its first playtest are described in [issue #1](https://github.com/s
 The dock has three places. The cat fishes from the edge, over the water on the right. The bucket stands in the middle. The stall is at the shore end on the left, where the customers queue. The one main button does whatever the place the cat stands at is for.
 
 1. At the edge, tap **Cast**. The cat throws a line to the near spot and the main button turns into **Hook!**.
-2. Watch the bobber. A nibble makes it twitch. A bite pulls it right under with a splash, and a "!" pops up over the cat. The button does not tell you which is which.
-3. Tap **Hook!** while the bobber is under. You get about a second for a minnow and three quarters of a second for a Buttonfish. A tap at any other time scares the fish off, and so does a tap at a nibble.
+2. Watch the circle round the bobber. Things come to it one at a time, and most of them are not worth hooking:
+   - A proper fish is a full-size shadow that glides in. Some only circle the bobber, perhaps with a nibble, and swim off. Not all fish bite.
+   - A tiddler is a tiny shadow that darts. It nibbles, and it can pull the bobber right under just as a bite does.
+   - A leaf, an old boot, a bottle or a crab floats through on top of the water and bumps the bobber.
+3. Tap **Hook!** only when a proper fish has the bobber right under. You get about a second for a minnow and three quarters of a second for a Buttonfish. The bobber and the "!" over the cat look the same for a tiddler's tug, and the button does not tell you which is which, so look at the size of the fish. A tap at the wrong time loses the cast:
+   - with a thing in the circle you snag it ("Snagged a boot!"), and the cat throws it back;
+   - with a tiddler at the bait you hook the tiddler ("Too small! Let it go."), and the cat lets it go;
+   - at any other time the fish swims off ("Too soon!").
+
+   About one cast in sixteen ends with no bite at all ("Nothing's biting. Cast again.").
+
 4. Fight the fish. Hold **Hold to reel** to pull it towards the dock. Holding loads the line, and the tension meter under the scene shows how much. Every second or two the fish pulls. The cat strains, the water says "Pulling!" and the button turns pink. Let go until it stops, then hold again. If the meter fills, the line snaps. If you leave the fish alone too long, it swims away.
 5. Reel the fish all the way in and the cat holds it up, with its length lettered beside it, such as "Minnow" and "7 cm!". The dock keeps your biggest minnow and your biggest Buttonfish, and a bigger one gets a "New best!".
 6. Carry the fish to the bucket. Hold the left arrow, on the page or on the keyboard, or tap the bucket. The cat carries one fish at a time and cannot cast with a fish in its paw. At the bucket the main button says **Put in bucket**.
@@ -23,11 +32,11 @@ The dock has three places. The cat fishes from the edge, over the water on the r
 
 Away from the place it is needed, the main button names that place, such as "Walk to the bucket", and does nothing when pressed. Customers only ask for fish you can catch.
 
-A lost fish costs nothing. The bucket and the coins stay as they were, and you can cast again straight away.
+A lost cast costs nothing. The bucket and the coins stay as they were, and you can cast again straight away, or after the moment it takes the cat to let a tiddler or a snag go.
 
 Three minnows pay for the first purchase. Using the stall's two-minnow customers or the new deep spot, two more catches pay for the other one.
 
-The first fish is easier than the rest. It nibbles at most once, it gives you a second and a half to hook it, and it pulls gently enough to land with the button held down the whole time. After that a minnow takes about four seconds to land and a Buttonfish about six.
+The first fish is easier than the rest. Nothing else comes to the circle, it gives you a second and a half to hook it, and it pulls gently enough to land with the button held down the whole time. The next two casts bring one visitor at most, and the hint names it ("Not a fish. Leave it!"). From the third catch on a cast can bring two visitors at the near spot and three at the deep spot. After that a minnow takes about four seconds to land and a Buttonfish about six.
 
 Space or Enter presses the main button, and you hold the key to reel. The left and right arrow keys walk the cat while they are held, and so do the two arrow buttons beside the main button. Let go near a place and the cat takes the last steps to it. A tap on the stall, the bucket or the end of the dock walks the cat there. Every control is a button you can reach with Tab. Assistive technology that can click but not hold starts reeling with one click and stops with the next, and a click on an arrow walks to the next place.
 
@@ -58,14 +67,14 @@ pnpm build           # production build in dist/
 
 CI runs the same checks on every pull request.
 
-`pnpm test` includes `src/game/difficulty.test.ts`, which plays a thousand casts with each of several scripted players and checks how many fish each one lands. A player who reads the bobber and lets go on the pulls lands nearly every fish. One who never lets go loses every fish after the first, and one who strikes at the first twitch scares off at least two casts in three. Change a number in `rules.ts` and these tests tell you whether the game is still fair.
+`pnpm test` includes `src/game/difficulty.test.ts`, which plays a thousand casts with each of several scripted players and checks how many fish each one lands. A player who hooks only a proper fish that bites, and lets go on the pulls, lands every fish that bites. One who never lets go loses every fish after the first. One who strikes whenever the bobber moves, without looking at what moved it, lands about a third of the minnows and a quarter of the Buttonfish, and brings up tiddlers and boots the rest of the time. Change a number in `rules.ts` and these tests tell you whether the game is still fair.
 
-`pnpm e2e` plays the built game in Chromium and saves screenshots to `.artifacts/screenshots/`. Most of it runs the page on a clock, on frames and on dice that the script drives by hand, so each press lands at an exact moment and every run is the same. It checks both purchase orders at a phone size and a desktop size, with real customers. At 360px wide it plays the whole loop: a nibble, a bite, a fight, a catch, the walk to the bucket with the arrow button, the walk to the stall with the arrow key, a queue, a sale and a purchase, and then a snap, a scared fish and an escape. It checks presses that land just either side of a change, the keyboard, touch, saving and the size of the lettering. It also checks that the drawing moves, and that reduced motion calms it. One part plays on the real clock. Run `pnpm build` first. It needs a Chromium that Playwright can find: run `pnpm exec playwright install chromium` once, or set `FISHY_CHROMIUM` to a Chrome or Chromium binary.
+`pnpm e2e` plays the built game in Chromium and saves screenshots to `.artifacts/screenshots/`. Most of it runs the page on a clock, on frames and on dice that the script drives by hand, so each press lands at an exact moment and every run is the same. It checks both purchase orders at a phone size and a desktop size, with real customers. At 360px wide it plays the whole loop: a boot snagged, a tiddler let go, a tiddler's tug left alone, a fish that circles and swims off, a bite, a fight, a catch, the walk to the bucket with the arrow button, the walk to the stall with the arrow key, a queue, a sale and a purchase, and then a snap, a scared fish and an escape. It checks presses that land just either side of a change, the keyboard, touch, saving and the size of the lettering. It also checks that the drawing moves, and that reduced motion calms it. One part plays on the real clock. Run `pnpm build` first. It needs a Chromium that Playwright can find: run `pnpm exec playwright install chromium` once, or set `FISHY_CHROMIUM` to a Chrome or Chromium binary.
 
 ## How the code is laid out
 
-- `src/game/` holds the rules. They are pure functions of the state, the time and a random source, so the tests can play whole games without a browser. `rules.ts` covers casting, nibbles and bites, hooking, the fight, walking the dock, the bucket, the customers, selling and buying, and holds every number that sets the difficulty. `hints.ts` picks the hint under the scene. `clock.ts` is a game clock that stops while the tab is hidden. `save.ts` reads and writes progress. `test-helpers.ts` is shared by the tests.
-- `src/ui/` draws the game. `art.ts` has the cat, the customers, the fish and the other drawings as SVG. `scene.ts` builds the dock scene and moves everything in it: the cat, the customers, the line, the fish and the weather. `view.ts` works out what to draw from the state. `presses.ts` keeps track of which mouse button, finger or key is holding the main button or an arrow. `app.ts` updates the rest of the page.
+- `src/game/` holds the rules. They are pure functions of the state, the time and a random source, so the tests can play whole games without a browser. `rules.ts` covers casting, the visitors to the circle, the bite, hooking, the fight, walking the dock, the bucket, the customers, selling and buying, and holds every number that sets the difficulty. `hints.ts` picks the hint under the scene. `clock.ts` is a game clock that stops while the tab is hidden. `save.ts` reads and writes progress. `test-helpers.ts` is shared by the tests.
+- `src/ui/` draws the game. `art.ts` has the cat, the customers, the fish, the things that are not fish and the other drawings as SVG. `scene.ts` builds the dock scene and moves everything in it: the cat, the customers, the line, the fish and the weather. `view.ts` works out what to draw from the state. `presses.ts` keeps track of which mouse button, finger or key is holding the main button or an arrow. `app.ts` updates the rest of the page.
 - `src/main.ts` connects the rules to the page.
 
 The cat and the Buttonfish follow the original felt-tip drawing. The two "u" marks on the cat's chest are its paws. When an arm holds the rod, carries a catch or hands a fish to a customer, that paw is not drawn on the chest. The customers are a duck, a frog and a rabbit.
