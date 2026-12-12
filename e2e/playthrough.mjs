@@ -2147,10 +2147,8 @@ async function boundaries(browser, url) {
   await play(640);
   await page.keyboard.up('ArrowRight');
   await play(700);
-  check(
-    (await look()).place === 'bucket',
-    'a hold that reached the edge cannot cancel a later tap',
-  );
+  const atBucket = await look();
+  check(atBucket.place === 'bucket', 'a hold that reached the edge cannot cancel a later tap');
 
   await page.keyboard.down('ArrowLeft');
   await play(400);
@@ -2159,7 +2157,10 @@ async function boundaries(browser, url) {
   await page.keyboard.up('ArrowLeft');
   await play(700);
   seen = await look();
-  check(seen.walking && seen.x > 46, 'a destination also takes over from an active walk');
+  check(
+    seen.walking && seen.x > atBucket.x,
+    'a tap turns the cat back past the bucket toward the edge',
+  );
   await page.keyboard.down('ArrowLeft');
   await play(200);
   check((await look()).x < seen.x, 'a fresh arrow press can turn the cat around');
