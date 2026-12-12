@@ -32,7 +32,7 @@ import {
 import { clearSave, loadGame, saveGame, toSave, type StorageLike } from './game/save';
 import { createApp } from './ui/app';
 import { createSound } from './ui/sound';
-import { reef } from './game/reef';
+import { reef, reefNews } from './game/reef';
 import { FISH_NAME, countCoins, describeBasket, describeOrder, waterNews } from './ui/view';
 
 /** How long a notice ("Finish this cast first.") stays in place of the hint. */
@@ -161,7 +161,6 @@ const ARRIVAL: Readonly<Record<PlaceId, string>> = {
 /** Collect the news of what changed between two states, for screen readers. */
 function report(previous: GameState, next: GameState): void {
   sound(previous, next);
-  if (reef(next).level > reef(previous).level) news.push(reef(next).goal);
   const outcome = next.lastOutcome;
   if (outcome?.kind === 'caught' && outcome !== previous.lastOutcome) {
     const best = outcome.newBest ? ' New best!' : '';
@@ -212,6 +211,7 @@ function commit(next: GameState, onChange?: (next: GameState) => void): void {
   // A real bite must not clear a notice earlier than a tiddler's dunk.
   if (next.phase.kind !== previous.phase.kind && next.phase.kind !== 'biting') notice = null;
   onChange?.(next);
+  news.push(...reefNews(previous, next));
 
   const snapshot = JSON.stringify(toSave(next));
   if (snapshot !== saved) {

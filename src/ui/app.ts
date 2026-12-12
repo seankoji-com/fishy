@@ -711,11 +711,13 @@ export function createApp(root: Document, handlers: AppHandlers): App {
 
       // The meter shows the load on the line. It rests when no fish is on it.
       const tension = fight?.tension ?? 0;
-      if (fight) {
-        const landed = Math.max(0, Math.round(100 * (1 - fight.distance / FIGHT_START)));
-        if (changed('action@landed', String(landed)))
-          action.style.setProperty('--landed', landed + '%');
-      }
+      const landed = fight
+        ? Math.max(0, Math.floor(100 * (1 - fight.distance / FIGHT_START)))
+        : state.carrying
+          ? 100
+          : 0;
+      if (changed('action@landed', String(landed)))
+        action.style.setProperty('--landed', landed + '%');
       setAttr('meter', meter, 'data-line', view.line);
       setAttr('meter', meter, 'data-level', tension >= TENSION_WARNING ? 'high' : 'low');
       setAttr('meter', meter, 'data-pull', String(fight?.pulling ?? false));

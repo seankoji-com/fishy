@@ -1,9 +1,9 @@
-import { reef } from '../game/reef';
 /**
  * What the screen should show for a given state and time. Pure, so the
  * pose rules can be tested without a browser.
  */
 import { THING_NAME } from '../game/hints';
+import { reef } from '../game/reef';
 import type {
   Basket,
   FishId,

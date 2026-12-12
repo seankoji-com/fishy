@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { initialState, buy } from './rules';
-import { reef } from './reef';
+import { reef, reefNews } from './reef';
 import { fromSave, toSave } from './save';
 
 test('reef grows through sales, purchases, a pair order and a trophy catch', () => {
@@ -20,6 +20,14 @@ test('reef grows through sales, purchases, a pair order and a trophy catch', () 
   expect(reef(pair).level).toBe(4);
   const win = { ...pair, best: { ...pair.best, buttonfish: 24 } };
   expect(reef(win).level).toBe(5);
+  expect(reefNews(first, both)).toEqual(['A turtle joined the reef!', reef(both).goal]);
+  expect(reefNews(first, win)).toEqual([
+    'A turtle joined the reef!',
+    'The shell opened to reveal a pearl!',
+    'The turtle earned a crown!',
+    reef(win).goal,
+  ]);
+  expect(reefNews(win, start)).toEqual([]);
   const loaded = fromSave(toSave(win));
   expect(loaded && reef(loaded).level).toBe(5);
   expect(reef({ ...first, best: win.best, ordersFilled: 1 }).level).toBe(2);

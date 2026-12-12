@@ -855,6 +855,12 @@ async function firstSixCoins(page, p, { screenshots }) {
       );
       check(await lettered(page, 'Minnow', /^\d+ cm!$/), 'the catch is lettered with its size');
       check(
+        await page
+          .locator('#action')
+          .evaluate((el) => el.style.getPropertyValue('--landed') === '100%'),
+        'a landed catch completes the reel progress',
+      );
+      check(
         seen.hint === 'Got one! Take it to the bucket.',
         'the catch says "Got one! Take it to the bucket."',
       );
@@ -929,6 +935,10 @@ async function firstSixCoins(page, p, { screenshots }) {
   await p.tap();
   seen = await p.look();
   check(seen.coins === 2 && seen.bucket === 'Bucket: 2 minnows', 'a minnow sells for 2 coins');
+  check(
+    seen.status.includes('Coral grew under the dock! Seahorse'),
+    'the reward is announced before the next goal',
+  );
   check(
     seen.status.includes('Sold 1 minnow for 2 coins. You have 2 coins.'),
     'the sale is read out',
@@ -2643,6 +2653,23 @@ async function extras(browser, url) {
   await fitsTheScreen(smallPage, '667x375');
   await letteringIsReadable(smallPage, '667x375', ['SELL', 'near', 'Longer Rod', 'opens this'], 14);
   await smallPage.screenshot({ path: join(shots, 'first-screen-667x375.png') });
+  for (const viewport of [PHONE_SMALLEST, PHONE_WIDE]) {
+    await smallPage.setViewportSize(viewport);
+    await smallPage.locator('#pause').click();
+    check(
+      await smallPage
+        .locator('#guide')
+        .evaluate(
+          (el) =>
+            el.scrollHeight <= el.clientHeight &&
+            el.scrollWidth <= el.clientWidth &&
+            el.scrollTop === 0,
+        ),
+      `the full pause guide fits at ${viewport.width}x${viewport.height}`,
+    );
+    await smallPage.screenshot({ path: join(shots, `guide-${viewport.width}.png`) });
+    await smallPage.locator('#resume').click();
+  }
   await smallest.close();
 
   // A phone held upright is asked to turn. The game is behind the note and

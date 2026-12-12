@@ -1,4 +1,3 @@
-import { animateReef, reefArt } from './reef';
 /**
  * The dock scene: one SVG, drawn in layers from the sky down to the cat.
  *
@@ -11,6 +10,7 @@ import { animateReef, reefArt } from './reef';
  */
 import { DOCK_LENGTH, FIGHT_ESCAPE, FIGHT_START, ORDERS, PLACE_X } from '../game/rules';
 import type { FishId, SpotId, ThingId } from '../game/rules';
+import { animateReef, reefArt } from './reef';
 import {
   BUBBLE,
   BUCKET_SLOTS,

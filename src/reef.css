@@ -86,6 +86,16 @@
 #guide p {
   margin-block: 14px;
 }
+@media (max-height: 520px) and (orientation: landscape) {
+  #guide {
+    width: min(92vw, 700px);
+    padding: 12px 18px;
+    font-size: 17px;
+  }
+  #guide p {
+    margin-block: 7px;
+  }
+}
 #guide form {
   display: flex;
   justify-content: space-between;
