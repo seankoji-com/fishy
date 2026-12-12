@@ -5,47 +5,430 @@
  *
  * An action that is not allowed returns the same state object, so callers and
  * tests can compare by identity.
+ *
+ * A cast goes through three parts:
+ *
+ * 1. The wait. Visitors come to the circle round the bobber one at a time:
+ *    fish that only look, fish too small to keep, and things that are not
+ *    fish at all. Then, most times, a proper fish bites and the bobber goes
+ *    right under. Everything is rolled when the line is cast.
+ * 2. The hook. A press during the bite hooks the fish. A press at any other
+ *    time scares it off, hooks a tiddler that has to go back, or snags
+ *    whatever is drifting by.
+ * 3. The fight. Holding the button reels the fish in and loads the line.
+ *    The fish pulls in bursts; holding through a pull snaps the line.
+ *
+ * Round the fishing is the dock. The cat walks along it between three places:
+ * the stall at the shore end, the bucket, and the edge over the water. It
+ * casts from the edge, carries each catch to the bucket, and serves the
+ * customers who queue at the stall from what the bucket holds.
  */
 
 export type FishId = 'minnow' | 'buttonfish';
 export type SpotId = 'near' | 'deep';
 export type PurchaseId = 'stall' | 'rod';
+export type PlaceId = 'stall' | 'bucket' | 'edge';
+/** What a customer asks for. `pair` is the stall's order: two minnows. */
+export type OrderId = 'minnow' | 'buttonfish' | 'pair';
 
 /** Returns a number in [0, 1), like Math.random. */
 export type Rng = () => number;
+
+/** A span of milliseconds to roll inside: shortest, longest. */
+export type Span = readonly [min: number, max: number];
 
 export const FISH_PRICE: Readonly<Record<FishId, number>> = { minnow: 2, buttonfish: 3 };
 export const PURCHASE_COST: Readonly<Record<PurchaseId, number>> = { stall: 6, rod: 6 };
 export const STALL_ORDER = { minnows: 2, pays: 6 } as const;
 export const SPOT_FISH: Readonly<Record<SpotId, FishId>> = { near: 'minnow', deep: 'buttonfish' };
 
-/** How long the player has to reel once the bobber dips. */
-export const BITE_WINDOW_MS = 2000;
-export const WAIT_MIN_MS = 1200;
-export const WAIT_MAX_MS = 3200;
-/**
- * A second tap that lands just after a catch is a double tap on Reel, not a
- * new cast. Casting is held back for this long after a catch only; a miss can
- * be retried straight away.
- */
-export const CAST_GUARD_MS = 350;
+/** What each order takes from the bucket and what the customer pays. */
+export interface Order {
+  readonly fish: FishId;
+  readonly count: number;
+  readonly pays: number;
+}
 
-export type Phase =
-  | { readonly kind: 'idle' }
-  | { readonly kind: 'waiting'; readonly castAt: number; readonly biteAt: number }
-  | { readonly kind: 'biting'; readonly biteAt: number; readonly endsAt: number };
+export const ORDERS: Readonly<Record<OrderId, Order>> = {
+  minnow: { fish: 'minnow', count: 1, pays: FISH_PRICE.minnow },
+  buttonfish: { fish: 'buttonfish', count: 1, pays: FISH_PRICE.buttonfish },
+  pair: { fish: 'minnow', count: STALL_ORDER.minnows, pays: STALL_ORDER.pays },
+};
+
+/* ------------------------------------------------------------------ */
+/* Tuning: the dock                                                    */
+/* ------------------------------------------------------------------ */
+
+/** The dock runs from 0 at the shore end to this at the water end. */
+export const DOCK_LENGTH = 100;
+/** Where the cat stands to use each place. */
+export const PLACE_X: Readonly<Record<PlaceId, number>> = {
+  stall: 0,
+  bucket: 46,
+  edge: DOCK_LENGTH,
+};
+/** How far the cat walks in a second: the whole dock takes a little over two. */
+export const WALK_SPEED = 45;
+/**
+ * A walk that ends this close to a place finishes at the place, so a player
+ * does not have to stop on an exact spot.
+ */
+export const REACH = 12;
+
+/* ------------------------------------------------------------------ */
+/* Tuning: customers                                                   */
+/* ------------------------------------------------------------------ */
+
+/** How many customers wait at once. A newcomer waits for a free place. */
+export const QUEUE_MAX = 2;
+/** From the start of a game to the first customer stepping onto the dock. */
+export const FIRST_CUSTOMER_MS = 3000;
+/** From one customer stepping onto the dock to the next. The stall draws a crowd. */
+export const CUSTOMER_GAP_MS: Readonly<Record<'crate' | 'stall', Span>> = {
+  crate: [7000, 12000],
+  stall: [5000, 9000],
+};
+/** A customer takes this long to walk up, and cannot be served until then. */
+export const WALK_IN_MS = 1600;
+/** How long a customer waits at the counter before giving up. */
+export const PATIENCE_MS = 25000;
+/** After a customer leaves, the next one holds back at least this long. */
+export const NEXT_CUSTOMER_MS = 1200;
+/** How many different customers there are to draw. */
+export const CUSTOMER_LOOKS = 3;
+/**
+ * What customers ask for, as shares of the arrivals, by what the player
+ * owns. They only ask for fish the player can catch, and only the stall
+ * takes the two-minnow order.
+ */
+export const ORDER_MIX: Readonly<
+  Record<'neither' | 'stall' | 'rod' | 'both', ReadonlyArray<readonly [OrderId, number]>>
+> = {
+  neither: [['minnow', 1]],
+  stall: [
+    ['pair', 0.6],
+    ['minnow', 0.4],
+  ],
+  rod: [
+    ['buttonfish', 0.5],
+    ['minnow', 0.5],
+  ],
+  both: [
+    ['pair', 0.4],
+    ['buttonfish', 0.35],
+    ['minnow', 0.25],
+  ],
+};
+/** Customer rolls kept in the state. Each arrival uses three. */
+export const CROWD_ROLLS = 24;
+
+/* ------------------------------------------------------------------ */
+/* Tuning: the wait and the hook                                       */
+/* ------------------------------------------------------------------ */
+
+/** From the cast to the first visitor, or to the bite if nothing else comes. */
+export const FIRST_MOVE_MS: Span = [1500, 2500];
+/**
+ * What can come to the circle before the bite:
+ * - `fish`: a proper fish that looks at the bait and swims off again.
+ * - `tiddler`: a fish too small to keep. It nibbles, and may pull the bobber under.
+ * - `thing`: not a fish. It drifts through and bumps the bobber.
+ */
+export type VisitorKind = 'fish' | 'tiddler' | 'thing';
+/** The things that are not fish. */
+export type ThingId = 'leaf' | 'boot' | 'bottle' | 'crab';
+export const THINGS: readonly ThingId[] = ['leaf', 'boot', 'bottle', 'crab'];
+/** The most visitors before the bite. Each count from 0 up is as likely. */
+export const MAX_VISITORS: Readonly<Record<FishId, number>> = { minnow: 2, buttonfish: 3 };
+/** What the visitors are, as shares. */
+export const VISITOR_MIX: ReadonlyArray<readonly [VisitorKind, number]> = [
+  ['fish', 0.3],
+  ['tiddler', 0.35],
+  ['thing', 0.35],
+];
+/** How long each kind of visitor stays in the circle. */
+export const VISIT_MS: Readonly<Record<VisitorKind, Span>> = {
+  fish: [1500, 2100],
+  tiddler: [1200, 1700],
+  thing: [1800, 2500],
+};
+/** Empty water after a visitor, before the next one or the bite. */
+export const BETWEEN_VISITS_MS: Span = [600, 1100];
+/** How long before the bite the fish that will bite swims in. */
+export const APPROACH_MS = 500;
+/** How long a nibble twitches the bobber, and how long a drifting thing bumps it. */
+export const NIBBLE_MS = 400;
+/** Where in its visit a tiddler goes for the bait, as a share of the visit. */
+export const TIDDLER_DIP_AT = 0.4;
+/** How many tiddlers pull the bobber right under, and for how long. */
+export const TIDDLER_UNDER_CHANCE = 0.4;
+export const TIDDLER_UNDER_MS = 500;
+/** How many of the fish that only look give the bait a nibble on the way. */
+export const FISH_SNIFF_CHANCE = 0.5;
+/** How many casts end with no bite at all. Not all fish bite. */
+export const NO_BITE_CHANCE = 0.06;
+/** How long the bobber stays under: the time the player has to hook. */
+export const HOOK_WINDOW_MS: Readonly<Record<FishId, number>> = { minnow: 1000, buttonfish: 750 };
+/** Until the first catch nothing but the fish comes, and it bites for longer. */
+export const BEGINNER_HOOK_WINDOW_MS = 1500;
+/**
+ * The next few casts are still gentle: one visitor at most, a bite every
+ * time, and no tiddler pulls the bobber under. From this many catches on a
+ * cast gets everything.
+ */
+export const FULL_CASTS_FROM = 3;
+export const EARLY_MAX_VISITORS = 1;
+/**
+ * After a tiddler or a snag the cat takes this long to let it go. Cast is
+ * not ready until it has.
+ */
+export const RELEASE_MS = 1000;
+/**
+ * The bobber takes this long to land. Hook is not ready until it has, so a
+ * double tap on Cast does not scare the fish.
+ */
+export const HOOK_SETTLE_MS = 400;
+
+/* ------------------------------------------------------------------ */
+/* Tuning: the fight                                                   */
+/* ------------------------------------------------------------------ */
+
+/** Where a hooked fish starts, how far it must get to escape. Caught at 0. */
+export const FIGHT_START = 100;
+export const FIGHT_ESCAPE = 140;
+/** Pulls rolled for one fight. After the last one the fish is tired. */
+export const PULLS_ROLLED = 16;
+
+export interface FightTuning {
+  /** Distance reeled in per second while the button is held and the fish is calm. */
+  readonly reelPerS: number;
+  /** Distance the fish swims back out per second while the button is up. */
+  readonly driftPerS: number;
+  /** Distance the fish gains per second during a pull, button up. */
+  readonly pullPerS: number;
+  /** Distance the fish gains per second during a pull, button held. */
+  readonly pullHeldPerS: number;
+  /** Tension gained per second while held and calm. Tension snaps at 1. */
+  readonly strainPerS: number;
+  /** Tension gained per second while held during a pull. */
+  readonly pullStrainPerS: number;
+  /** Tension lost per second while the button is up. */
+  readonly easePerS: number;
+  /** From the hook to the first pull. */
+  readonly firstPullMs: Span;
+  readonly pullMs: Span;
+  /** Calm water between two pulls. */
+  readonly calmMs: Span;
+}
+
+export const FIGHT: Readonly<Record<FishId, FightTuning>> = {
+  minnow: {
+    reelPerS: 50,
+    driftPerS: 5,
+    pullPerS: 16,
+    pullHeldPerS: 6,
+    strainPerS: 0.18,
+    pullStrainPerS: 1.7,
+    easePerS: 1.2,
+    firstPullMs: [900, 1500],
+    pullMs: [450, 750],
+    calmMs: [1000, 1700],
+  },
+  // A heavy fish. The line loads all the while it is reeled, so even a quick
+  // hand loses one now and then: after a long calm stretch there is not
+  // much left for the pull. Easing off for a moment in the calm saves it.
+  buttonfish: {
+    reelPerS: 46,
+    driftPerS: 6,
+    pullPerS: 18,
+    pullHeldPerS: 8,
+    strainPerS: 0.57,
+    pullStrainPerS: 1.2,
+    easePerS: 1.4,
+    firstPullMs: [800, 1400],
+    pullMs: [600, 1000],
+    calmMs: [800, 1500],
+  },
+};
+
+/** The fight until the first catch: late, weak pulls a slow hand can ride out. */
+export const GENTLE_FIGHT: FightTuning = {
+  reelPerS: 46,
+  driftPerS: 3,
+  pullPerS: 8,
+  pullHeldPerS: 3,
+  strainPerS: 0.05,
+  pullStrainPerS: 0.9,
+  easePerS: 1,
+  firstPullMs: [1500, 2000],
+  pullMs: [600, 800],
+  calmMs: [1500, 2200],
+};
+
+/** Smallest and biggest fish of each kind, in centimetres. */
+export const SIZE_CM: Readonly<Record<FishId, readonly [min: number, max: number]>> = {
+  minnow: [5, 12],
+  buttonfish: [14, 32],
+};
+
+/* ------------------------------------------------------------------ */
+/* State                                                               */
+/* ------------------------------------------------------------------ */
+
+/** One burst of pulling, in game time. */
+export interface Pull {
+  readonly from: number;
+  readonly to: number;
+}
+
+/** What a visitor does to the bobber: bump it, twitch it, or pull it right under. */
+export type Dip = 'bump' | 'nibble' | 'under';
+
+/** Something that comes to the circle round the bobber, in game time. */
+export interface Visitor {
+  readonly kind: VisitorKind;
+  /** For a thing: which one. Null for a fish. */
+  readonly thing: ThingId | null;
+  /** When it comes into the circle and when it has left. */
+  readonly from: number;
+  readonly to: number;
+  /** When it moves the bobber and how. Null if it only passes. */
+  readonly dip: { readonly how: Dip; readonly from: number; readonly to: number } | null;
+}
+
+export interface WaitingPhase {
+  readonly kind: 'waiting';
+  readonly castAt: number;
+  readonly fish: FishId;
+  /** Who comes to the circle before the bite, one after another. */
+  readonly visitors: readonly Visitor[];
+  /** False for a cast where nothing bites. It ends at `biteAt`. */
+  readonly bites: boolean;
+  readonly biteAt: number;
+  readonly biteEndsAt: number;
+}
+
+export interface BitingPhase {
+  readonly kind: 'biting';
+  readonly castAt: number;
+  readonly fish: FishId;
+  readonly biteAt: number;
+  readonly endsAt: number;
+}
+
+export interface FightingPhase {
+  readonly kind: 'fighting';
+  readonly fish: FishId;
+  readonly hookedAt: number;
+  /** Size of the fish on the line, in centimetres. */
+  readonly sizeCm: number;
+  /** True for the easy fight a player gets until the first catch. */
+  readonly gentle: boolean;
+  readonly pulls: readonly Pull[];
+  /**
+   * The moment the button last went down or came up (or the hook). `distance`
+   * and `tension` are the values at that moment; `fightAt` works out the
+   * values for any later time, so drawing more or fewer frames cannot change
+   * how a fight goes.
+   */
+  readonly since: number;
+  readonly distance: number;
+  readonly tension: number;
+  readonly holding: boolean;
+}
+
+export type Phase = { readonly kind: 'idle' } | WaitingPhase | BitingPhase | FightingPhase;
+
+/**
+ * Why a cast came up empty:
+ * - `spooked`: the button was pressed before the real bite.
+ * - `away`: nobody hooked the bite in time.
+ * - `snapped`: the line broke under too much tension.
+ * - `escaped`: the fish swam too far out.
+ * - `small`: the player hooked a tiddler, and the cat let it go.
+ * - `snag`: the player hooked something that is not a fish.
+ * - `nothing`: no fish bit on this cast.
+ */
+export type MissReason = 'spooked' | 'away' | 'snapped' | 'escaped' | 'small' | 'snag' | 'nothing';
 
 export type Outcome =
-  | { readonly kind: 'caught'; readonly fish: FishId; readonly at: number }
-  | { readonly kind: 'missed'; readonly at: number };
+  | {
+      readonly kind: 'caught';
+      readonly fish: FishId;
+      readonly at: number;
+      readonly sizeCm: number;
+      /** True when this fish beat an earlier personal best. */
+      readonly newBest: boolean;
+    }
+  | {
+      readonly kind: 'missed';
+      readonly at: number;
+      readonly why: MissReason;
+      /** For a snag: what came up on the hook. */
+      readonly thing?: ThingId;
+    };
 
 export interface Basket {
   readonly minnow: number;
   readonly buttonfish: number;
 }
 
+/** A fish out of the water: what the cat carries from the edge to the bucket. */
+export interface Catch {
+  readonly fish: FishId;
+  readonly sizeCm: number;
+}
+
+/**
+ * A walk in progress. The cat left `from` at `since` and is heading for `to`
+ * at `WALK_SPEED`. `catX` works out where it is at any later time, so drawing
+ * more or fewer frames cannot change where a walk ends.
+ */
+export interface Walk {
+  readonly from: number;
+  readonly since: number;
+  readonly to: number;
+}
+
+export interface Customer {
+  /** Counts up from 1, so the screen can tell customers apart. */
+  readonly id: number;
+  /** Which of the `CUSTOMER_LOOKS` characters this is. */
+  readonly look: number;
+  readonly order: OrderId;
+  /** When the customer reaches the counter and can be served. */
+  readonly readyAt: number;
+  /** When the customer gives up and walks off. */
+  readonly leavesAt: number;
+}
+
+/** A customer who has just gone, kept so the screen can show them leave. */
+export interface Departure {
+  readonly customer: Customer;
+  readonly at: number;
+  /** True if they left with their fish. */
+  readonly served: boolean;
+}
+
+export interface Crowd {
+  /** Customers on the dock, first in line first. */
+  readonly queue: readonly Customer[];
+  /** When the next customer steps onto the dock. Null means nobody is coming. */
+  readonly nextAt: number | null;
+  readonly nextId: number;
+  /**
+   * Random numbers rolled ahead of time, used in order and round again from
+   * the start. `tick` reads them, so it never needs a random source.
+   */
+  readonly rolls: readonly number[];
+  readonly cursor: number;
+  /** The last few customers to leave, most recent last. */
+  readonly left: readonly Departure[];
+}
+
 export interface GameState {
   readonly coins: number;
+  /** The bucket on the dock: the fish the stall has to sell. */
   readonly basket: Basket;
   readonly hasStall: boolean;
   readonly hasRod: boolean;
@@ -57,9 +440,35 @@ export interface GameState {
   /** Lifetime catch counts, used for hints. */
   readonly caught: Basket;
   readonly ordersFilled: number;
+  /** Biggest fish of each kind so far, in centimetres. 0 means none yet. */
+  readonly best: Basket;
+  /**
+   * Where the cat stands along the dock, from 0 to `DOCK_LENGTH`. During a
+   * walk this is where it set off from; use `catX` for where it is now.
+   */
+  readonly x: number;
+  readonly walk: Walk | null;
+  /** Which way the cat last walked: -1 towards the shore, 1 towards the water. */
+  readonly facing: -1 | 1;
+  /** The landed fish in the cat's paw, until it is put in the bucket. */
+  readonly carrying: Catch | null;
+  /** The last fish put in the bucket, kept so the screen can show it drop. */
+  readonly lastStow: { readonly fish: FishId; readonly at: number } | null;
+  readonly crowd: Crowd;
 }
 
-export function initialState(): GameState {
+/**
+ * The customer rolls a game starts with. They spread evenly over 0 to 1, so
+ * a game that never calls `rollCrowd` still gets a mix of customers.
+ */
+function startingRolls(): number[] {
+  const rolls: number[] = [];
+  for (let i = 0; i < CROWD_ROLLS; i += 1) rolls.push((0.37 + i * 0.618034) % 1);
+  return rolls;
+}
+
+/** A new game, started at game time `now`. The cat stands at the edge. */
+export function initialState(now = 0): GameState {
   return {
     coins: 0,
     basket: { minnow: 0, buttonfish: 0 },
@@ -70,151 +479,842 @@ export function initialState(): GameState {
     lastOutcome: null,
     caught: { minnow: 0, buttonfish: 0 },
     ordersFilled: 0,
+    best: { minnow: 0, buttonfish: 0 },
+    x: PLACE_X.edge,
+    walk: null,
+    facing: 1,
+    carrying: null,
+    lastStow: null,
+    crowd: {
+      queue: [],
+      nextAt: now + FIRST_CUSTOMER_MS,
+      nextId: 1,
+      rolls: startingRolls(),
+      cursor: 0,
+      left: [],
+    },
   };
 }
 
-/** Pick the wait before a bite. `rng` values outside [0, 1) are clamped. */
-export function rollWaitMs(rng: Rng): number {
-  const raw = rng();
-  const roll = Number.isFinite(raw) ? Math.min(Math.max(raw, 0), 1) : 0;
-  return Math.round(WAIT_MIN_MS + roll * (WAIT_MAX_MS - WAIT_MIN_MS));
+/** A player who has not landed a fish yet gets easier casts and fights. */
+export function isBeginner(state: GameState): boolean {
+  return state.caught.minnow + state.caught.buttonfish === 0;
 }
 
 /**
- * Advance time. A waiting line starts biting at `biteAt`; a bite that is not
- * reeled before `endsAt` is a miss. A miss changes nothing but the phase and
- * `lastOutcome`: the basket and the coins stay as they were.
+ * How much a cast throws at the player:
+ * - `first`: until the first catch. Only the fish comes, and it bites.
+ * - `early`: the next few casts. One visitor at most, and a bite every time.
+ * - `full`: everything.
+ */
+export type CastLevel = 'first' | 'early' | 'full';
+
+export function castLevel(state: GameState): CastLevel {
+  const catches = state.caught.minnow + state.caught.buttonfish;
+  return catches === 0 ? 'first' : catches < FULL_CASTS_FROM ? 'early' : 'full';
+}
+
+/* ------------------------------------------------------------------ */
+/* Rolling                                                             */
+/* ------------------------------------------------------------------ */
+
+/** One roll in [0, 1]. A broken random source cannot push it out of range. */
+function roll(rng: Rng): number {
+  const raw = rng();
+  return Number.isFinite(raw) ? Math.min(Math.max(raw, 0), 1) : 0;
+}
+
+function rollSpan(rng: Rng, [min, max]: Span): number {
+  return Math.round(min + roll(rng) * (max - min));
+}
+
+export interface CastRoll {
+  /** Who comes to the circle, with times in milliseconds after the cast. */
+  readonly visitors: readonly Visitor[];
+  /** False if no fish bites on this cast. */
+  readonly bites: boolean;
+  /**
+   * When the bobber goes under, in milliseconds after the cast. On a cast
+   * with no bite, when the cast runs out.
+   */
+  readonly biteAfter: number;
+  /** How long it stays under. */
+  readonly hookWindow: number;
+}
+
+function pickKind(share: number): VisitorKind {
+  const total = VISITOR_MIX.reduce((sum, [, weight]) => sum + weight, 0);
+  let left = share * total;
+  for (const [kind, weight] of VISITOR_MIX) {
+    if (left < weight) return kind;
+    left -= weight;
+  }
+  return 'thing';
+}
+
+/** One visitor who comes into the circle at `from` and stays `lasts`. */
+function visitor(
+  kind: VisitorKind,
+  variety: number,
+  from: number,
+  lasts: number,
+  level: CastLevel,
+): Visitor {
+  const to = from + lasts;
+  const middle = from + Math.round(lasts / 2 - NIBBLE_MS / 2);
+  if (kind === 'thing') {
+    // It bumps the bobber as it drifts past the middle of the circle.
+    const thing =
+      THINGS[Math.min(Math.floor(variety * THINGS.length), THINGS.length - 1)] ?? 'leaf';
+    return { kind, thing, from, to, dip: { how: 'bump', from: middle, to: middle + NIBBLE_MS } };
+  }
+  if (kind === 'tiddler') {
+    const under = level === 'full' && variety >= 1 - TIDDLER_UNDER_CHANCE;
+    const dipAt = from + Math.round(lasts * TIDDLER_DIP_AT);
+    return {
+      kind,
+      thing: null,
+      from,
+      to,
+      dip: under
+        ? { how: 'under', from: dipAt, to: dipAt + TIDDLER_UNDER_MS }
+        : { how: 'nibble', from: dipAt, to: dipAt + NIBBLE_MS },
+    };
+  }
+  const sniffs = variety >= 1 - FISH_SNIFF_CHANCE;
+  return {
+    kind,
+    thing: null,
+    from,
+    to,
+    dip: sniffs ? { how: 'nibble', from: middle, to: middle + NIBBLE_MS } : null,
+  };
+}
+
+/**
+ * Roll the whole wait for one cast: the visitors, then the bite. Every
+ * visitor takes the same four rolls (what it is, which one, how long it
+ * stays and the gap after it), so a test can line the dice up.
+ */
+export function rollCast(rng: Rng, fish: FishId, level: CastLevel): CastRoll {
+  const most = level === 'first' ? 0 : level === 'early' ? EARLY_MAX_VISITORS : MAX_VISITORS[fish];
+  const count = Math.min(Math.floor(roll(rng) * (most + 1)), most);
+  const visitors: Visitor[] = [];
+  let at = rollSpan(rng, FIRST_MOVE_MS);
+  for (let i = 0; i < count; i += 1) {
+    const kind = pickKind(roll(rng));
+    const variety = roll(rng);
+    const lasts = rollSpan(rng, VISIT_MS[kind]);
+    visitors.push(visitor(kind, variety, at, lasts, level));
+    at += lasts + rollSpan(rng, BETWEEN_VISITS_MS);
+  }
+  const bites = level !== 'full' || roll(rng) < 1 - NO_BITE_CHANCE;
+  if (!bites) {
+    // The last fish looks, and leaves. The cast runs out when it has gone.
+    const lasts = VISIT_MS.fish[0];
+    visitors.push(visitor('fish', 0, at, lasts, level));
+    at += lasts + BETWEEN_VISITS_MS[0];
+  }
+  return {
+    visitors,
+    bites,
+    biteAfter: at,
+    hookWindow: level === 'first' ? BEGINNER_HOOK_WINDOW_MS : HOOK_WINDOW_MS[fish],
+  };
+}
+
+/** Roll the size of a fish. Small ones are common and big ones are rare. */
+export function rollSizeCm(rng: Rng, fish: FishId): number {
+  const [min, max] = SIZE_CM[fish];
+  const luck = roll(rng);
+  return Math.round(min + luck * luck * (max - min));
+}
+
+/** Roll when the fish pulls: times after the hook, in order, never touching. */
+export function rollPulls(rng: Rng, tuning: FightTuning, hookedAt: number): Pull[] {
+  const pulls: Pull[] = [];
+  let at = hookedAt + rollSpan(rng, tuning.firstPullMs);
+  for (let i = 0; i < PULLS_ROLLED; i += 1) {
+    const to = at + rollSpan(rng, tuning.pullMs);
+    pulls.push({ from: at, to });
+    at = to + rollSpan(rng, tuning.calmMs);
+  }
+  return pulls;
+}
+
+/* ------------------------------------------------------------------ */
+/* The wait                                                            */
+/* ------------------------------------------------------------------ */
+
+/** The visitor in the circle at `now`, or null while the water is empty. */
+export function visitorAt(phase: Phase, now: number): Visitor | null {
+  if (phase.kind !== 'waiting') return null;
+  return phase.visitors.find((each) => now >= each.from && now < each.to) ?? null;
+}
+
+/**
+ * What the bobber is doing at `now`: bumped by something drifting past,
+ * twitched by a nibble, or right under. Null while it sits still. A real
+ * bite and a tiddler's tug both pull it under: the bobber alone does not say
+ * which, the fish in the circle does.
+ */
+export function dipAt(phase: Phase, now: number): Dip | null {
+  if (phase.kind === 'biting') return 'under';
+  const dip = visitorAt(phase, now)?.dip;
+  return dip && now >= dip.from && now < dip.to ? dip.how : null;
+}
+
+function miss(state: GameState, at: number, why: MissReason, thing?: ThingId): GameState {
+  return {
+    ...state,
+    phase: { kind: 'idle' },
+    lastOutcome: thing ? { kind: 'missed', at, why, thing } : { kind: 'missed', at, why },
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* The fight                                                           */
+/* ------------------------------------------------------------------ */
+
+export function fightTuning(phase: FightingPhase): FightTuning {
+  return phase.gentle ? GENTLE_FIGHT : FIGHT[phase.fish];
+}
+
+export type FightEnd = 'caught' | 'snapped' | 'escaped';
+
+export interface FightReading {
+  /** How far out the fish is: `FIGHT_START` at the hook, 0 at the dock. */
+  readonly distance: number;
+  /** How loaded the line is, 0 to 1. */
+  readonly tension: number;
+  /** True while the fish is pulling. */
+  readonly pulling: boolean;
+  /** Set once the fight is over, with the moment it ended. */
+  readonly end: { readonly kind: FightEnd; readonly at: number } | null;
+}
+
+/** True if the fish is pulling at `time`. */
+export function isPulling(phase: FightingPhase, time: number): boolean {
+  return phase.pulls.some((pull) => time >= pull.from && time < pull.to);
+}
+
+/**
+ * Where a fight stands at `now`. Between two changes of the button and the
+ * fish's mood everything moves at a steady rate, so this walks from the last
+ * button change to `now` one steady stretch at a time and stops at the exact
+ * moment the fish is landed, the line snaps or the fish gets away.
+ */
+export function fightAt(phase: FightingPhase, now: number): FightReading {
+  const tuning = fightTuning(phase);
+  let time = phase.since;
+  let distance = phase.distance;
+  let tension = phase.tension;
+
+  while (time < now) {
+    const pull = phase.pulls.find((each) => time >= each.from && time < each.to);
+    const next = pull ? pull.to : (phase.pulls.find((each) => each.from > time)?.from ?? now);
+    const until = Math.min(next, now);
+    const seconds = (until - time) / 1000;
+
+    let distanceRate: number;
+    let tensionRate: number;
+    if (phase.holding) {
+      distanceRate = pull ? tuning.pullHeldPerS : -tuning.reelPerS;
+      tensionRate = pull ? tuning.pullStrainPerS : tuning.strainPerS;
+    } else {
+      distanceRate = pull ? tuning.pullPerS : tuning.driftPerS;
+      tensionRate = -tuning.easePerS;
+    }
+
+    // The first thing to happen in this stretch ends the fight. A fish that
+    // reaches the dock in the same instant the line would snap is caught.
+    let endsIn = Number.POSITIVE_INFINITY;
+    let kind: FightEnd | null = null;
+    if (distanceRate < 0 && distance / -distanceRate <= seconds) {
+      endsIn = distance / -distanceRate;
+      kind = 'caught';
+    }
+    if (distanceRate > 0 && (FIGHT_ESCAPE - distance) / distanceRate <= seconds) {
+      endsIn = (FIGHT_ESCAPE - distance) / distanceRate;
+      kind = 'escaped';
+    }
+    if (tensionRate > 0 && (1 - tension) / tensionRate <= seconds) {
+      const snapsIn = (1 - tension) / tensionRate;
+      if (snapsIn < endsIn) {
+        endsIn = snapsIn;
+        kind = 'snapped';
+      }
+    }
+    if (kind) {
+      const at = time + endsIn * 1000;
+      return {
+        distance: kind === 'caught' ? 0 : distance + distanceRate * endsIn,
+        tension: kind === 'snapped' ? 1 : Math.max(tension + tensionRate * endsIn, 0),
+        pulling: pull !== undefined,
+        end: { kind, at },
+      };
+    }
+
+    distance += distanceRate * seconds;
+    tension = Math.max(tension + tensionRate * seconds, 0);
+    time = until;
+  }
+
+  return { distance, tension, pulling: isPulling(phase, now), end: null };
+}
+
+function land(state: GameState, phase: FightingPhase, at: number): GameState {
+  const fish = phase.fish;
+  const before = state.best[fish];
+  return {
+    ...state,
+    phase: { kind: 'idle' },
+    // The fish is in the cat's paw. It counts for the stall once it is in
+    // the bucket.
+    carrying: { fish, sizeCm: phase.sizeCm },
+    caught: addFish(state.caught, fish, 1),
+    best: { ...state.best, [fish]: Math.max(before, phase.sizeCm) },
+    lastOutcome: {
+      kind: 'caught',
+      fish,
+      at,
+      sizeCm: phase.sizeCm,
+      // The very first fish of a kind sets the mark; it does not beat one.
+      newBest: before > 0 && phase.sizeCm > before,
+    },
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Time                                                                */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Advance time: the line in the water, the cat's walk and the customers.
+ * The three do not depend on each other, and each returns the same state
+ * object when nothing has happened to it.
+ *
+ * Nothing here is random: the cast, the hook and `rollCrowd` rolled
+ * everything already.
  */
 export function tick(state: GameState, now: number): GameState {
+  return tickCrowd(tickWalk(tickLine(state, now), now), now);
+}
+
+/**
+ * A waiting line starts biting at `biteAt`; a bite nobody hooks is a miss.
+ * A cast where no fish bites ends there instead. A fight ends when the fish is landed, the line snaps or the fish gets
+ * away. A miss changes nothing but the phase and `lastOutcome`: the bucket
+ * and the coins stay as they were.
+ */
+function tickLine(state: GameState, now: number): GameState {
   const phase = state.phase;
   if (phase.kind === 'waiting') {
     if (now < phase.biteAt) return state;
-    const endsAt = phase.biteAt + BITE_WINDOW_MS;
-    if (now >= endsAt) return miss(state, endsAt);
-    return { ...state, phase: { kind: 'biting', biteAt: phase.biteAt, endsAt } };
+    if (!phase.bites) return miss(state, phase.biteAt, 'nothing');
+    if (now >= phase.biteEndsAt) return miss(state, phase.biteEndsAt, 'away');
+    return {
+      ...state,
+      phase: {
+        kind: 'biting',
+        castAt: phase.castAt,
+        fish: phase.fish,
+        biteAt: phase.biteAt,
+        endsAt: phase.biteEndsAt,
+      },
+    };
   }
-  if (phase.kind === 'biting' && now >= phase.endsAt) {
-    return miss(state, phase.endsAt);
+  if (phase.kind === 'biting') {
+    return now >= phase.endsAt ? miss(state, phase.endsAt, 'away') : state;
+  }
+  if (phase.kind === 'fighting') {
+    const end = fightAt(phase, now).end;
+    if (!end) return state;
+    if (end.kind === 'caught') return land(state, phase, end.at);
+    return miss(state, end.at, end.kind);
   }
   return state;
 }
 
-function miss(state: GameState, at: number): GameState {
-  return { ...state, phase: { kind: 'idle' }, lastOutcome: { kind: 'missed', at } };
-}
+/* ------------------------------------------------------------------ */
+/* Cast, hook, reel                                                    */
+/* ------------------------------------------------------------------ */
 
-export function canCast(state: GameState, now: number): boolean {
-  if (state.phase.kind !== 'idle') return false;
+/**
+ * When the cat has finished letting go of a tiddler or a snag. Before that
+ * it cannot cast. Any other time it is free at once.
+ */
+export function castReadyAt(state: GameState): number {
   const last = state.lastOutcome;
-  if (last?.kind === 'caught' && now - last.at < CAST_GUARD_MS) return false;
-  return true;
+  const letting = last?.kind === 'missed' && (last.why === 'small' || last.why === 'snag');
+  return letting ? last.at + RELEASE_MS : Number.NEGATIVE_INFINITY;
 }
 
-/** Cast at the selected spot. Only possible when no line is in the water. */
+/**
+ * The cat can cast when no line is in the water, its paws are free and it
+ * stands at the edge of the dock. With `now`, it must also have finished
+ * letting go of whatever the last cast brought up.
+ */
+export function canCast(state: GameState, now = Number.POSITIVE_INFINITY): boolean {
+  return (
+    state.phase.kind === 'idle' &&
+    state.carrying === null &&
+    standingAt(state) === 'edge' &&
+    now >= castReadyAt(state)
+  );
+}
+
+/** Cast at the selected spot, from the edge of the dock. */
 export function cast(state: GameState, now: number, rng: Rng): GameState {
   const current = tick(state, now);
   if (!canCast(current, now)) return current;
+  const fish = SPOT_FISH[current.spot];
+  const rolled = rollCast(rng, fish, castLevel(current));
+  const biteAt = now + rolled.biteAfter;
   return {
     ...current,
-    phase: { kind: 'waiting', castAt: now, biteAt: now + rollWaitMs(rng) },
+    phase: {
+      kind: 'waiting',
+      castAt: now,
+      fish,
+      visitors: rolled.visitors.map((each) => ({
+        ...each,
+        from: now + each.from,
+        to: now + each.to,
+        dip: each.dip && { ...each.dip, from: now + each.dip.from, to: now + each.dip.to },
+      })),
+      bites: rolled.bites,
+      biteAt,
+      biteEndsAt: biteAt + rolled.hookWindow,
+    },
   };
 }
 
 /**
- * Reel in. Inside the bite window this catches the fish that lives at the
- * selected spot. Before the bite it does nothing, so an early or double tap
- * costs the player nothing. After the window the bite has already been
- * missed. The page calls this through `press`, which only reels when the
- * button showed Reel.
+ * Strike. While a proper fish has the bobber right under, this hooks it and
+ * the fight begins. At any other time during the wait the cast is lost:
+ *
+ * - with something that is not a fish in the circle, the hook snags it;
+ * - while a tiddler is at the bait, the hook brings it up and the cat lets
+ *   it go;
+ * - otherwise the strike scares off whatever fish was about.
+ *
+ * Before the bobber has landed, and when no line is in the water, it does
+ * nothing.
  */
-export function reel(state: GameState, now: number): GameState {
+export function hook(state: GameState, now: number, rng: Rng): GameState {
   const current = tick(state, now);
-  if (current.phase.kind !== 'biting') return current;
-  const fish = SPOT_FISH[current.spot];
+  const phase = current.phase;
+  if (phase.kind === 'waiting') {
+    if (now - phase.castAt < HOOK_SETTLE_MS) return current;
+    const here = visitorAt(phase, now);
+    if (here?.kind === 'thing') return miss(current, now, 'snag', here.thing ?? 'leaf');
+    if (here?.kind === 'tiddler' && dipAt(phase, now)) return miss(current, now, 'small');
+    return miss(current, now, 'spooked');
+  }
+  if (phase.kind !== 'biting') return current;
+  const gentle = isBeginner(current);
+  const tuning = gentle ? GENTLE_FIGHT : FIGHT[phase.fish];
   return {
     ...current,
-    phase: { kind: 'idle' },
-    basket: addFish(current.basket, fish, 1),
-    caught: addFish(current.caught, fish, 1),
-    lastOutcome: { kind: 'caught', fish, at: now },
+    phase: {
+      kind: 'fighting',
+      fish: phase.fish,
+      hookedAt: now,
+      sizeCm: rollSizeCm(rng, phase.fish),
+      gentle,
+      pulls: rollPulls(rng, tuning, now),
+      since: now,
+      distance: FIGHT_START,
+      tension: 0,
+      holding: false,
+    },
   };
 }
 
-/** What the one main button offers: Cast, Wait or Reel. */
-export type ActionKind = 'cast' | 'wait' | 'reel';
+function setHolding(state: GameState, now: number, holding: boolean): GameState {
+  const current = tick(state, now);
+  const phase = current.phase;
+  if (phase.kind !== 'fighting' || phase.holding === holding) return current;
+  const reading = fightAt(phase, now);
+  return {
+    ...current,
+    phase: {
+      ...phase,
+      since: now,
+      distance: reading.distance,
+      tension: reading.tension,
+      holding,
+    },
+  };
+}
+
+/** The button went down during a fight: start reeling. */
+export function holdStart(state: GameState, now: number): GameState {
+  return setHolding(state, now, true);
+}
+
+/** The button came back up: stop reeling and let the line ease. */
+export function holdEnd(state: GameState, now: number): GameState {
+  return setHolding(state, now, false);
+}
+
+/**
+ * What the one main button offers. It depends on where the cat stands:
+ *
+ * - `cast`, `hook`, `reel`: fishing, at the edge of the dock.
+ * - `stow`: put the fish the cat carries in the bucket, at the bucket.
+ * - `sell`: serve a customer, at the stall.
+ * - `go`: nothing to do here. The button names the place to walk to and is
+ *   never ready.
+ */
+export type ActionKind = 'cast' | 'hook' | 'reel' | 'stow' | 'sell' | 'go';
 
 /** What the main button shows at one moment. */
 export interface ShownAction {
   readonly kind: ActionKind;
   /**
-   * False while a press does nothing: during the wait, and for the short
-   * guard after a catch. The page draws the button as unavailable then.
+   * False while a press does nothing: while the bobber is still landing,
+   * while the cat lets go of a tiddler or a snag, while nobody at the stall
+   * can be served, and for every `go`. The page
+   * draws the button as unavailable then.
    */
   readonly ready: boolean;
+  /** For a ready `sell`: the customer the press serves. */
+  readonly customer?: number;
+  /** For `go`: the place the cat has to walk to. */
+  readonly to?: PlaceId;
+}
+
+/**
+ * Where the cat is wanted: at the bucket with a fish in its paw, at the
+ * stall when a customer can be served, and otherwise at the edge to fish.
+ */
+export function wantedPlace(state: GameState, now: number): PlaceId {
+  if (state.carrying) return 'bucket';
+  return servable(state, now) ? 'stall' : 'edge';
 }
 
 /** What the main button shows for a state at a time. */
 export function shownAction(state: GameState, now: number): ShownAction {
-  if (state.phase.kind === 'biting') return { kind: 'reel', ready: true };
-  if (state.phase.kind === 'waiting') return { kind: 'wait', ready: false };
-  return { kind: 'cast', ready: canCast(state, now) };
+  const phase = state.phase;
+  if (phase.kind === 'fighting') return { kind: 'reel', ready: true };
+  if (phase.kind === 'waiting' || phase.kind === 'biting') {
+    return { kind: 'hook', ready: now - phase.castAt >= HOOK_SETTLE_MS };
+  }
+  const place = standingAt(state);
+  const wanted = wantedPlace(state, now);
+  if (state.carrying) {
+    return place === 'bucket'
+      ? { kind: 'stow', ready: true }
+      : { kind: 'go', ready: false, to: wanted };
+  }
+  if (place === 'stall') {
+    const customer = servable(state, now);
+    return customer
+      ? { kind: 'sell', ready: true, customer: customer.id }
+      : { kind: 'sell', ready: false };
+  }
+  if (place === 'edge') return { kind: 'cast', ready: canCast(state, now) };
+  return { kind: 'go', ready: false, to: wanted };
 }
 
 /**
- * Press the main button. `shown` is what the button showed when the player
- * began the press. The game may have moved on since: the button is redrawn
- * once a frame, and a finger takes time to come back up. The press does what
- * was shown and nothing else:
+ * The main button went down. `shown` is what the button showed at that
+ * moment. The game may have moved on since the button was last drawn, which
+ * happens once a frame. The press does what was shown and nothing else:
  *
- * - "Wait" never catches a fish, even if the bite has begun since.
- * - "Reel" pressed after the window has closed is a miss. It does not also
- *   start a new cast.
+ * - "Cast" casts. It is not ready while the cat lets go of a tiddler or a
+ *   snag.
+ * - "Hook!" strikes at `now`: a fish if the bobber is under, a scared fish
+ *   if it is not. If the bite has just run out it is a miss, and it does not
+ *   also start a new cast.
+ * - "Hold to reel" starts reeling, until `release`. If the fight has just
+ *   ended it does nothing.
+ * - "Put in bucket" puts the carried fish in the bucket.
+ * - "Sell" serves the customer the button was drawn for. If that customer
+ *   has just left, it does nothing: it does not serve somebody else.
  * - A button shown as not ready does nothing, even if it has become ready
  *   since. The player presses again once they can see that it is.
+ *
+ * A press never changes what it does while it is held: one that began on
+ * "Hook!" does not start reeling when the fight begins.
  */
 export function press(state: GameState, shown: ShownAction, now: number, rng: Rng): GameState {
-  if (shown.ready && shown.kind === 'cast') return cast(state, now, rng);
-  if (shown.ready && shown.kind === 'reel') return reel(state, now);
-  return tick(state, now);
+  if (!shown.ready) return tick(state, now);
+  switch (shown.kind) {
+    case 'cast':
+      return cast(state, now, rng);
+    case 'hook':
+      return hook(state, now, rng);
+    case 'reel':
+      return holdStart(state, now);
+    case 'stow':
+      return stow(state, now);
+    case 'sell':
+      return shown.customer === undefined ? tick(state, now) : serve(state, shown.customer, now);
+    case 'go':
+      return tick(state, now);
+  }
+}
+
+/** The press that began on "Hold to reel" ended. */
+export function release(state: GameState, now: number): GameState {
+  return holdEnd(state, now);
 }
 
 function addFish(basket: Basket, fish: FishId, count: number): Basket {
   return { ...basket, [fish]: basket[fish] + count };
 }
 
+/* ------------------------------------------------------------------ */
+/* Walking the dock                                                    */
+/* ------------------------------------------------------------------ */
+
+/** Where the cat is at `now`, walking or not. */
+export function catX(state: GameState, now: number): number {
+  const walk = state.walk;
+  if (!walk) return state.x;
+  const gone = (Math.max(now - walk.since, 0) / 1000) * WALK_SPEED;
+  if (gone >= Math.abs(walk.to - walk.from)) return walk.to;
+  return walk.from + Math.sign(walk.to - walk.from) * gone;
+}
+
+/** The place at `x` exactly, or null. A walk that ends near a place ends on it. */
+function placeAt(x: number): PlaceId | null {
+  for (const place of ['stall', 'bucket', 'edge'] as const) {
+    if (Math.abs(x - PLACE_X[place]) < 0.001) return place;
+  }
+  return null;
+}
+
+/** The place the cat stands at. Null between places and while it walks. */
+export function standingAt(state: GameState): PlaceId | null {
+  return state.walk ? null : placeAt(state.x);
+}
+
+/** A walk ends when the cat reaches where it was going. */
+function tickWalk(state: GameState, now: number): GameState {
+  const walk = state.walk;
+  if (!walk || catX(state, now) !== walk.to) return state;
+  // At the stall the cat turns to its customers, at the edge to the water.
+  const place = placeAt(walk.to);
+  const facing = place === 'stall' ? -1 : place === 'edge' ? 1 : state.facing;
+  return { ...state, x: walk.to, walk: null, facing };
+}
+
+/** The cat walks with its paws free or with a fish, but not with a line out. */
+export function canWalk(state: GameState, direction: -1 | 1, now: number): boolean {
+  if (state.phase.kind !== 'idle') return false;
+  return catX(state, now) !== (direction < 0 ? 0 : DOCK_LENGTH);
+}
+
+/**
+ * Start walking one way and keep going, to the end of the dock or until
+ * `walkEnd`. This is a held arrow.
+ */
+export function walkStart(state: GameState, direction: -1 | 1, now: number): GameState {
+  const current = tick(state, now);
+  if (!canWalk(current, direction, now)) return current;
+  const to = direction < 0 ? 0 : DOCK_LENGTH;
+  if (current.walk?.to === to) return current;
+  const x = catX(current, now);
+  return { ...current, x, walk: { from: x, since: now, to }, facing: direction };
+}
+
+/**
+ * The arrow came back up. The cat stops where it is, unless a place is
+ * within `REACH`: then it takes the last steps to that place.
+ */
+export function walkEnd(state: GameState, now: number): GameState {
+  const current = tick(state, now);
+  if (!current.walk) return current;
+  const x = catX(current, now);
+  let nearest: PlaceId | null = null;
+  for (const place of ['stall', 'bucket', 'edge'] as const) {
+    const gap = Math.abs(x - PLACE_X[place]);
+    if (gap <= REACH && (nearest === null || gap < Math.abs(x - PLACE_X[nearest]))) nearest = place;
+  }
+  if (nearest === null) return { ...current, x, walk: null };
+  const to = PLACE_X[nearest];
+  if (to === x) return tickWalk({ ...current, x, walk: { from: x, since: now, to } }, now);
+  return { ...current, x, walk: { from: x, since: now, to }, facing: to < x ? -1 : 1 };
+}
+
+/** Walk to a place and stop there. This is a tap on the place. */
+export function walkTo(state: GameState, place: PlaceId, now: number): GameState {
+  const current = tick(state, now);
+  if (current.phase.kind !== 'idle') return current;
+  const x = catX(current, now);
+  const to = PLACE_X[place];
+  if (current.walk?.to === to) return current;
+  if (x === to)
+    return current.walk
+      ? tickWalk({ ...current, x, walk: { from: x, since: now, to } }, now)
+      : current;
+  return { ...current, x, walk: { from: x, since: now, to }, facing: to < x ? -1 : 1 };
+}
+
+/* ------------------------------------------------------------------ */
+/* The bucket                                                          */
+/* ------------------------------------------------------------------ */
+
+/** Put the carried fish in the bucket. The cat has to stand at the bucket. */
+export function stow(state: GameState, now: number): GameState {
+  const current = tick(state, now);
+  const fish = current.carrying?.fish;
+  if (!fish || standingAt(current) !== 'bucket') return current;
+  return {
+    ...current,
+    carrying: null,
+    basket: addFish(current.basket, fish, 1),
+    lastStow: { fish, at: now },
+  };
+}
+
 export function basketCount(basket: Basket): number {
   return basket.minnow + basket.buttonfish;
 }
 
-/** What the whole basket fetches in a regular sale. */
-export function basketValue(basket: Basket): number {
-  return basket.minnow * FISH_PRICE.minnow + basket.buttonfish * FISH_PRICE.buttonfish;
+/* ------------------------------------------------------------------ */
+/* Customers                                                           */
+/* ------------------------------------------------------------------ */
+
+/** How many departures the state remembers for the screen. */
+const DEPARTURES_KEPT = 3;
+
+/**
+ * Roll fresh customers. The page calls this at the start of a game and after
+ * the player's presses, so that `tick` never needs a random source. The
+ * customer who is already on the way keeps their time.
+ */
+export function rollCrowd(state: GameState, rng: Rng): GameState {
+  const rolls: number[] = [];
+  for (let i = 0; i < CROWD_ROLLS; i += 1) rolls.push(roll(rng));
+  return { ...state, crowd: { ...state.crowd, rolls, cursor: 0 } };
 }
 
-/** Regular sale: every fish in the basket at its listed price. */
-export function sellBasket(state: GameState): GameState {
-  if (basketCount(state.basket) === 0) return state;
+/**
+ * What a newcomer asks for, given what the player can catch and sell. Where
+ * there is a choice they do not ask for the same thing as the customer ahead
+ * of them, so the queue never fills up with one order the bucket cannot fill.
+ */
+function pickOrder(state: GameState, ahead: OrderId | null, share: number): OrderId {
+  const owned = state.hasStall
+    ? state.hasRod
+      ? 'both'
+      : 'stall'
+    : state.hasRod
+      ? 'rod'
+      : 'neither';
+  const all = ORDER_MIX[owned];
+  const others = all.filter(([order]) => order !== ahead);
+  const options = others.length > 0 ? others : all;
+  const total = options.reduce((sum, [, weight]) => sum + weight, 0);
+  let left = share * total;
+  for (const [order, weight] of options) {
+    if (left < weight) return order;
+    left -= weight;
+  }
+  return options[options.length - 1]?.[0] ?? 'minnow';
+}
+
+function depart(crowd: Crowd, customer: Customer, at: number, served: boolean): Crowd {
   return {
-    ...state,
-    coins: state.coins + basketValue(state.basket),
-    basket: { minnow: 0, buttonfish: 0 },
+    ...crowd,
+    queue: crowd.queue.filter((each) => each.id !== customer.id),
+    // The next customer gives the one leaving a moment to get out of the way.
+    nextAt: crowd.nextAt === null ? null : Math.max(crowd.nextAt, at + NEXT_CUSTOMER_MS),
+    left: [...crowd.left, { customer, at, served }].slice(-DEPARTURES_KEPT),
   };
 }
 
-export function canFillOrder(state: GameState): boolean {
-  return state.hasStall && state.basket.minnow >= STALL_ORDER.minnows;
+/**
+ * Customers come and go in the order it happens, so reading the clock late
+ * gives the same queue as reading it often. A customer arrives at `nextAt`
+ * if there is room, and the one at the front leaves when their patience
+ * runs out.
+ */
+function tickCrowd(state: GameState, now: number): GameState {
+  let crowd = state.crowd;
+  for (;;) {
+    const front = crowd.queue[0];
+    const leaveAt = front ? front.leavesAt : Number.POSITIVE_INFINITY;
+    const arriveAt =
+      crowd.nextAt !== null && crowd.queue.length < QUEUE_MAX
+        ? crowd.nextAt
+        : Number.POSITIVE_INFINITY;
+    if (Math.min(leaveAt, arriveAt) > now) break;
+
+    if (front && leaveAt <= arriveAt) {
+      crowd = depart(crowd, front, leaveAt, false);
+      continue;
+    }
+    const at = arriveAt;
+    const read = (offset: number): number =>
+      crowd.rolls[(crowd.cursor + offset) % crowd.rolls.length] ?? 0;
+    const [min, max] = CUSTOMER_GAP_MS[state.hasStall ? 'stall' : 'crate'];
+    const customer: Customer = {
+      id: crowd.nextId,
+      look: Math.min(Math.floor(read(2) * CUSTOMER_LOOKS), CUSTOMER_LOOKS - 1),
+      order: pickOrder(state, crowd.queue[crowd.queue.length - 1]?.order ?? null, read(1)),
+      readyAt: at + WALK_IN_MS,
+      leavesAt: at + WALK_IN_MS + PATIENCE_MS,
+    };
+    crowd = {
+      ...crowd,
+      queue: [...crowd.queue, customer],
+      nextAt: at + Math.round(min + read(0) * (max - min)),
+      nextId: crowd.nextId + 1,
+      cursor: (crowd.cursor + 3) % crowd.rolls.length,
+    };
+  }
+  return crowd === state.crowd ? state : { ...state, crowd };
 }
 
-/** Stall order: two minnows for six coins. Repeatable; other fish stay put. */
-export function fillOrder(state: GameState): GameState {
-  if (!canFillOrder(state)) return state;
+/** True if the bucket holds what this customer asked for. */
+export function canFill(state: GameState, customer: Customer): boolean {
+  const order = ORDERS[customer.order];
+  return state.basket[order.fish] >= order.count;
+}
+
+/**
+ * The customer a press on "Sell" would serve: of those at the counter whose
+ * order the bucket can fill, the one who pays most. The first in line wins a
+ * tie. Null when nobody can be served.
+ */
+export function servable(state: GameState, now: number): Customer | null {
+  let best: Customer | null = null;
+  for (const customer of state.crowd.queue) {
+    if (now < customer.readyAt || now >= customer.leavesAt || !canFill(state, customer)) continue;
+    if (best === null || ORDERS[customer.order].pays > ORDERS[best.order].pays) best = customer;
+  }
+  return best;
+}
+
+/**
+ * Serve one customer: their fish leave the bucket and their coins come in.
+ * The cat has to stand at the stall, and the customer has to be at the
+ * counter still.
+ */
+export function serve(state: GameState, customerId: number, now: number): GameState {
+  const current = tick(state, now);
+  if (standingAt(current) !== 'stall') return current;
+  const customer = current.crowd.queue.find((each) => each.id === customerId);
+  if (!customer || now < customer.readyAt || !canFill(current, customer)) return current;
+  const order = ORDERS[customer.order];
   return {
-    ...state,
-    coins: state.coins + STALL_ORDER.pays,
-    basket: addFish(state.basket, 'minnow', -STALL_ORDER.minnows),
-    ordersFilled: state.ordersFilled + 1,
+    ...current,
+    coins: current.coins + order.pays,
+    basket: addFish(current.basket, order.fish, -order.count),
+    ordersFilled: current.ordersFilled + (customer.order === 'pair' ? 1 : 0),
+    crowd: depart(current.crowd, customer, now, true),
   };
 }
+
+/* ------------------------------------------------------------------ */
+/* Buying                                                              */
+/* ------------------------------------------------------------------ */
 
 export function owns(state: GameState, item: PurchaseId): boolean {
   return item === 'stall' ? state.hasStall : state.hasRod;

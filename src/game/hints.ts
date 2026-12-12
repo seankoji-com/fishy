@@ -3,25 +3,37 @@
  * thing to do, so a child can play without being coached.
  */
 import {
-  PURCHASE_COST,
+  HOOK_SETTLE_MS,
   basketCount,
-  basketValue,
   canBuy,
-  canCast,
-  canFillOrder,
+  castLevel,
+  fightAt,
+  servable,
+  standingAt,
+  visitorAt,
   type GameState,
+  type MissReason,
+  type Outcome,
+  type ThingId,
 } from './rules';
 
 export type HintId =
-  | 'reel'
+  | 'hook'
   | 'wait'
   | 'missed-wait'
+  | 'fight'
+  | 'tight'
+  | 'pull'
   | 'missed'
   | 'buy'
-  | 'order'
-  | 'sell'
   | 'deep'
   | 'caught'
+  | 'carry'
+  | 'stow'
+  | 'customer'
+  | 'serve'
+  | 'stall'
+  | 'walk'
   | 'cast';
 
 export interface Hint {
@@ -29,24 +41,94 @@ export interface Hint {
   readonly text: string;
 }
 
-/** How long "It got away!" stays up before the next instruction replaces it. */
+/** How long the news of a miss stays up before the next instruction replaces it. */
 export const MISS_NOTICE_MS = 2500;
-/** With nothing left to buy, suggest a sale once the basket holds this many. */
-const FULL_BASKET = 3;
+/** Give the same warning as the pink zone of the tension meter. */
+export const TENSION_WARNING = 0.7;
+/** How long "Got one!" leads the hint after a catch. */
+export const CATCH_NOTICE_MS = 2600;
 
 /** The plain hint while the line is in the water. */
-export const WAITING: Hint = { id: 'wait', text: 'Wait for the dip…' };
+export const WATCHING: Hint = { id: 'wait', text: 'Watch the water…' };
+/** The first cast explains what to wait for. */
+export const FIRST_WAIT: Hint = { id: 'wait', text: 'Only hook a big fish that bites!' };
+/** The next few casts name each thing that is not worth hooking as it comes. */
+export const NOT_A_FISH: Hint = { id: 'wait', text: 'Not a fish. Leave it!' };
+export const TOO_SMALL: Hint = { id: 'wait', text: 'Too small. Leave it!' };
+/** The first fight explains the whole of it in one line. */
+export const FIRST_FIGHT: Hint = { id: 'fight', text: 'Hold to reel. Let go when it pulls!' };
+export const FIGHT_ON: Hint = { id: 'fight', text: 'Hold to reel!' };
+export const PULLING: Hint = { id: 'pull', text: "It's pulling! Let go!" };
+
+/** What to say about a miss. Each one names what to do differently. */
+export const MISS_TEXT: Readonly<Record<MissReason, string>> = {
+  spooked: 'Too soon! It swam off.',
+  away: 'It got away!',
+  snapped: 'Snap! Let go when it pulls.',
+  escaped: 'It got away! Keep reeling.',
+  small: 'Too small! Let it go.',
+  snag: 'Snagged! That was not a fish.',
+  nothing: "Nothing's biting. Cast again.",
+};
+
+/** The things that are not fish, as the page names them. */
+export const THING_NAME: Readonly<Record<ThingId, string>> = {
+  leaf: 'leaf',
+  boot: 'boot',
+  bottle: 'bottle',
+  crab: 'crab',
+};
+
+/** What to say about one miss. A snag names what came up: "Snagged a boot!". */
+export function missText(outcome: Extract<Outcome, { kind: 'missed' }>): string {
+  if (outcome.why === 'snag' && outcome.thing) return `Snagged a ${THING_NAME[outcome.thing]}!`;
+  return MISS_TEXT[outcome.why];
+}
 
 export function hintFor(state: GameState, now: number): Hint {
   const last = state.lastOutcome;
-  const justMissed = last?.kind === 'missed' && now - last.at < MISS_NOTICE_MS;
+  const missed = last?.kind === 'missed' && now - last.at < MISS_NOTICE_MS ? last : null;
+  const level = castLevel(state);
+  const beginner = level === 'first';
+  const phase = state.phase;
 
-  if (state.phase.kind === 'biting') return { id: 'reel', text: 'Now! Tap Reel!' };
-  if (state.phase.kind === 'waiting') {
-    return justMissed ? { id: 'missed-wait', text: 'It got away! Try again…' } : WAITING;
+  if (phase.kind === 'fighting') {
+    const fight = fightAt(phase, now);
+    if (fight.pulling) return PULLING;
+    if (fight.tension >= TENSION_WARNING) return { id: 'tight', text: 'Line tight! Let go!' };
+    return beginner ? FIRST_FIGHT : FIGHT_ON;
+  }
+  if (phase.kind === 'biting') {
+    // A beginner is told. After the first catch the player reads the bobber.
+    return beginner ? { id: 'hook', text: 'Now! Tap Hook!' } : WATCHING;
+  }
+  if (phase.kind === 'waiting') {
+    // A cast straight after a miss keeps the news on screen for a moment.
+    if (missed && now - phase.castAt < HOOK_SETTLE_MS)
+      return { id: 'missed-wait', text: missText(missed) };
+    if (beginner) return FIRST_WAIT;
+    // For the first few casts the hint names what is in the circle. After
+    // that the player tells a boot from a fish without being told.
+    const here = level === 'early' ? visitorAt(phase, now) : null;
+    if (here?.kind === 'thing') return NOT_A_FISH;
+    if (here?.kind === 'tiddler') return TOO_SMALL;
+    return WATCHING;
   }
 
-  if (justMissed) return { id: 'missed', text: 'It got away! Cast again.' };
+  const place = standingAt(state);
+
+  // A fish in the paw comes before everything else: it goes in the bucket.
+  if (state.carrying) {
+    if (place === 'bucket') return { id: 'stow', text: 'Put it in the bucket!' };
+    const fresh = last?.kind === 'caught' && now - last.at < CATCH_NOTICE_MS;
+    if (fresh) {
+      const cheer = last.newBest ? 'New best!' : 'Got one!';
+      return { id: 'caught', text: `${cheer} Take it to the bucket.` };
+    }
+    return { id: 'carry', text: 'Take it to the bucket' };
+  }
+
+  if (missed) return { id: 'missed', text: missText(missed) };
 
   const stall = canBuy(state, 'stall');
   const rod = canBuy(state, 'rod');
@@ -54,30 +136,22 @@ export function hintFor(state: GameState, now: number): Hint {
   if (stall) return { id: 'buy', text: 'You can buy the Fish Stall!' };
   if (rod) return { id: 'buy', text: 'You can buy the Longer Rod!' };
 
-  if (canFillOrder(state)) return { id: 'order', text: 'Fill the stall order!' };
-
-  if (basketCount(state.basket) > 0) {
-    const nextCost = cheapestUnowned(state);
-    const worthSelling =
-      nextCost === null
-        ? basketCount(state.basket) >= FULL_BASKET
-        : state.coins + basketValue(state.basket) >= nextCost;
-    if (worthSelling) return { id: 'sell', text: 'Sell your fish!' };
+  const customer = servable(state, now);
+  if (place === 'stall') {
+    if (customer) return { id: 'serve', text: 'Tap Sell!' };
+    if (basketCount(state.basket) === 0)
+      return { id: 'walk', text: 'No fish to sell. Go fishing!' };
+    const waiting = state.crowd.queue.some((each) => now >= each.readyAt);
+    return waiting
+      ? { id: 'stall', text: 'They want other fish.' }
+      : { id: 'stall', text: 'Wait for a customer…' };
   }
+  if (customer) return { id: 'customer', text: 'A customer! Walk to the stall.' };
 
   if (state.hasRod && state.caught.buttonfish === 0 && state.spot === 'near') {
     return { id: 'deep', text: 'Tap the deep spot!' };
   }
 
-  // For a moment after a catch Cast is not ready. Do not ask for it yet.
-  if (!canCast(state, now)) return { id: 'caught', text: 'Got one!' };
-
-  return { id: 'cast', text: 'Tap Cast' };
-}
-
-function cheapestUnowned(state: GameState): number | null {
-  const costs: number[] = [];
-  if (!state.hasStall) costs.push(PURCHASE_COST.stall);
-  if (!state.hasRod) costs.push(PURCHASE_COST.rod);
-  return costs.length === 0 ? null : Math.min(...costs);
+  if (place === 'edge') return { id: 'cast', text: 'Tap Cast' };
+  return { id: 'walk', text: 'Walk to the edge to fish' };
 }

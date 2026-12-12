@@ -1,41 +1,57 @@
 /**
- * The page around the scene: coins, hint, bite meter, the Cast/Reel button,
- * the dock and the shop. `update` is safe to call every frame; it only
+ * The page round the scene, laid over its edges: coins, hint and shop along
+ * the top, and along the bottom the arrows that walk the cat, the notes about
+ * the dock, the tension meter and the one main button (Cast, Hook, Hold to
+ * reel, Put in bucket, Sell). `update` is safe to call every frame; it only
  * touches the DOM where something has changed.
  */
-import type { Hint } from '../game/hints';
+import { THING_NAME, TENSION_WARNING, type Hint } from '../game/hints';
 import {
+  FIGHT_START,
+  ORDERS,
   PURCHASE_COST,
-  STALL_ORDER,
-  basketCount,
-  basketValue,
   canBuy,
-  canFillOrder,
+  canWalk,
   owns,
   shownAction,
-  type ActionKind,
   type FishId,
   type GameState,
+  type PlaceId,
   type PurchaseId,
   type ShownAction,
   type SpotId,
 } from '../game/rules';
-import { buttonfish, coin, icon, minnow, rodIcon, stallIcon } from './art';
+import { arrow, buttonfish, coin, icon, minnow, rodIcon, stallIcon, turnIcon } from './art';
+import { createPresses, createWalkHolds, type Direction } from './presses';
 import { createScene } from './scene';
 import {
-  approachProgress,
+  FISH_NAME,
+  PLACE_NAME,
+  castProgress,
   countCoins,
-  countFish,
   describeBasket,
-  meterProgress,
+  describeBests,
+  describeQueue,
+  fightView,
   sceneView,
+  visitorView,
+  type CustomerView,
+  type SceneView,
+  type VisitorView,
 } from './view';
 
 export interface AppHandlers {
-  /** The main button was pressed while it showed `shown`. */
+  /** A press on the main button began while it showed `shown`. */
   action(shown: ShownAction): void;
-  sell(): void;
-  order(): void;
+  /** The last press that began on "Hold to reel" ended. */
+  release(): void;
+  /** An arrow is held: walk that way. Null: the last arrow came up, so stop. */
+  walk(direction: Direction | null): void;
+  explainBlockedWalk(): void;
+  /** An arrow button was clicked with no press behind it: walk to the next place that way. */
+  stride(direction: Direction): void;
+  /** A place on the dock was tapped: walk there. */
+  go(place: PlaceId): void;
   buy(item: PurchaseId): void;
   spot(id: SpotId): void;
   reset(): void;
@@ -44,28 +60,89 @@ export interface AppHandlers {
 export interface App {
   /** `notice` is a short message that replaces the hint while it is set. */
   update(state: GameState, now: number, hint: Hint, notice: string | null): void;
-  /** Press the main button now, for a key pressed with no control focused. */
-  pressAction(): void;
+  /** End every press and every held arrow, for when the page loses the player. */
+  letGo(): void;
   /** Show "+6" by the purse. */
   showGain(amount: number): void;
   /** Tell screen reader users what just happened, when they are next free. */
   announce(message: string): void;
   /**
-   * Tell screen reader users something that cannot wait, such as a bite.
+   * Tell screen reader users something that cannot wait: a bite, a pull.
    * An empty message clears it, so the same words can be said again later.
    */
   alert(message: string): void;
-  /** Bring the dock back into view, for when the player was down in the shop. */
-  showScene(): void;
 }
 
 const NBSP = String.fromCharCode(160);
 
-const ACTION_LABEL: Readonly<Record<ActionKind, string>> = {
-  cast: 'Cast',
-  wait: 'Wait…',
-  reel: 'Reel!',
-};
+/** What the main button says. A button that sends the cat somewhere names the place. */
+export function actionLabel(shown: ShownAction): string {
+  switch (shown.kind) {
+    case 'cast':
+      return 'Cast';
+    case 'hook':
+      return 'Hook!';
+    case 'reel':
+      return 'Hold to reel';
+    case 'stow':
+      return 'Put in bucket';
+    case 'sell':
+      return 'Sell';
+    case 'go':
+      return `Walk to the ${PLACE_NAME[shown.to ?? 'edge']}`;
+  }
+}
+
+function whereabouts(view: SceneView): string {
+  if (view.place === 'stall') return 'at the stall';
+  if (view.place === 'bucket') return 'by the bucket';
+  if (view.place === 'edge') return 'at the edge of the dock';
+  return 'on the dock';
+}
+
+/** What is in the circle round the bobber, in words. */
+function describeVisitor(visitor: VisitorView | null): string {
+  if (!visitor) return '';
+  if (visitor.kind === 'fish') return ' A fish is in the circle.';
+  if (visitor.kind === 'tiddler') return ' A tiny fish is in the circle.';
+  return ` A ${THING_NAME[visitor.kind]} is in the circle. It is not a fish.`;
+}
+
+function describeScene(view: SceneView, visitor: VisitorView | null): string {
+  const queue = view.customers.some((each) => each.slot !== null)
+    ? ` ${describeQueue(view.customers)}`
+    : '';
+  switch (view.line) {
+    case 'casting':
+    case 'waiting':
+    case 'bump':
+    case 'nibble':
+      return `The cat is fishing at the ${view.spot} spot.${describeVisitor(visitor)}${queue}`;
+    case 'dunk':
+      return 'A tiny fish pulls the bobber under. It is too small to keep.';
+    case 'snagged':
+      return `The cat has hooked a ${THING_NAME[view.snag ?? 'leaf']}, not a fish.`;
+    case 'released':
+      return view.thrownBack?.what === 'tiddler'
+        ? 'The cat lets a tiny fish go.'
+        : 'The cat throws it back.';
+    case 'biting':
+      return 'The bobber goes right under. A fish is biting!';
+    case 'fighting':
+      return view.pose === 'strain'
+        ? 'A fish is on the line and it is pulling hard.'
+        : 'A fish is on the line. The cat reels it in.';
+    case 'snapped':
+      return `The line has snapped.${queue}`;
+    case 'none': {
+      const does = view.walking ? 'walks' : 'stands';
+      const carries = view.held
+        ? `, holding up a ${FISH_NAME[view.held]} ${view.heldCm} centimetres long`
+        : '';
+      return `A cat ${does} ${whereabouts(view)}${carries}.${queue}`;
+    }
+  }
+}
 
 const ITEM_NAME: Readonly<Record<PurchaseId, string>> = {
   stall: 'Fish Stall',
@@ -76,6 +153,8 @@ const FISH_VIEWBOX: Readonly<Record<FishId, string>> = {
   minnow: '-29 -12 51 24',
   buttonfish: '-47 -30 92 73',
 };
+
+const PLACES: readonly PlaceId[] = ['stall', 'bucket', 'edge'];
 
 function fishIcon(id: FishId, className = 'icon'): string {
   return icon(id === 'minnow' ? minnow() : buttonfish(), FISH_VIEWBOX[id], className);
@@ -96,18 +175,35 @@ export function createApp(root: Document, handlers: AppHandlers): App {
   const hint = need<HTMLElement>(root, '#hint');
   const meter = need<HTMLElement>(root, '#meter');
   const marker = need<HTMLElement>(root, '#meter-marker');
+  const fill = need<HTMLElement>(root, '#meter-fill');
+  const bests = need<HTMLElement>(root, '#bests');
   const action = need<HTMLButtonElement>(root, '#action');
   const basket = need<HTMLElement>(root, '#basket');
-  const sell = need<HTMLButtonElement>(root, '#sell');
-  const sellDetail = need<HTMLElement>(root, '#sell-detail');
-  const order = need<HTMLButtonElement>(root, '#order');
-  const orderDetail = need<HTMLElement>(root, '#order-detail');
+  const queue = need<HTMLElement>(root, '#queue');
   const status = need<HTMLElement>(root, '#status');
   const urgent = need<HTMLElement>(root, '#alert');
   const reset = need<HTMLButtonElement>(root, '#reset');
   const confirm = need<HTMLElement>(root, '#reset-confirm');
   const resetYes = need<HTMLButtonElement>(root, '#reset-yes');
   const resetNo = need<HTMLButtonElement>(root, '#reset-no');
+  const walkButtons: ReadonlyArray<{ button: HTMLButtonElement; direction: Direction }> = [
+    { button: need<HTMLButtonElement>(root, '#walk-left'), direction: -1 },
+    { button: need<HTMLButtonElement>(root, '#walk-right'), direction: 1 },
+  ];
+  const places: Readonly<Record<PlaceId, { button: HTMLButtonElement; label: HTMLElement }>> = {
+    stall: {
+      button: need<HTMLButtonElement>(root, '#go-stall'),
+      label: need<HTMLElement>(root, '#go-stall-label'),
+    },
+    bucket: {
+      button: need<HTMLButtonElement>(root, '#go-bucket'),
+      label: need<HTMLElement>(root, '#go-bucket-label'),
+    },
+    edge: {
+      button: need<HTMLButtonElement>(root, '#go-edge'),
+      label: need<HTMLElement>(root, '#go-edge-label'),
+    },
+  };
   const spots: Readonly<Record<SpotId, { button: HTMLButtonElement; label: HTMLElement }>> = {
     near: {
       button: need<HTMLButtonElement>(root, '#spot-near'),
@@ -136,6 +232,21 @@ export function createApp(root: Document, handlers: AppHandlers): App {
   need<HTMLElement>(root, '#purse-icon').innerHTML = icon(coin(), '-12 -12 26 26');
   need<HTMLElement>(root, '#icon-stall').innerHTML = icon(stallIcon(), '-24 -22 50 46');
   need<HTMLElement>(root, '#icon-rod').innerHTML = icon(rodIcon(), '-24 -22 50 46');
+  need<HTMLElement>(root, '#walk-left-icon').innerHTML = icon(
+    arrow(),
+    '-13 -13 26 26',
+    'icon',
+    true,
+  );
+  need<HTMLElement>(root, '#walk-right-icon').innerHTML = icon(arrow(), '-13 -13 26 26');
+  need<HTMLElement>(root, '#rotate-icon').innerHTML = icon(turnIcon(), '-50 -36 100 72');
+
+  // A phone held upright is asked to turn. The player can put the note away
+  // and play as it is: hand the focus to the main button when they do.
+  need<HTMLButtonElement>(root, '#rotate-dismiss').addEventListener('click', () => {
+    root.body.classList.add('plays-upright');
+    need<HTMLButtonElement>(root, '#action').focus({ preventScroll: true });
+  });
 
   // Remember what was last written, so a frame that changes nothing costs
   // nothing.
@@ -158,112 +269,259 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     setAttr(key, element, 'aria-disabled', String(disabled));
   }
 
-  // A press does what the button showed when the press began. The click comes
-  // later, when the finger or the Space key comes back up, and by then the
-  // game may have moved on and a new frame may have redrawn the button.
+  // A press acts the moment it begins, on what the button showed at that
+  // moment: `shown` is what the last frame drew. Hooking is a matter of
+  // timing and reeling is a hold, so neither can wait for the finger to come
+  // back up the way a click does.
   //
-  // Each press keeps its own note of what it began on: one per pointer (a
-  // mouse, each finger) and one for the keyboard. A click takes the note of
-  // the press that made it, so presses that overlap cannot swap notes.
+  // Each press is its own source: one per pointer (a mouse, each finger) and
+  // one per key. `presses` remembers which of them began on "Hold to reel".
+  // Only those reel, and only until they end, so presses that overlap cannot
+  // swap what they do.
   let shown: ShownAction = { kind: 'cast', ready: false };
-  /** A press that must do nothing, whatever the button shows by now. */
-  const NOTHING: ShownAction = { kind: 'wait', ready: false };
-  /** How many unfinished pointer presses to remember. Only fingers that slid off pile up. */
-  const MAX_POINTERS = 8;
+  const presses = createPresses();
+  /** Every press that is down on the main button, for the pressed-in look. */
+  const pressing = new Set<string>();
 
-  const pointerBegan = new Map<number, ShownAction>();
-  let lastPointer: number | null = null;
+  function showPressed(): void {
+    action.dataset.down = String(pressing.size > 0);
+  }
+
+  function down(source: string): void {
+    const began = shown;
+    const wasReeling = presses.reeling();
+    const reels = presses.begin(source, began);
+    pressing.add(source);
+    showPressed();
+    handlers.action(began);
+    // A source that began again on something else has stopped reeling.
+    if (wasReeling && !reels && !presses.reeling()) handlers.release();
+  }
+
+  function up(source: string): void {
+    pressing.delete(source);
+    showPressed();
+    if (presses.end(source)) handlers.release();
+  }
+
+  function letGo(matches: (source: string) => boolean = () => true): void {
+    for (const source of [...pressing]) if (matches(source)) pressing.delete(source);
+    showPressed();
+    if (presses.endWhere(matches)) handlers.release();
+  }
+
+  const isKey = (source: string): boolean => source.startsWith('key:');
+
   action.addEventListener('pointerdown', (event) => {
     if (event.button !== 0) return;
-    pointerBegan.delete(event.pointerId);
-    pointerBegan.set(event.pointerId, shown);
-    lastPointer = event.pointerId;
-    if (pointerBegan.size > MAX_POINTERS) {
-      for (const oldest of pointerBegan.keys()) {
-        pointerBegan.delete(oldest);
-        break;
-      }
+    // Keep the press if the finger slides off the button: a hold ends when
+    // the finger lifts, not when it wanders.
+    try {
+      action.setPointerCapture(event.pointerId);
+    } catch {
+      // The pointer is already gone. The press still counts.
     }
+    down(`pointer:${event.pointerId}`);
   });
-  // A cancelled press (the page began to scroll, say) makes no click. Nor
-  // does a mouse press that is let go somewhere else on the page.
-  action.addEventListener('pointercancel', (event) => pointerBegan.delete(event.pointerId));
-  root.addEventListener(
-    'pointerup',
-    (event) => {
-      const onButton = event.target instanceof Node && action.contains(event.target);
-      if (!onButton) pointerBegan.delete(event.pointerId);
-    },
-    true,
-  );
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+    action.addEventListener(type, (event) => up(`pointer:${event.pointerId}`));
+  }
+  // A long press must reel, not open a menu.
+  action.addEventListener('contextmenu', (event) => event.preventDefault());
 
-  /** Take the note for the pointer that made this click, if there is one. */
-  function takePointerPress(event: MouseEvent): ShownAction | null {
-    // Where a click does not name its pointer, it belongs to the latest press.
-    const named = 'pointerId' in event ? (event as PointerEvent).pointerId : -1;
-    const id = pointerBegan.has(named) ? named : lastPointer;
-    if (id === null) return null;
-    const began = pointerBegan.get(id) ?? null;
-    pointerBegan.delete(id);
-    return began;
+  // The arrows. Walking is a hold, like reeling: the cat walks from the
+  // moment an arrow goes down until it comes up. `walkHolds` keeps one note
+  // for each arrow that is down, so two arrows held at once cannot leave the
+  // cat walking after both have come up.
+  const walkHolds = createWalkHolds();
+
+  function walkDown(source: string, direction: Direction): void {
+    const arrow = walkButtons.find((each) => each.direction === direction);
+    if (arrow?.button.getAttribute('aria-disabled') === 'true') {
+      handlers.explainBlockedWalk();
+      return;
+    }
+    walkHolds.begin(source, direction);
+    handlers.walk(direction);
   }
 
-  // The keyboard. Enter clicks as the key goes down. Space clicks as the key
-  // comes up, so it keeps its note in between. `keyClick` is the note for the
-  // click the keyboard is about to make.
-  let spaceBegan: ShownAction | null = null;
-  let keyClick: ShownAction | null = null;
-  function expectKeyClick(began: ShownAction): void {
-    keyClick = began;
-    // The click comes before this timer. If no click came, drop the note.
-    window.setTimeout(() => {
-      if (keyClick === began) keyClick = null;
-    }, 0);
+  function walkUp(source: string): void {
+    if (walkHolds.end(source)) handlers.walk(walkHolds.direction());
   }
-  action.addEventListener('keydown', (event) => {
+
+  function walkLetGo(matches: (source: string) => boolean = () => true): void {
+    if (walkHolds.endWhere(matches)) handlers.walk(walkHolds.direction());
+  }
+
+  function showWalkHeld(): void {
+    const direction = walkHolds.direction();
+    for (const each of walkButtons) each.button.dataset.down = String(each.direction === direction);
+  }
+
+  /** Which arrow button a key event came from, if any. */
+  function walkButtonOf(event: Event): { button: HTMLButtonElement; direction: Direction } | null {
+    const target = event.target instanceof Element ? event.target : null;
+    return walkButtons.find((each) => target !== null && each.button.contains(target)) ?? null;
+  }
+
+  /** How long after a key event a click is taken to be that key's click. */
+  const KEY_CLICK_MS = 100;
+  /** When the keyboard last pressed a held button, to tell its click from others. */
+  let keyStamp = Number.NEGATIVE_INFINITY;
+
+  for (const { button, direction } of walkButtons) {
+    button.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
+      try {
+        button.setPointerCapture(event.pointerId);
+      } catch {
+        // The pointer is already gone. The press still counts.
+      }
+      walkDown(`pointer:${event.pointerId}`, direction);
+      showWalkHeld();
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+      button.addEventListener(type, (event) => {
+        walkUp(`pointer:${event.pointerId}`);
+        showWalkHeld();
+      });
+    }
+    button.addEventListener('contextmenu', (event) => event.preventDefault());
+    button.addEventListener('blur', () => {
+      walkLetGo((source) => source.startsWith('key:button:'));
+      showWalkHeld();
+    });
+    button.addEventListener('click', (event) => {
+      // A mouse click or a tap walked while it was held, and so did a key.
+      if (event.detail > 0) return;
+      if (event.timeStamp - keyStamp < KEY_CLICK_MS) return;
+      // What is left is a click with no press behind it: assistive
+      // technology, or a script. It cannot hold, so it walks to the next
+      // place that way.
+      handlers.stride(direction);
+    });
+  }
+
+  // The keyboard. Space and Enter press the main button when it has the
+  // focus, and when no control has it. With the focus on another control the
+  // key belongs to that control.
+  function ownsKey(event: KeyboardEvent): boolean {
+    if (event.key !== ' ' && event.key !== 'Enter') return false;
+    const target = event.target instanceof Element ? event.target : null;
+    const control = target?.closest('button, a, input, select, textarea, [tabindex]') ?? null;
+    return control === null || control === action;
+  }
+
+  function arrowOf(event: KeyboardEvent): Direction | null {
+    if (event.key === 'ArrowLeft') return -1;
+    if (event.key === 'ArrowRight') return 1;
+    return null;
+  }
+
+  /** Arrow keys walk the cat unless the focus is somewhere that uses them. */
+  function ownsArrow(event: KeyboardEvent): boolean {
+    const target = event.target instanceof Element ? event.target : null;
+    return (target?.closest('input, select, textarea, [contenteditable]') ?? null) === null;
+  }
+
+  root.addEventListener('keydown', (event) => {
+    if (event.target instanceof Element && event.target.closest('dialog')) return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+
+    const direction = arrowOf(event);
+    if (direction !== null) {
+      if (!ownsArrow(event)) return;
+      // The arrows walk the cat. They must not scroll the page as well.
+      event.preventDefault();
+      // A key held down repeats. The walk began once.
+      if (!event.repeat) {
+        walkDown(`key:${event.code}`, direction);
+        showWalkHeld();
+      }
+      return;
+    }
+
+    const isPress = event.key === ' ' || event.key === 'Enter';
+    const walkButton = isPress ? walkButtonOf(event) : null;
+    if (walkButton) {
+      // Space or Enter on an arrow button holds it, the way a finger does.
+      event.preventDefault();
+      keyStamp = event.timeStamp;
+      if (!event.repeat) {
+        walkDown(`key:button:${event.code}`, walkButton.direction);
+        showWalkHeld();
+      }
+      return;
+    }
+
+    if (!ownsKey(event)) {
+      // Holding a key down on another button must not press it over and over.
+      const onButton = event.target instanceof Element && event.target.closest('button');
+      if (event.repeat && onButton && isPress) event.preventDefault();
+      return;
+    }
+    // The press is handled here, so the browser must not also click the
+    // button or scroll the page.
+    event.preventDefault();
+    keyStamp = event.timeStamp;
+    // A key held down repeats. The press began once.
     if (event.repeat) return;
-    if (event.key === 'Enter') expectKeyClick(shown);
-    if (event.key === ' ') spaceBegan = shown;
+    down(`key:${event.code}`);
   });
-  action.addEventListener('keyup', (event) => {
-    if (event.key !== ' ') return;
-    // Space that did not go down on this button, or whose press was cut
-    // short by the focus moving away, must not act.
-    expectKeyClick(spaceBegan ?? NOTHING);
-    spaceBegan = null;
+  root.addEventListener('keyup', (event) => {
+    if (arrowOf(event) !== null) {
+      // Wherever the focus is by now, the key is up: its walk is over.
+      walkUp(`key:${event.code}`);
+      showWalkHeld();
+      return;
+    }
+    if (event.key !== ' ' && event.key !== 'Enter') return;
+    if (walkButtonOf(event)) {
+      event.preventDefault();
+      keyStamp = event.timeStamp;
+    }
+    walkUp(`key:button:${event.code}`);
+    showWalkHeld();
+    if (ownsKey(event)) {
+      event.preventDefault();
+      keyStamp = event.timeStamp;
+    }
+    // Wherever the focus is by now, the key is up: its press is over.
+    up(`key:${event.code}`);
   });
   // Moving the focus away ends a keyboard press. A pointer press carries on.
-  action.addEventListener('blur', () => {
-    spaceBegan = null;
-    keyClick = null;
+  action.addEventListener('blur', () => letGo(isKey));
+  // When the window loses the player no key-up or pointer-up may ever come.
+  window.addEventListener('blur', () => {
+    letGo();
+    walkLetGo();
+    showWalkHeld();
   });
 
   action.addEventListener('click', (event) => {
-    // `detail` counts mouse clicks and taps. It is 0 for a click made by the
-    // keyboard, by a script or by assistive technology.
-    let began: ShownAction | null;
-    if (event.detail > 0) {
-      began = takePointerPress(event);
-    } else {
-      began = keyClick;
-      keyClick = null;
-    }
-    // A click with no press behind it (assistive technology) acts on what
-    // the button shows now.
-    handlers.action(began ?? shown);
+    // `detail` counts mouse clicks and taps. Their press was handled when the
+    // pointer went down.
+    if (event.detail > 0) return;
+    // A click the keyboard made in spite of `preventDefault` is not a press.
+    if (event.timeStamp - keyStamp < KEY_CLICK_MS) return;
+    // What is left is a click with no press behind it: assistive technology,
+    // or a script. It cannot hold, so on "Hold to reel" one click starts
+    // reeling and the next one stops.
+    if (presses.has('click')) up('click');
+    else down('click');
   });
 
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  sell.addEventListener('click', () => handlers.sell());
-  order.addEventListener('click', () => handlers.order());
   items.stall.button.addEventListener('click', () => handlers.buy('stall'));
   items.rod.button.addEventListener('click', () => handlers.buy('rod'));
   spots.near.button.addEventListener('click', () => handlers.spot('near'));
   spots.deep.button.addEventListener('click', () => handlers.spot('deep'));
-
-  function showScene(): void {
-    if (sceneArt.getBoundingClientRect().top >= 0) return;
-    window.scrollTo({ top: 0, behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+  for (const place of PLACES) {
+    places[place].button.addEventListener('click', () => {
+      // A destination takes over from held arrows, even after reaching the dock end.
+      if (walkHolds.endWhere(() => true)) showWalkHeld();
+      handlers.go(place);
+    });
   }
 
   function closeConfirm(): void {
@@ -281,9 +539,8 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     handlers.reset();
     confirm.hidden = true;
     reset.hidden = false;
-    // A new game starts at the dock: hand the focus to Cast and show the cat.
+    // A new game starts at the edge of the dock: hand the focus to Cast.
     action.focus({ preventScroll: true });
-    showScene();
   });
 
   let gainTimer: number | undefined;
@@ -296,7 +553,7 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     if (changed(`item-${id}@owned`, String(mine))) {
       card.dataset.owned = String(mine);
       // The Buy button goes away once the thing is bought. If it had the
-      // focus, hand the focus to Cast, which is what comes next.
+      // focus, hand the focus to the main button, which is what comes next.
       const hadFocus = root.activeElement === button;
       button.hidden = mine;
       owned.hidden = !mine;
@@ -332,7 +589,50 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     setHtml(
       'basket',
       basket,
-      `<span aria-hidden="true">Basket:</span> ${visible}<span class="sr-only">Basket: ${describeBasket(state.basket)}</span>`,
+      `<span aria-hidden="true">Bucket:</span> ${visible}<span class="sr-only">Bucket: ${describeBasket(state.basket)}</span>`,
+    );
+  }
+
+  /** Who is waiting at the stall, what they want and what they pay. */
+  function updateQueue(customers: readonly CustomerView[]): void {
+    const waiting = customers.filter((each) => each.slot !== null);
+    const parts = waiting.map((each) => {
+      const order = ORDERS[each.order];
+      const count = order.count > 1 ? `×${order.count}` : '';
+      return (
+        `<span class="queue__order" aria-hidden="true">` +
+        `${fishIcon(order.fish, `icon icon--${order.fish}`)}${count}` +
+        `<span class="queue__pays">= ${order.pays}</span>${icon(coin(), '-12 -12 26 26')}` +
+        `</span>`
+      );
+    });
+    const visible =
+      parts.length === 0 ? `<span aria-hidden="true">nobody yet</span>` : parts.join('');
+    setHtml(
+      'queue',
+      queue,
+      `<span aria-hidden="true">Customers:</span> ${visible}<span class="sr-only">${describeQueue(customers)}</span>`,
+    );
+  }
+
+  /** The biggest fish of each kind so far: something to beat. */
+  function updateBests(state: GameState): void {
+    const words = describeBests(state.best);
+    if (changed('bests@hidden', String(words === null))) bests.hidden = words === null;
+    if (words === null) return;
+    const parts: string[] = [];
+    for (const id of ['minnow', 'buttonfish'] as const) {
+      const size = state.best[id];
+      if (size > 0) {
+        parts.push(
+          `<span class="bests__fish" aria-hidden="true">${fishIcon(id, `icon icon--${id}`)}${size}${NBSP}cm</span>`,
+        );
+      }
+    }
+    setHtml(
+      'bests',
+      bests,
+      `<span aria-hidden="true">Biggest:</span> ${parts.join('')}<span class="sr-only">Biggest catches: ${words}</span>`,
     );
   }
 
@@ -343,56 +643,98 @@ export function createApp(root: Document, handlers: AppHandlers): App {
 
       const calm = reducedMotion.matches;
       const view = sceneView(state, now);
+      const fight = fightView(state, now, calm);
+      const visitor = visitorView(state, now, calm);
       scene.update(view);
-      scene.frame(view, approachProgress(state, now, calm));
-      setAttr(
-        'scene',
-        sceneArt,
-        'aria-label',
-        view.pose === 'stand'
-          ? 'A cat stands on a dock by the water with a fishing rod.'
-          : view.pose === 'caught'
-            ? `The cat holds up a ${view.held === 'buttonfish' ? 'Buttonfish' : 'minnow'}.`
-            : view.pose === 'alert'
-              ? 'The bobber dips. A fish is biting!'
-              : `The cat is fishing at the ${view.spot} spot.`,
-      );
+      scene.frame(view, { visitor, cast: castProgress(state, now, calm), fight, now, calm });
+      setAttr('scene', sceneArt, 'aria-label', describeScene(view, visitor));
+      setAttr('scene', sceneArt, 'data-line', view.line);
+      setAttr('scene', sceneArt, 'data-visitor', visitor?.kind ?? 'none');
+      setAttr('scene', sceneArt, 'data-place', view.place ?? 'between');
+      setAttr('scene', sceneArt, 'data-walking', String(view.walking));
+      setAttr('scene', sceneArt, 'data-carrying', view.held ?? 'none');
+      setAttr('scene', sceneArt, 'data-pose', view.pose);
 
-      const showNotice = notice !== null && current.id !== 'reel';
+      // A bite or a pull is not hidden behind a notice.
+      const urgentHint = current.id === 'hook' || current.id === 'pull' || current.id === 'tight';
+      const showNotice = notice !== null && !urgentHint;
       setText('hint', hint, showNotice ? notice : current.text);
       setAttr('hint', hint, 'data-hint', showNotice ? 'notice' : current.id);
 
+      // Once the fight is over, a press that is still down has done its work.
+      if (!fight) presses.clear();
+
       shown = shownAction(state, now);
       setAttr('action', action, 'data-mode', shown.kind);
-      setText('action', action, ACTION_LABEL[shown.kind]);
+      setText(
+        'action',
+        action,
+        fight && (fight.pulling || current.id === 'tight')
+          ? fight.holding
+            ? 'Let go!'
+            : 'Wait…'
+          : actionLabel(shown),
+      );
       setDisabled('action', action, !shown.ready);
+      setAttr('action', action, 'data-held', String(fight?.holding ?? false));
+      setAttr('action', action, 'data-pull', String(fight?.pulling ?? false));
 
-      setAttr('meter', meter, 'data-line', view.line);
-      setHtml('marker', marker, fishIcon(view.target, 'icon'));
-      const progress = Math.round(meterProgress(state, now, calm) * 1000) / 10;
-      if (changed('marker@left', String(progress))) {
-        marker.style.setProperty('--progress', String(progress / 100));
+      // The arrows. The line keeps the cat at the edge while it is out.
+      const busy = state.phase.kind !== 'idle';
+      for (const { button, direction } of walkButtons) {
+        const key = direction < 0 ? 'walk-left' : 'walk-right';
+        const towards = direction < 0 ? 'left, towards the stall' : 'right, towards the water';
+        const able = canWalk(state, direction, now);
+        setDisabled(key, button, !able);
+        setAttr(
+          key,
+          button,
+          'aria-label',
+          able
+            ? `Walk ${towards}`
+            : busy
+              ? `Walk ${towards}. Finish this cast first.`
+              : `Walk ${towards}. The dock ends here.`,
+        );
+      }
+      for (const place of PLACES) {
+        const { button, label } = places[place];
+        const here = view.place === place;
+        setDisabled(`go-${place}`, button, here || busy);
+        setAttr(`go-${place}`, button, 'aria-current', String(here));
+        setText(
+          `go-${place}-label`,
+          label,
+          here
+            ? `The cat is at the ${PLACE_NAME[place]}.`
+            : busy
+              ? `Walk to the ${PLACE_NAME[place]}. Finish this cast first.`
+              : `Walk to the ${PLACE_NAME[place]}`,
+        );
       }
 
-      updateBasket(state);
-      const count = basketCount(state.basket);
-      setDisabled('sell', sell, count === 0);
-      setText(
-        'sell-detail',
-        sellDetail,
-        count === 0 ? 'Basket is empty' : `+${countCoins(basketValue(state.basket))}`,
-      );
+      // The meter shows the load on the line. It rests when no fish is on it.
+      const tension = fight?.tension ?? 0;
+      const landed = fight
+        ? Math.max(0, Math.floor(100 * (1 - fight.distance / FIGHT_START)))
+        : state.carrying
+          ? 100
+          : 0;
+      if (changed('action@landed', String(landed)))
+        action.style.setProperty('--landed', landed + '%');
+      setAttr('meter', meter, 'data-line', view.line);
+      setAttr('meter', meter, 'data-level', tension >= TENSION_WARNING ? 'high' : 'low');
+      setAttr('meter', meter, 'data-pull', String(fight?.pulling ?? false));
+      setHtml('marker', marker, fishIcon(view.target, 'icon'));
+      const progress = String(Math.round(tension * 1000) / 1000);
+      if (changed('meter@progress', progress)) {
+        marker.style.setProperty('--progress', progress);
+        fill.style.setProperty('--progress', progress);
+      }
 
-      if (changed('order@hidden', String(!state.hasStall))) order.hidden = !state.hasStall;
-      const missing = Math.max(STALL_ORDER.minnows - state.basket.minnow, 0);
-      setDisabled('order', order, !canFillOrder(state));
-      setText(
-        'order-detail',
-        orderDetail,
-        missing === 0
-          ? `${countFish('minnow', STALL_ORDER.minnows)} for ${countCoins(STALL_ORDER.pays)}`
-          : `Catch ${missing} more ${missing === 1 ? 'minnow' : 'minnows'}`,
-      );
+      updateBests(state);
+      updateBasket(state);
+      updateQueue(view.customers);
 
       updateShop(state, 'stall');
       updateShop(state, 'rod');
@@ -400,7 +742,6 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       for (const id of ['near', 'deep'] as const) {
         const { button, label } = spots[id];
         const locked = id === 'deep' && !state.hasRod;
-        const busy = state.phase.kind !== 'idle';
         setAttr(`spot-${id}`, button, 'aria-pressed', String(state.spot === id));
         setDisabled(`spot-${id}`, button, locked || (busy && state.spot !== id));
         setAttr(`spot-${id}`, button, 'data-locked', String(locked));
@@ -416,8 +757,10 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       }
     },
 
-    pressAction() {
-      handlers.action(shown);
+    letGo() {
+      letGo();
+      walkLetGo();
+      showWalkHeld();
     },
 
     showGain(amount) {
@@ -439,7 +782,5 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     alert(message) {
       if (urgent.textContent !== message) urgent.textContent = message;
     },
-
-    showScene,
   };
 }

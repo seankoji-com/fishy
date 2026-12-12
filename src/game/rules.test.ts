@@ -1,40 +1,115 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BITE_WINDOW_MS,
-  CAST_GUARD_MS,
+  APPROACH_MS,
+  BETWEEN_VISITS_MS,
+  BEGINNER_HOOK_WINDOW_MS,
+  EARLY_MAX_VISITORS,
+  FIGHT,
+  FIGHT_ESCAPE,
+  FIGHT_START,
+  FIRST_CUSTOMER_MS,
+  FIRST_MOVE_MS,
   FISH_PRICE,
+  GENTLE_FIGHT,
+  HOOK_SETTLE_MS,
+  HOOK_WINDOW_MS,
+  FULL_CASTS_FROM,
+  MAX_VISITORS,
+  NIBBLE_MS,
+  NO_BITE_CHANCE,
+  ORDERS,
+  PLACE_X,
+  PULLS_ROLLED,
   PURCHASE_COST,
+  RELEASE_MS,
+  SIZE_CM,
   STALL_ORDER,
-  WAIT_MAX_MS,
-  WAIT_MIN_MS,
-  basketValue,
+  THINGS,
+  TIDDLER_UNDER_MS,
+  VISIT_MS,
   buy,
   canBuy,
   canCast,
-  canFillOrder,
+  canFill,
   cast,
-  fillOrder,
+  castLevel,
+  dipAt,
+  fightAt,
+  holdEnd,
+  holdStart,
+  hook,
   initialState,
+  isBeginner,
+  isPulling,
   isSpotOpen,
+  owns,
   press,
-  reel,
-  rollWaitMs,
+  release,
+  rollCast,
+  rollCrowd,
+  rollPulls,
+  rollSizeCm,
   selectSpot,
-  sellBasket,
+  servable,
+  serve,
   shownAction,
+  standingAt,
+  stow,
   tick,
+  visitorAt,
+  type FightingPhase,
   type GameState,
+  type OrderId,
+  type PlaceId,
+  type PurchaseId,
   type Rng,
   type ShownAction,
   type SpotId,
+  type WaitingPhase,
 } from './rules';
+import {
+  castDice,
+  fightWell,
+  fresh,
+  goTo,
+  half,
+  low,
+  rolls,
+  seasoned,
+  seeded,
+  sellTo,
+  stowCatch,
+  withCustomers,
+} from './test-helpers';
 
-/** A fixed random source: every wait is the midpoint. */
-const half: Rng = () => 0.5;
-const MID_WAIT = (WAIT_MIN_MS + WAIT_MAX_MS) / 2;
+const CAST: ShownAction = { kind: 'cast', ready: true };
+const HOOK: ShownAction = { kind: 'hook', ready: true };
+const REEL: ShownAction = { kind: 'reel', ready: true };
 
-/** A tiny test driver that keeps the time and counts successful catches. */
-function play(start: GameState = initialState()) {
+/** With `low` the bobber goes under this long after the cast. */
+const BITE = FIRST_MOVE_MS[0];
+
+function deep(patch: Partial<GameState> = {}): GameState {
+  return seasoned({ hasRod: true, spot: 'deep', ...patch });
+}
+
+function fighting(state: GameState): FightingPhase {
+  if (state.phase.kind !== 'fighting') throw new Error(`expected a fight, got ${state.phase.kind}`);
+  return state.phase;
+}
+
+/** Cast at time 0 and hook 100 ms into the bite. */
+function hooked(start: GameState, rng: Rng = low): GameState {
+  const waiting = cast(start, 0, rng);
+  if (waiting.phase.kind !== 'waiting') throw new Error('the cast did not start');
+  return hook(waiting, waiting.phase.biteAt + 100, rng);
+}
+
+/**
+ * A tiny test driver that keeps the time and counts successful catches. No
+ * customers come by themselves: `sell` puts them at the counter.
+ */
+function play(start: GameState = fresh()) {
   let state = start;
   let now = 10_000;
   let catches = 0;
@@ -48,40 +123,33 @@ function play(start: GameState = initialState()) {
     get catches() {
       return catches;
     },
-    wait(ms: number) {
-      now += ms;
-      state = tick(state, now);
-      return game;
-    },
-    /** Cast, wait for the bite and reel in the middle of the window. */
-    catchFish() {
-      now += CAST_GUARD_MS;
-      const waiting = cast(state, now, half);
-      expect(waiting.phase.kind).toBe('waiting');
-      now += MID_WAIT + BITE_WINDOW_MS / 2;
+    /** Cast, hook the bite, fight the fish in, put it in the bucket and walk back. */
+    catchFish(rng: Rng = low) {
+      const waiting = cast(state, now, rng);
+      if (waiting.phase.kind !== 'waiting') throw new Error('the cast did not start');
+      now = waiting.phase.biteAt + 100;
       const before = waiting.caught.minnow + waiting.caught.buttonfish;
-      state = reel(waiting, now);
+      ({ state, now } = fightWell(hook(waiting, now, rng), now));
+      expect(state.lastOutcome?.kind).toBe('caught');
       expect(state.caught.minnow + state.caught.buttonfish).toBe(before + 1);
       catches += 1;
+      ({ state, now } = stowCatch(state, now));
       return game;
     },
-    /** Cast and let the whole bite window go by. */
+    /** Cast and let the whole bite go by. */
     missFish() {
-      now += CAST_GUARD_MS;
-      state = cast(state, now, half);
-      now += MID_WAIT + BITE_WINDOW_MS;
+      state = cast(state, now, low);
+      if (state.phase.kind !== 'waiting') throw new Error('the cast did not start');
+      now = state.phase.biteEndsAt;
       state = tick(state, now);
       return game;
     },
-    sell() {
-      state = sellBasket(state);
+    /** Walk to the stall, serve one customer for each order, and walk back. */
+    sell(...orders: OrderId[]) {
+      ({ state, now } = sellTo(state, now, ...orders));
       return game;
     },
-    order() {
-      state = fillOrder(state);
-      return game;
-    },
-    buy(item: 'stall' | 'rod') {
+    buy(item: PurchaseId) {
       state = buy(state, item);
       return game;
     },
@@ -93,29 +161,88 @@ function play(start: GameState = initialState()) {
   return game;
 }
 
+/**
+ * A whole game against the customers as they really come, played sensibly:
+ * fish until the bucket is worth the next purchase, then stand at the stall
+ * and sell. A sale is sensible when it gets full value, so with the stall
+ * open the minnows are kept for the two-minnow order.
+ */
+function playRoute(first: PurchaseId, seed: number) {
+  const rng = seeded(seed);
+  const second: PurchaseId = first === 'stall' ? 'rod' : 'stall';
+  let state = rollCrowd(initialState(0), rng);
+  let now = 0;
+  let catches = 0;
+  const walk = (place: PlaceId): void => {
+    ({ state, now } = goTo(state, place, now));
+  };
+  /** What the bucket fetches from customers who pay full value. */
+  const worth = (): number =>
+    state.basket.buttonfish * FISH_PRICE.buttonfish +
+    (state.hasStall
+      ? Math.floor(state.basket.minnow / STALL_ORDER.minnows) * STALL_ORDER.pays
+      : state.basket.minnow * FISH_PRICE.minnow);
+  const sensible = (order: OrderId): boolean => order !== 'minnow' || !state.hasStall;
+
+  while (!(owns(state, 'stall') && owns(state, 'rod'))) {
+    if (now > 600_000) throw new Error('the game took more than ten minutes');
+    const next = owns(state, first) ? second : first;
+    if (canBuy(state, next)) {
+      state = buy(state, next);
+      continue;
+    }
+    if (state.coins + worth() < PURCHASE_COST[next]) {
+      // Fish: cast, hook a quarter of a second into the bite, fight, stow.
+      if (standingAt(state) !== 'edge') walk('edge');
+      state = rollCrowd(cast(state, now, rng), rng);
+      if (state.phase.kind !== 'waiting') throw new Error('the cast did not start');
+      now = state.phase.biteAt + 250;
+      ({ state, now } = fightWell(hook(state, now, rng), now));
+      if (state.lastOutcome?.kind !== 'caught') continue;
+      catches += 1;
+      walk('bucket');
+      state = stow(state, now);
+      continue;
+    }
+    // Sell: wait at the stall for a customer who pays full value.
+    if (standingAt(state) !== 'stall') walk('stall');
+    const shown = shownAction(state, now);
+    const customer = state.crowd.queue.find((each) => each.id === shown.customer);
+    if (shown.kind === 'sell' && shown.ready && customer && sensible(customer.order)) {
+      state = press(state, shown, now, rng);
+    } else {
+      now += 100;
+      state = tick(state, now);
+    }
+  }
+  return { state, catches, now };
+}
+
 describe('prices', () => {
   it('match the issue', () => {
     expect(FISH_PRICE).toEqual({ minnow: 2, buttonfish: 3 });
     expect(PURCHASE_COST).toEqual({ stall: 6, rod: 6 });
     expect(STALL_ORDER).toEqual({ minnows: 2, pays: 6 });
-    expect(BITE_WINDOW_MS).toBe(2000);
   });
 });
 
 describe('starting out', () => {
-  it('starts with nothing, at the near spot, with the deep spot locked', () => {
+  it('starts with nothing, at the edge of the dock, with the deep spot locked', () => {
     const state = initialState();
     expect(state.coins).toBe(0);
     expect(state.basket).toEqual({ minnow: 0, buttonfish: 0 });
+    expect(state.best).toEqual({ minnow: 0, buttonfish: 0 });
     expect(state.hasStall).toBe(false);
     expect(state.hasRod).toBe(false);
     expect(state.spot).toBe('near');
+    expect(state.carrying).toBeNull();
+    expect(standingAt(state)).toBe('edge');
     expect(isSpotOpen(state, 'near')).toBe(true);
     expect(isSpotOpen(state, 'deep')).toBe(false);
   });
 
   it('earns six coins from the first three minnows', () => {
-    const game = play().catchFish().catchFish().catchFish().sell();
+    const game = play().catchFish().catchFish().catchFish().sell('minnow', 'minnow', 'minnow');
     expect(game.state.coins).toBe(6);
     expect(game.catches).toBe(3);
     expect(canBuy(game.state, 'stall')).toBe(true);
@@ -125,11 +252,16 @@ describe('starting out', () => {
 
 describe('both purchase orders from zero coins', () => {
   it('Fish Stall first: both purchases after five catches, using the stall order', () => {
-    const game = play().catchFish().catchFish().catchFish().sell().buy('stall');
+    const game = play()
+      .catchFish()
+      .catchFish()
+      .catchFish()
+      .sell('minnow', 'minnow', 'minnow')
+      .buy('stall');
     expect(game.state.hasStall).toBe(true);
     expect(game.state.coins).toBe(0);
 
-    game.catchFish().catchFish().order();
+    game.catchFish().catchFish().sell('pair');
     expect(game.state.coins).toBe(6);
     game.buy('rod');
 
@@ -141,7 +273,12 @@ describe('both purchase orders from zero coins', () => {
   });
 
   it('Longer Rod first: both purchases after five catches, using the deep spot', () => {
-    const game = play().catchFish().catchFish().catchFish().sell().buy('rod');
+    const game = play()
+      .catchFish()
+      .catchFish()
+      .catchFish()
+      .sell('minnow', 'minnow', 'minnow')
+      .buy('rod');
     expect(game.state.hasRod).toBe(true);
     expect(game.state.coins).toBe(0);
     // The new option is selected for the player.
@@ -149,7 +286,7 @@ describe('both purchase orders from zero coins', () => {
 
     game.catchFish().catchFish();
     expect(game.state.basket).toEqual({ minnow: 0, buttonfish: 2 });
-    game.sell();
+    game.sell('buttonfish', 'buttonfish');
     expect(game.state.coins).toBe(6);
     game.buy('stall');
 
@@ -159,271 +296,1120 @@ describe('both purchase orders from zero coins', () => {
     expect(game.state.coins).toBe(0);
   });
 
+  // The two tests above put each customer at the counter. These two play
+  // against the customers as they really come, for many different games.
+  const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
+
+  it('Fish Stall first, with customers as they come: still five catches', () => {
+    const times: number[] = [];
+    for (const seed of SEEDS) {
+      const game = playRoute('stall', seed);
+      expect(game.catches).toBe(5);
+      expect(game.state).toMatchObject({ hasStall: true, hasRod: true, coins: 0, ordersFilled: 1 });
+      expect(game.state.basket).toEqual({ minnow: 0, buttonfish: 0 });
+      times.push(game.now);
+    }
+    // The whole game, waiting for customers included, fits in five minutes.
+    expect(Math.max(...times)).toBeLessThan(300_000);
+    console.info(`stall first: ${report(times)}`);
+  });
+
+  it('Longer Rod first, with customers as they come: still five catches', () => {
+    const times: number[] = [];
+    for (const seed of SEEDS) {
+      const game = playRoute('rod', seed);
+      expect(game.catches).toBe(5);
+      expect(game.state).toMatchObject({ hasStall: true, hasRod: true, coins: 0, ordersFilled: 0 });
+      expect(game.state.caught).toEqual({ minnow: 3, buttonfish: 2 });
+      times.push(game.now);
+    }
+    expect(Math.max(...times)).toBeLessThan(300_000);
+    console.info(`rod first: ${report(times)}`);
+  });
+
+  function report(times: number[]): string {
+    const seconds = times.map((ms) => Math.round(ms / 1000)).sort((a, b) => a - b);
+    const middle = seconds[Math.floor(seconds.length / 2)] ?? 0;
+    return `both purchases in ${seconds[0]} to ${seconds[seconds.length - 1]} s, median ${middle} s, over ${seconds.length} games`;
+  }
+
   it('cannot buy without the coins, or buy the same thing twice', () => {
-    const poor = play().catchFish().catchFish().sell();
+    const poor = play().catchFish().catchFish().sell('minnow', 'minnow');
     expect(poor.state.coins).toBe(4);
     expect(buy(poor.state, 'stall')).toBe(poor.state);
     expect(buy(poor.state, 'rod')).toBe(poor.state);
 
-    const rich = { ...initialState(), coins: 20 };
+    const rich = fresh({ coins: 20 });
     const once = buy(rich, 'stall');
     expect(once.coins).toBe(14);
     expect(buy(once, 'stall')).toBe(once);
   });
 });
 
-describe('casting and reeling', () => {
-  it('waits a random time inside the allowed range', () => {
-    expect(rollWaitMs(() => 0)).toBe(WAIT_MIN_MS);
-    expect(rollWaitMs(() => 0.999999)).toBeLessThanOrEqual(WAIT_MAX_MS);
-    expect(rollWaitMs(() => 0.5)).toBe(MID_WAIT);
-    // A broken random source cannot push the wait out of range.
-    expect(rollWaitMs(() => -3)).toBe(WAIT_MIN_MS);
-    expect(rollWaitMs(() => 7)).toBe(WAIT_MAX_MS);
-    expect(rollWaitMs(() => Number.NaN)).toBe(WAIT_MIN_MS);
+/** The wait of a cast made at time 0. */
+function waitOf(start: GameState, rng: Rng): WaitingPhase {
+  const waiting = cast(start, 0, rng);
+  if (waiting.phase.kind !== 'waiting') throw new Error('the cast did not start');
+  return waiting.phase;
+}
+
+describe('the wait', () => {
+  it('with the lowest rolls nothing comes but the bite', () => {
+    expect(rollCast(low, 'minnow', 'full')).toEqual({
+      visitors: [],
+      bites: true,
+      biteAfter: FIRST_MOVE_MS[0],
+      hookWindow: HOOK_WINDOW_MS.minnow,
+    });
   });
 
-  it('is deterministic for a given random source and clock', () => {
-    const a = cast(initialState(), 1000, () => 0.25);
-    const b = cast(initialState(), 1000, () => 0.25);
-    expect(a).toEqual(b);
-    expect(a.phase).toEqual({ kind: 'waiting', castAt: 1000, biteAt: 1000 + 1700 });
+  it('the highest rolls give the most visitors, the longest stays and no bite', () => {
+    const longest = rollCast(() => 0.999999, 'buttonfish', 'full');
+    // Three things drift through, then a fish looks and leaves.
+    expect(longest.visitors).toHaveLength(MAX_VISITORS.buttonfish + 1);
+    expect(longest.visitors.map((each) => each.kind)).toEqual(['thing', 'thing', 'thing', 'fish']);
+    expect(longest.visitors[0]?.from).toBe(FIRST_MOVE_MS[1]);
+    expect(longest.bites).toBe(false);
+    expect(longest.biteAfter).toBe(
+      FIRST_MOVE_MS[1] +
+        MAX_VISITORS.buttonfish * (VISIT_MS.thing[1] + BETWEEN_VISITS_MS[1]) +
+        VISIT_MS.fish[0] +
+        BETWEEN_VISITS_MS[0],
+    );
+    expect(longest.hookWindow).toBe(HOOK_WINDOW_MS.buttonfish);
+    expect(rollCast(() => 0.9, 'minnow', 'full').visitors).toHaveLength(MAX_VISITORS.minnow);
   });
 
-  it('the bobber dips at the bite time and the window lasts two seconds', () => {
-    const waiting = cast(initialState(), 0, half);
-    expect(tick(waiting, MID_WAIT - 1).phase.kind).toBe('waiting');
-    const biting = tick(waiting, MID_WAIT);
+  it('a minnow cast has fewer visitors and a longer bite than a Buttonfish cast', () => {
+    expect(MAX_VISITORS.minnow).toBeLessThan(MAX_VISITORS.buttonfish);
+    expect(HOOK_WINDOW_MS.minnow).toBeGreaterThan(HOOK_WINDOW_MS.buttonfish);
+  });
+
+  it('visitors come one at a time, with empty water between them and before the bite', () => {
+    const kinds = new Set<string>();
+    for (let seed = 1; seed <= 200; seed += 1) {
+      const rolled = rollCast(seeded(seed), 'buttonfish', 'full');
+      let free = FIRST_MOVE_MS[0];
+      for (const each of rolled.visitors) {
+        kinds.add(each.kind);
+        expect(each.from).toBeGreaterThanOrEqual(free);
+        const [shortest, longest] = VISIT_MS[each.kind];
+        expect(each.to - each.from).toBeGreaterThanOrEqual(shortest);
+        expect(each.to - each.from).toBeLessThanOrEqual(longest);
+        // Whatever it does to the bobber, it does while it is in the circle.
+        if (each.dip) {
+          expect(each.dip.from).toBeGreaterThan(each.from);
+          expect(each.dip.to).toBeLessThan(each.to);
+          expect(each.dip.to).toBeGreaterThan(each.dip.from);
+        }
+        free = each.to + BETWEEN_VISITS_MS[0];
+      }
+      expect(rolled.biteAfter).toBeGreaterThanOrEqual(free);
+      const last = rolled.visitors[rolled.visitors.length - 1];
+      if (last) expect(rolled.biteAfter - last.to).toBeLessThanOrEqual(BETWEEN_VISITS_MS[1]);
+    }
+    expect(kinds).toEqual(new Set(['fish', 'tiddler', 'thing']));
+    // The fish that bites has time to swim in after the last visitor has gone.
+    expect(BETWEEN_VISITS_MS[0]).toBeGreaterThanOrEqual(APPROACH_MS);
+    expect(FIRST_MOVE_MS[0] - APPROACH_MS).toBeGreaterThanOrEqual(HOOK_SETTLE_MS);
+  });
+
+  it('a broken random source cannot push the wait out of range', () => {
+    for (const bad of [-3, 7, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const rolled = rollCast(() => bad, 'buttonfish', 'full');
+      expect(rolled.visitors.length).toBeLessThanOrEqual(MAX_VISITORS.buttonfish + 1);
+      expect(rolled.biteAfter).toBeGreaterThanOrEqual(FIRST_MOVE_MS[0]);
+      expect(rolled.biteAfter).toBeLessThanOrEqual(
+        FIRST_MOVE_MS[1] +
+          MAX_VISITORS.buttonfish * (VISIT_MS.thing[1] + BETWEEN_VISITS_MS[1]) +
+          VISIT_MS.fish[0] +
+          BETWEEN_VISITS_MS[0],
+      );
+    }
+  });
+
+  it('a cast rolls the whole wait up front', () => {
+    const waiting = cast(seasoned(), 1000, half);
+    // `half` gives one tiddler, in the middle of every range. It nibbles two
+    // fifths of the way through its visit. Then the middle gap, then the bite.
+    const from = 1000 + (FIRST_MOVE_MS[0] + FIRST_MOVE_MS[1]) / 2;
+    const lasts = (VISIT_MS.tiddler[0] + VISIT_MS.tiddler[1]) / 2;
+    const nibbleAt = from + lasts * 0.4;
+    const biteAt = from + lasts + (BETWEEN_VISITS_MS[0] + BETWEEN_VISITS_MS[1]) / 2;
+    expect(waiting.phase).toEqual({
+      kind: 'waiting',
+      castAt: 1000,
+      fish: 'minnow',
+      visitors: [
+        {
+          kind: 'tiddler',
+          thing: null,
+          from,
+          to: from + lasts,
+          dip: { how: 'nibble', from: nibbleAt, to: nibbleAt + NIBBLE_MS },
+        },
+      ],
+      bites: true,
+      biteAt,
+      biteEndsAt: biteAt + HOOK_WINDOW_MS.minnow,
+    });
+  });
+
+  it('the same dice give the same visitors', () => {
+    for (const seed of [3, 14, 159]) {
+      expect(cast(deep(), 500, seeded(seed))).toEqual(cast(deep(), 500, seeded(seed)));
+    }
+    expect(waitOf(deep(), seeded(3))).not.toEqual(waitOf(deep(), seeded(4)));
+  });
+
+  it('a thing that is not a fish drifts through and bumps the bobber half way', () => {
+    THINGS.forEach((thing, index) => {
+      const variety = (index + 0.5) / THINGS.length;
+      const wait = waitOf(seasoned(), castDice('minnow', [['thing', variety]]));
+      const [only] = wait.visitors;
+      const from = FIRST_MOVE_MS[0];
+      const middle = from + VISIT_MS.thing[0] / 2;
+      expect(only).toEqual({
+        kind: 'thing',
+        thing,
+        from,
+        to: from + VISIT_MS.thing[0],
+        dip: { how: 'bump', from: middle - NIBBLE_MS / 2, to: middle + NIBBLE_MS / 2 },
+      });
+    });
+    expect(THINGS).toEqual(['leaf', 'boot', 'bottle', 'crab']);
+  });
+
+  it('a tiddler nibbles, and some pull the bobber right under', () => {
+    const nibbler = waitOf(seasoned(), castDice('minnow', [['tiddler', 0.59]])).visitors[0];
+    expect(nibbler?.kind).toBe('tiddler');
+    expect(nibbler?.dip?.how).toBe('nibble');
+    expect((nibbler?.dip?.to ?? 0) - (nibbler?.dip?.from ?? 0)).toBe(NIBBLE_MS);
+
+    const tugger = waitOf(seasoned(), castDice('minnow', [['tiddler', 0.6]])).visitors[0];
+    expect(tugger?.dip?.how).toBe('under');
+    expect((tugger?.dip?.to ?? 0) - (tugger?.dip?.from ?? 0)).toBe(TIDDLER_UNDER_MS);
+    // It goes for the bait two fifths of the way through its visit.
+    expect(tugger?.dip?.from).toBe(FIRST_MOVE_MS[0] + VISIT_MS.tiddler[0] * 0.4);
+  });
+
+  it('not all fish bite: some circle and swim off, with or without a sniff at the bait', () => {
+    const looks = waitOf(seasoned(), castDice('minnow', [['fish', 0.49]])).visitors[0];
+    expect(looks).toMatchObject({ kind: 'fish', thing: null, dip: null });
+    const sniffs = waitOf(seasoned(), castDice('minnow', [['fish', 0.5]])).visitors[0];
+    expect(sniffs?.dip?.how).toBe('nibble');
+  });
+
+  it('the bobber says what is at the bait, and the state does not change until the bite', () => {
+    const waiting = cast(seasoned(), 0, castDice('minnow', [['thing'], ['tiddler', 0.9]]));
+    const wait = waiting.phase;
+    if (wait.kind !== 'waiting') throw new Error('not waiting');
+    const [thing, tiddler] = wait.visitors;
+    if (!thing?.dip || !tiddler?.dip) throw new Error('the visitors did not come');
+
+    expect(visitorAt(wait, thing.from - 1)).toBeNull();
+    expect(visitorAt(wait, thing.from)).toBe(thing);
+    expect(visitorAt(wait, thing.to - 1)).toBe(thing);
+    expect(visitorAt(wait, thing.to)).toBeNull();
+    expect(visitorAt(wait, tiddler.from)).toBe(tiddler);
+
+    expect(dipAt(wait, thing.from)).toBeNull();
+    expect(dipAt(wait, thing.dip.from)).toBe('bump');
+    expect(dipAt(wait, thing.dip.to - 1)).toBe('bump');
+    expect(dipAt(wait, thing.dip.to)).toBeNull();
+    expect(dipAt(wait, tiddler.dip.from)).toBe('under');
+    expect(dipAt(wait, tiddler.dip.to)).toBeNull();
+
+    // Visitors are not bites: the state stays as it is.
+    expect(tick(waiting, thing.dip.from + 10)).toBe(waiting);
+    expect(tick(waiting, tiddler.dip.from + 10)).toBe(waiting);
+    expect(tick(waiting, wait.biteAt - 1)).toBe(waiting);
+
+    const biting = tick(waiting, wait.biteAt);
     expect(biting.phase).toEqual({
       kind: 'biting',
-      biteAt: MID_WAIT,
-      endsAt: MID_WAIT + BITE_WINDOW_MS,
+      castAt: 0,
+      fish: 'minnow',
+      biteAt: wait.biteAt,
+      endsAt: wait.biteEndsAt,
     });
-    expect(tick(biting, MID_WAIT + BITE_WINDOW_MS - 1).phase.kind).toBe('biting');
-    expect(tick(biting, MID_WAIT + BITE_WINDOW_MS).phase.kind).toBe('idle');
+    expect(dipAt(biting.phase, wait.biteAt)).toBe('under');
+    expect(visitorAt(biting.phase, wait.biteAt)).toBeNull();
+    expect(tick(biting, wait.biteEndsAt - 1)).toBe(biting);
+    expect(tick(biting, wait.biteEndsAt).phase.kind).toBe('idle');
   });
 
-  it('catches at the first and the last moment of the window', () => {
-    const waiting = cast(initialState(), 0, half);
-    expect(reel(waiting, MID_WAIT).basket.minnow).toBe(1);
-    expect(reel(waiting, MID_WAIT + BITE_WINDOW_MS - 1).basket.minnow).toBe(1);
+  it('on some casts no fish bites, and the cast runs out', () => {
+    const waiting = cast(seasoned(), 0, castDice('minnow', [['thing']], false));
+    const wait = waiting.phase;
+    if (wait.kind !== 'waiting') throw new Error('not waiting');
+    expect(wait.bites).toBe(false);
+    // After the thing, a fish comes to look and swims off without a nibble.
+    expect(wait.visitors.map((each) => each.kind)).toEqual(['thing', 'fish']);
+    const looker = wait.visitors[1];
+    expect(looker?.dip).toBeNull();
+    expect(wait.biteAt).toBe((looker?.to ?? 0) + BETWEEN_VISITS_MS[0]);
+
+    expect(tick(waiting, wait.biteAt - 1)).toBe(waiting);
+    const over = tick(waiting, wait.biteAt);
+    expect(over.phase).toEqual({ kind: 'idle' });
+    expect(over.lastOutcome).toEqual({ kind: 'missed', at: wait.biteAt, why: 'nothing' });
+    // A late clock reading gives the same miss, and nothing bites afterwards.
+    expect(tick(waiting, wait.biteAt + 60_000)).toEqual(over);
+    // The player can cast again at once.
+    expect(canCast(over, wait.biteAt)).toBe(true);
   });
 
-  it('reeling before the bite does nothing, so a double tap on Cast is harmless', () => {
-    const waiting = cast(initialState(), 0, half);
-    expect(reel(waiting, 10)).toBe(waiting);
-    expect(cast(waiting, 10, half)).toBe(waiting);
-    // The fish can still be caught afterwards.
-    expect(reel(waiting, MID_WAIT + 100).basket.minnow).toBe(1);
+  it('most casts end in a bite', () => {
+    let none = 0;
+    for (let seed = 1; seed <= 2000; seed += 1) {
+      if (!rollCast(seeded(seed), 'minnow', 'full').bites) none += 1;
+    }
+    expect(none / 2000).toBeGreaterThan(NO_BITE_CHANCE / 2);
+    expect(none / 2000).toBeLessThan(NO_BITE_CHANCE * 1.5);
   });
 
-  it('reeling after the window is a miss, not a catch', () => {
-    const waiting = cast(initialState(), 0, half);
-    const late = reel(waiting, MID_WAIT + BITE_WINDOW_MS);
-    expect(late.basket.minnow).toBe(0);
+  it('until the first catch nothing comes but the fish, and it bites for longer', () => {
+    const start = fresh();
+    expect(isBeginner(start)).toBe(true);
+    expect(isBeginner(seasoned())).toBe(false);
+    expect(castLevel(start)).toBe('first');
+
+    for (const always of [0, 0.5, 0.999999]) {
+      const rolled = rollCast(() => always, 'minnow', 'first');
+      expect(rolled.visitors).toEqual([]);
+      expect(rolled.bites).toBe(true);
+      expect(rolled.hookWindow).toBe(BEGINNER_HOOK_WINDOW_MS);
+    }
+    expect(BEGINNER_HOOK_WINDOW_MS).toBeGreaterThan(HOOK_WINDOW_MS.minnow);
+
+    const waiting = cast(start, 0, low);
+    expect(waiting.phase).toMatchObject({
+      visitors: [],
+      biteAt: BITE,
+      biteEndsAt: BITE + BEGINNER_HOOK_WINDOW_MS,
+    });
+  });
+
+  it('the next few casts are gentle: one visitor at most, never a tug, always a bite', () => {
+    const one = fresh({ caught: { minnow: 1, buttonfish: 0 } });
+    const two = fresh({ caught: { minnow: 1, buttonfish: 1 } });
+    const three = fresh({ caught: { minnow: 2, buttonfish: 1 } });
+    expect(castLevel(one)).toBe('early');
+    expect(castLevel(two)).toBe('early');
+    expect(castLevel(three)).toBe('full');
+    expect(FULL_CASTS_FROM).toBe(3);
+
+    let visited = 0;
+    for (let seed = 1; seed <= 300; seed += 1) {
+      const rolled = rollCast(seeded(seed), 'buttonfish', 'early');
+      expect(rolled.visitors.length).toBeLessThanOrEqual(EARLY_MAX_VISITORS);
+      expect(rolled.bites).toBe(true);
+      expect(rolled.hookWindow).toBe(HOOK_WINDOW_MS.buttonfish);
+      for (const each of rolled.visitors) expect(each.dip?.how).not.toBe('under');
+      visited += rolled.visitors.length;
+    }
+    // Visitors do come, so the player meets them before the casts get busy.
+    expect(visited).toBeGreaterThan(100);
+    // The level comes from the catches, so a cast picks it up by itself.
+    expect(waitOf(one, () => 0.999999).visitors).toHaveLength(1);
+    expect(waitOf(three, () => 0.9).visitors).toHaveLength(MAX_VISITORS.minnow);
+  });
+});
+
+describe('hooking', () => {
+  // `half`: one tiddler that nibbles, then the bite.
+  const waiting = cast(seasoned(), 0, half);
+  if (waiting.phase.kind !== 'waiting') throw new Error('not waiting');
+  const { visitors, biteAt, biteEndsAt } = waiting.phase;
+  const tiddler = visitors[0];
+  const nibbleAt = tiddler?.dip?.from ?? 0;
+
+  it('a strike while a proper fish has the bobber under hooks it and starts the fight', () => {
+    for (const at of [biteAt, biteAt + 400, biteEndsAt - 1]) {
+      const after = hook(waiting, at, low);
+      expect(after.phase).toMatchObject({
+        kind: 'fighting',
+        fish: 'minnow',
+        hookedAt: at,
+        since: at,
+        distance: FIGHT_START,
+        tension: 0,
+        holding: false,
+        gentle: false,
+      });
+      // Hooking is not catching: the cat has nothing in its paw yet.
+      expect(after.carrying).toBeNull();
+      expect(after.basket.minnow).toBe(0);
+      expect(after.lastOutcome).toBeNull();
+    }
+  });
+
+  it('a strike before anything has come scares the fish off', () => {
+    const after = hook(waiting, 1000, low);
+    expect(after.phase).toEqual({ kind: 'idle' });
+    expect(after.lastOutcome).toEqual({ kind: 'missed', at: 1000, why: 'spooked' });
+  });
+
+  it("a strike at a tiddler's nibble hooks the tiddler: too small", () => {
+    const after = hook(waiting, nibbleAt + 150, low);
+    expect(after.phase).toEqual({ kind: 'idle' });
+    expect(after.lastOutcome).toEqual({ kind: 'missed', at: nibbleAt + 150, why: 'small' });
+    // Nothing was caught.
+    expect(after.carrying).toBeNull();
+    expect(after.caught).toEqual(waiting.caught);
+  });
+
+  it('a strike while the tiddler is only near scares it off', () => {
+    const before = hook(waiting, (tiddler?.from ?? 0) + 50, low);
+    expect(before.lastOutcome).toMatchObject({ why: 'spooked' });
+    const after = hook(waiting, (tiddler?.dip?.to ?? 0) + 50, low);
+    expect(after.lastOutcome).toMatchObject({ why: 'spooked' });
+  });
+
+  it('a tiddler that pulls the bobber right under is still too small', () => {
+    const tugged = cast(seasoned(), 0, castDice('minnow', [['tiddler', 0.9]]));
+    const dip = waitOf(seasoned(), castDice('minnow', [['tiddler', 0.9]])).visitors[0]?.dip;
+    expect(dip?.how).toBe('under');
+    const after = hook(tugged, (dip?.from ?? 0) + 100, low);
+    expect(after.phase).toEqual({ kind: 'idle' });
+    expect(after.lastOutcome).toEqual({ kind: 'missed', at: (dip?.from ?? 0) + 100, why: 'small' });
+  });
+
+  it('a strike with a thing in the circle snags it, whatever the bobber is doing', () => {
+    THINGS.forEach((thing, index) => {
+      const dice = () => castDice('minnow', [['thing', (index + 0.5) / THINGS.length]]);
+      const start = cast(seasoned(), 0, dice());
+      const drifting = waitOf(seasoned(), dice()).visitors[0];
+      if (!drifting?.dip) throw new Error('nothing drifted in');
+      for (const at of [drifting.from, drifting.dip.from + 10, drifting.to - 1]) {
+        const after = hook(start, at, low);
+        expect(after.phase).toEqual({ kind: 'idle' });
+        expect(after.lastOutcome).toEqual({ kind: 'missed', at, why: 'snag', thing });
+      }
+      // Once it has drifted out, a strike only scares the fish.
+      expect(hook(start, drifting.to, low).lastOutcome).toMatchObject({ why: 'spooked' });
+    });
+  });
+
+  it('a strike at a fish that only looks scares it off, sniff or no sniff', () => {
+    for (const variety of [0, 0.9]) {
+      const dice = () => castDice('minnow', [['fish', variety]]);
+      const start = cast(seasoned(), 0, dice());
+      const looker = waitOf(seasoned(), dice()).visitors[0];
+      const at = looker?.dip ? looker.dip.from + 10 : (looker?.from ?? 0) + 700;
+      expect(hook(start, at, low).lastOutcome).toEqual({ kind: 'missed', at, why: 'spooked' });
+    }
+  });
+
+  it('a strike while the fish that will bite swims in is too soon', () => {
+    const after = hook(waiting, biteAt - 1, low);
+    expect(after.lastOutcome).toEqual({ kind: 'missed', at: biteAt - 1, why: 'spooked' });
+  });
+
+  it('a tiddler and a snag keep the bucket and the coins, and count as no catch', () => {
+    const rich = seasoned({ coins: 4, basket: { minnow: 1, buttonfish: 0 } });
+    const small = hook(cast(rich, 0, half), nibbleAt + 10, low);
+    const snag = hook(cast(rich, 0, castDice('minnow', [['thing']])), FIRST_MOVE_MS[0] + 10, low);
+    for (const after of [small, snag]) {
+      expect(after.coins).toBe(4);
+      expect(after.basket).toEqual(rich.basket);
+      expect(after.caught).toEqual(rich.caught);
+      expect(after.best).toEqual(rich.best);
+      expect(after.carrying).toBeNull();
+    }
+    expect(snag.lastOutcome).toMatchObject({ why: 'snag', thing: 'leaf' });
+  });
+
+  it('the cat takes a moment to let a tiddler or a snag go before it can cast again', () => {
+    const small = hook(waiting, nibbleAt + 10, low);
+    const at = nibbleAt + 10;
+    expect(canCast(small, at)).toBe(false);
+    expect(shownAction(small, at)).toEqual({ kind: 'cast', ready: false });
+    expect(shownAction(small, at + RELEASE_MS - 1)).toEqual({ kind: 'cast', ready: false });
+    expect(cast(small, at + RELEASE_MS - 1, low)).toBe(small);
+    expect(press(small, CAST, at + RELEASE_MS - 1, low)).toBe(small);
+    expect(shownAction(small, at + RELEASE_MS)).toEqual({ kind: 'cast', ready: true });
+    expect(cast(small, at + RELEASE_MS, low).phase.kind).toBe('waiting');
+
+    const snag = hook(cast(seasoned(), 0, castDice('minnow', [['thing']])), 1600, low);
+    expect(canCast(snag, 1600 + RELEASE_MS - 1)).toBe(false);
+    expect(canCast(snag, 1600 + RELEASE_MS)).toBe(true);
+
+    // After any other miss Cast is ready at once.
+    const spooked = hook(waiting, 1000, low);
+    expect(shownAction(spooked, 1000)).toEqual({ kind: 'cast', ready: true });
+  });
+
+  it('with no strike the bite runs out and the fish gets away', () => {
+    const after = tick(waiting, biteEndsAt);
+    expect(after.phase).toEqual({ kind: 'idle' });
+    expect(after.lastOutcome).toEqual({ kind: 'missed', at: biteEndsAt, why: 'away' });
+  });
+
+  it('a strike after the bite has run out is a miss, not a hook', () => {
+    const late = hook(waiting, biteEndsAt, low);
     expect(late.phase.kind).toBe('idle');
-    expect(late.lastOutcome).toEqual({ kind: 'missed', at: MID_WAIT + BITE_WINDOW_MS });
+    expect(late.lastOutcome).toEqual({ kind: 'missed', at: biteEndsAt, why: 'away' });
   });
 
   it('a very late clock reading resolves the cast as one miss', () => {
-    const waiting = cast(initialState(), 0, half);
     const later = tick(waiting, 60_000);
     expect(later.phase.kind).toBe('idle');
-    expect(later.lastOutcome?.kind).toBe('missed');
+    expect(later.lastOutcome).toEqual({ kind: 'missed', at: biteEndsAt, why: 'away' });
     expect(tick(later, 120_000)).toBe(later);
   });
 
-  it('a second tap straight after a catch does not cast again', () => {
-    const waiting = cast(initialState(), 0, half);
-    const caught = reel(waiting, MID_WAIT + 50);
-    const at = MID_WAIT + 50;
-    expect(canCast(caught, at + 100)).toBe(false);
-    expect(cast(caught, at + 100, half)).toBe(caught);
-    expect(reel(caught, at + 100)).toBe(caught);
-    expect(cast(caught, at + CAST_GUARD_MS, half).phase.kind).toBe('waiting');
+  it('a double tap on Cast does not scare the fish: Hook waits for the bobber to land', () => {
+    expect(hook(waiting, HOOK_SETTLE_MS - 1, low)).toBe(waiting);
+    expect(cast(waiting, 10, low)).toBe(waiting);
+    // The fish can still be hooked afterwards.
+    expect(hook(waiting, biteAt + 10, low).phase.kind).toBe('fighting');
+  });
+
+  it('a strike with no line in the water does nothing', () => {
+    const idle = seasoned();
+    expect(hook(idle, 100, low)).toBe(idle);
+  });
+
+  it('a second strike during the fight does nothing', () => {
+    const fight = hook(waiting, biteAt + 10, low);
+    expect(hook(fight, biteAt + 20, low)).toBe(fight);
+  });
+
+  it('rolls the size and the pulls at the hook', () => {
+    const small = fighting(hook(waiting, biteAt, low));
+    expect(small.sizeCm).toBe(SIZE_CM.minnow[0]);
+    expect(small.pulls).toHaveLength(PULLS_ROLLED);
+    expect(small.pulls[0]).toEqual({
+      from: biteAt + FIGHT.minnow.firstPullMs[0],
+      to: biteAt + FIGHT.minnow.firstPullMs[0] + FIGHT.minnow.pullMs[0],
+    });
+    const big = fighting(hook(waiting, biteAt, () => 0.999999));
+    expect(big.sizeCm).toBe(SIZE_CM.minnow[1]);
+  });
+});
+
+describe('fish sizes and pulls', () => {
+  it('sizes stay inside the range for the fish, and big ones are rare', () => {
+    for (const fish of ['minnow', 'buttonfish'] as const) {
+      const [min, max] = SIZE_CM[fish];
+      expect(rollSizeCm(low, fish)).toBe(min);
+      expect(rollSizeCm(() => 0.999999, fish)).toBe(max);
+      expect(rollSizeCm(half, fish)).toBeLessThan((min + max) / 2);
+      expect(rollSizeCm(() => Number.NaN, fish)).toBe(min);
+    }
+  });
+
+  it('pulls come in order with calm water between them', () => {
+    const pulls = rollPulls(rolls(0.2, 0.9, 0.1, 0.5, 0.7, 0.3), FIGHT.buttonfish, 5000);
+    expect(pulls).toHaveLength(PULLS_ROLLED);
+    expect(pulls[0]?.from).toBeGreaterThanOrEqual(5000 + FIGHT.buttonfish.firstPullMs[0]);
+    for (let i = 0; i < pulls.length; i += 1) {
+      const pull = pulls[i];
+      const next = pulls[i + 1];
+      if (!pull) continue;
+      expect(pull.to - pull.from).toBeGreaterThanOrEqual(FIGHT.buttonfish.pullMs[0]);
+      expect(pull.to - pull.from).toBeLessThanOrEqual(FIGHT.buttonfish.pullMs[1]);
+      if (next) expect(next.from - pull.to).toBeGreaterThanOrEqual(FIGHT.buttonfish.calmMs[0]);
+    }
+  });
+
+  it('a Buttonfish is heavier on the line and pulls longer and more often than a minnow', () => {
+    // Reeling it loads the line three times as fast, pull or no pull.
+    expect(FIGHT.buttonfish.strainPerS).toBeGreaterThan(FIGHT.minnow.strainPerS * 3);
+    // A pull still loads the line faster than calm water does, for both.
+    expect(FIGHT.buttonfish.pullStrainPerS).toBeGreaterThan(FIGHT.buttonfish.strainPerS * 2);
+    expect(FIGHT.minnow.pullStrainPerS).toBeGreaterThan(FIGHT.minnow.strainPerS * 2);
+    // Held through the longest calm and a quarter of a second of pull, the
+    // line is at breaking point: there is nothing to spare for a slow hand.
+    const longestCalm = (FIGHT.buttonfish.calmMs[1] - 250) / 1000;
+    expect(
+      longestCalm * FIGHT.buttonfish.strainPerS + 0.25 * FIGHT.buttonfish.pullStrainPerS,
+    ).toBeGreaterThan(1);
+    // A minnow leaves plenty.
+    expect(
+      ((FIGHT.minnow.calmMs[1] - 250) / 1000) * FIGHT.minnow.strainPerS +
+        0.25 * FIGHT.minnow.pullStrainPerS,
+    ).toBeLessThan(0.75);
+    expect(FIGHT.buttonfish.pullPerS).toBeGreaterThan(FIGHT.minnow.pullPerS);
+    expect(FIGHT.buttonfish.calmMs[1]).toBeLessThan(FIGHT.minnow.calmMs[1]);
+    expect(FIGHT.buttonfish.pullMs[1]).toBeGreaterThan(FIGHT.minnow.pullMs[1]);
+    expect(GENTLE_FIGHT.pullStrainPerS).toBeLessThan(FIGHT.minnow.pullStrainPerS);
+    expect(GENTLE_FIGHT.firstPullMs[0]).toBeGreaterThanOrEqual(FIGHT.minnow.firstPullMs[1]);
+  });
+});
+
+describe('the fight', () => {
+  // A Buttonfish hooked at HOOKED, with every roll at its lowest: it pulls
+  // from 800 to 1400 ms after the hook, rests for 800 ms, and pulls again.
+  const start = hooked(deep());
+  const HOOKED = fighting(start).hookedAt;
+  const tuning = FIGHT.buttonfish;
+  const firstPull = fighting(start).pulls[0] ?? { from: 0, to: 0 };
+
+  it('starts out at the far end with a slack line and the button up', () => {
+    expect(fightAt(fighting(start), HOOKED)).toEqual({
+      distance: FIGHT_START,
+      tension: 0,
+      pulling: false,
+      end: null,
+    });
+    expect(firstPull).toEqual({ from: HOOKED + 800, to: HOOKED + 1400 });
+  });
+
+  it('holding reels the fish in and loads the line', () => {
+    const held = holdStart(start, HOOKED);
+    expect(fighting(held).holding).toBe(true);
+    const reading = fightAt(fighting(held), HOOKED + 500);
+    expect(reading.distance).toBeCloseTo(FIGHT_START - tuning.reelPerS * 0.5);
+    expect(reading.tension).toBeCloseTo(tuning.strainPerS * 0.5);
+    expect(reading.pulling).toBe(false);
+  });
+
+  it('letting go eases the line and lets the fish swim back out slowly', () => {
+    const held = holdStart(start, HOOKED);
+    const let_go = holdEnd(held, HOOKED + 500);
+    expect(fighting(let_go)).toMatchObject({ holding: false, since: HOOKED + 500 });
+    const reading = fightAt(fighting(let_go), HOOKED + 600);
+    expect(reading.distance).toBeCloseTo(
+      FIGHT_START - tuning.reelPerS * 0.5 + tuning.driftPerS * 0.1,
+    );
+    expect(reading.tension).toBeCloseTo(tuning.strainPerS * 0.5 - tuning.easePerS * 0.1);
+    // A slack line stays slack: tension does not go below nothing.
+    expect(fightAt(fighting(let_go), HOOKED + 790).tension).toBe(0);
+  });
+
+  it('during a pull the line loads faster and the fish gains ground', () => {
+    const held = holdStart(start, firstPull.from);
+    const reading = fightAt(fighting(held), firstPull.from + 200);
+    expect(reading.pulling).toBe(true);
+    expect(reading.tension).toBeCloseTo(tuning.pullStrainPerS * 0.2);
+    expect(reading.distance).toBeGreaterThan(fightAt(fighting(held), firstPull.from).distance);
+    expect(tuning.pullStrainPerS).toBeGreaterThan(tuning.strainPerS * 2);
+
+    // With the button up the fish runs further, but the line is safe.
+    const loose = fightAt(fighting(start), firstPull.from + 200);
+    expect(loose.pulling).toBe(true);
+    expect(loose.tension).toBe(0);
+    expect(loose.distance).toBeGreaterThan(reading.distance);
+  });
+
+  it('holding through a pull snaps the line when tension reaches 1', () => {
+    const held = holdStart(start, HOOKED);
+    const tensionAtPull = tuning.strainPerS * 0.8;
+    const snapAt = firstPull.from + ((1 - tensionAtPull) / tuning.pullStrainPerS) * 1000;
+
+    const before = tick(held, snapAt - 1);
+    expect(before).toBe(held);
+    expect(fightAt(fighting(held), snapAt - 1).tension).toBeLessThan(1);
+
+    const after = tick(held, snapAt + 1);
+    expect(after.phase).toEqual({ kind: 'idle' });
+    expect(after.lastOutcome?.kind).toBe('missed');
+    expect(after.lastOutcome).toMatchObject({ why: 'snapped' });
+    expect(after.lastOutcome?.at).toBeCloseTo(snapAt);
+    expect(after.basket).toEqual(start.basket);
+  });
+
+  it('a fish nobody reels swims out of reach and gets away', () => {
+    // Calm 800 ms, pull 600 ms, calm 800 ms, pull 600 ms, calm 800 ms, then
+    // the third pull carries it over the line.
+    const drift = tuning.driftPerS * 0.8;
+    const run = tuning.pullPerS * 0.6;
+    const left = FIGHT_ESCAPE - FIGHT_START - 3 * drift - 2 * run;
+    const escapeAt = HOOKED + 3 * 800 + 2 * 600 + (left / tuning.pullPerS) * 1000;
+
+    expect(tick(start, escapeAt - 1)).toBe(start);
+    expect(fightAt(fighting(start), escapeAt - 1).distance).toBeLessThan(FIGHT_ESCAPE);
+    const after = tick(start, escapeAt + 1);
+    expect(after.phase).toEqual({ kind: 'idle' });
+    expect(after.lastOutcome).toMatchObject({ kind: 'missed', why: 'escaped' });
+    expect(after.lastOutcome?.at).toBeCloseTo(escapeAt);
+  });
+
+  it('reeling the fish all the way in catches it, with its size', () => {
+    const { state, now } = fightWell(start, HOOKED);
+    expect(state.phase).toEqual({ kind: 'idle' });
+    // The fish is in the cat's paw. It is not in the bucket yet.
+    expect(state.carrying).toEqual({ fish: 'buttonfish', sizeCm: SIZE_CM.buttonfish[0] });
+    expect(state.basket).toEqual({ minnow: 0, buttonfish: 0 });
+    expect(state.caught.buttonfish).toBe(1);
+    expect(state.lastOutcome).toMatchObject({
+      kind: 'caught',
+      fish: 'buttonfish',
+      sizeCm: SIZE_CM.buttonfish[0],
+      newBest: false,
+    });
+    expect(state.lastOutcome?.at).toBeLessThanOrEqual(now);
+    expect(state.best.buttonfish).toBe(SIZE_CM.buttonfish[0]);
+    // A good fight with a Buttonfish takes a few seconds, not an instant.
+    expect(now - HOOKED).toBeGreaterThan(3000);
+  });
+
+  it('the catch lands at the exact moment the fish reaches the dock', () => {
+    // A first fish, held from the hook: 1500 ms calm, a 600 ms pull that a
+    // beginner can hold through, then calm until it is in.
+    const first = hooked(fresh());
+    const at = fighting(first).hookedAt;
+    expect(fighting(first).gentle).toBe(true);
+    const held = holdStart(first, at);
+    const afterCalm = FIGHT_START - GENTLE_FIGHT.reelPerS * 1.5;
+    const afterPull = afterCalm + GENTLE_FIGHT.pullHeldPerS * 0.6;
+    const landAt = at + 2100 + (afterPull / GENTLE_FIGHT.reelPerS) * 1000;
+
+    expect(tick(held, landAt - 1)).toBe(held);
+    const landed = tick(held, landAt + 1);
+    expect(landed.lastOutcome).toMatchObject({ kind: 'caught', fish: 'minnow' });
+    expect(landed.lastOutcome?.at).toBeCloseTo(landAt);
+  });
+
+  it('goes the same way however often the clock is read', () => {
+    // One player, two screens: one draws a frame every 7 ms, the other only
+    // looks when the button changes.
+    const moves: Array<[number, 'down' | 'up']> = [
+      [HOOKED + 120, 'down'],
+      [HOOKED + 850, 'up'],
+      [HOOKED + 1420, 'down'],
+      [HOOKED + 2250, 'up'],
+      [HOOKED + 2820, 'down'],
+      [HOOKED + 3650, 'up'],
+      [HOOKED + 4220, 'down'],
+    ];
+    const run = (frameMs: number | null) => {
+      let state = start;
+      let now = HOOKED;
+      for (const [at, move] of [...moves, [HOOKED + 20_000, 'up'] as [number, 'up']]) {
+        if (frameMs !== null) {
+          while (now + frameMs < at) {
+            now += frameMs;
+            state = tick(state, now);
+          }
+        }
+        now = at;
+        state = move === 'down' ? holdStart(state, at) : holdEnd(state, at);
+      }
+      return state;
+    };
+    const smooth = run(7);
+    const sparse = run(null);
+    expect(smooth.lastOutcome?.kind).toBe('caught');
+    expect(smooth.lastOutcome).toEqual(sparse.lastOutcome);
+    expect(smooth).toEqual(sparse);
+  });
+
+  it('once the pulls run out the fish is tired and comes in', () => {
+    const phase = fighting(start);
+    const last = phase.pulls[phase.pulls.length - 1];
+    expect(isPulling(phase, (last?.to ?? 0) + 1)).toBe(false);
+    // Reeled to within a whisker and left alone, it drifts; held, it lands.
+    const tired: GameState = {
+      ...start,
+      phase: { ...phase, since: (last?.to ?? 0) + 10, distance: 20, tension: 0, holding: true },
+    };
+    expect(tick(tired, (last?.to ?? 0) + 2000).lastOutcome?.kind).toBe('caught');
+  });
+
+  it('holding twice, or letting go twice, changes nothing', () => {
+    const held = holdStart(start, HOOKED + 100);
+    expect(holdStart(held, HOOKED + 200)).toBe(held);
+    expect(holdEnd(start, HOOKED + 100)).toBe(start);
+    const idle = seasoned();
+    expect(holdStart(idle, 5)).toBe(idle);
+    expect(holdEnd(idle, 5)).toBe(idle);
+  });
+
+  it('the first fight is gentle, and the next one is not', () => {
+    const first = hooked(fresh());
+    expect(fighting(first)).toMatchObject({ gentle: true, fish: 'minnow' });
+    expect(fighting(first).pulls[0]?.from).toBe(
+      fighting(first).hookedAt + GENTLE_FIGHT.firstPullMs[0],
+    );
+    const { state } = fightWell(first, fighting(first).hookedAt);
+    expect(state.caught.minnow).toBe(1);
+    expect(fighting(hooked({ ...state, carrying: null })).gentle).toBe(false);
+    // A beginner who loses the first fish still gets the gentle fight.
+    const lost = tick(first, 60_000);
+    expect(lost.lastOutcome).toMatchObject({ kind: 'missed', why: 'escaped' });
+    expect(fighting(hooked(lost)).gentle).toBe(true);
+  });
+});
+
+describe('personal bests', () => {
+  /** Catch one minnow whose size roll is `luck`. */
+  function catchSized(state: GameState, luck: number): GameState {
+    // Rolls, in order: the nibble count, the first movement, then at the
+    // hook the size, then the pulls.
+    const waiting = cast({ ...state, carrying: null }, 0, low);
+    const fight = hook(waiting, BITE + 100, rolls(luck, 0));
+    return fightWell(fight, BITE + 100).state;
+  }
+
+  it('the first fish of a kind sets the mark without beating one', () => {
+    const first = catchSized(seasoned(), 0.5);
+    expect(first.best.minnow).toBe(7);
+    expect(first.lastOutcome).toMatchObject({ kind: 'caught', sizeCm: 7, newBest: false });
+  });
+
+  it('a bigger fish is a new best; a smaller or equal one is not', () => {
+    const first = catchSized(seasoned(), 0.5);
+    const bigger = catchSized(first, 0.9);
+    expect(bigger.lastOutcome).toMatchObject({ sizeCm: 11, newBest: true });
+    expect(bigger.best.minnow).toBe(11);
+
+    const smaller = catchSized(bigger, 0.2);
+    expect(smaller.lastOutcome).toMatchObject({ sizeCm: 5, newBest: false });
+    expect(smaller.best.minnow).toBe(11);
+
+    const same = catchSized(bigger, 0.9);
+    expect(same.lastOutcome).toMatchObject({ sizeCm: 11, newBest: false });
+  });
+
+  it('each kind of fish keeps its own best', () => {
+    const minnowFirst = catchSized(seasoned({ hasRod: true }), 0.999);
+    const atDeep = selectSpot(minnowFirst, 'deep', 100_000);
+    const both = catchSized(atDeep, 0);
+    expect(both.best).toEqual({ minnow: SIZE_CM.minnow[1], buttonfish: SIZE_CM.buttonfish[0] });
+  });
+});
+
+describe('the same game twice', () => {
+  /** Play a fixed script against a seeded random source. */
+  function replay(): GameState[] {
+    let seed = 42;
+    const rng: Rng = () => {
+      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+      return seed / 2_147_483_648;
+    };
+    const states: GameState[] = [];
+    // Customers come and go all the while, from rolls of their own.
+    let state = rollCrowd(
+      { ...initialState(0), caught: { minnow: 5, buttonfish: 0 }, hasRod: true },
+      seeded(7),
+    );
+    let now = 0;
+    for (let i = 0; i < 12; i += 1) {
+      now += 1000;
+      state = selectSpot(state, i % 2 === 0 ? 'near' : 'deep', now);
+      state = press(state, CAST, now, rng);
+      if (state.phase.kind !== 'waiting') throw new Error('the cast did not start');
+      // Every third cast strikes at the first movement; the rest wait.
+      now =
+        i % 3 === 0
+          ? (state.phase.visitors[0]?.from ?? state.phase.biteAt) + 200
+          : state.phase.biteAt + 200;
+      state = press(state, HOOK, now, rng);
+      // Reel in bursts of 900 ms with 500 ms rests, whatever the fish does.
+      while (state.phase.kind === 'fighting') {
+        state = press(state, REEL, now, rng);
+        now += 900;
+        state = release(state, now);
+        now += 500;
+        state = tick(state, now);
+      }
+      // A landed fish goes in the bucket before the next cast.
+      if (state.carrying) ({ state, now } = stowCatch(state, now));
+      states.push(state);
+    }
+    return states;
+  }
+
+  it('is deterministic for a given random source and clock', () => {
+    const first = replay();
+    const second = replay();
+    expect(second).toEqual(first);
+    // The script is rough enough to see every kind of ending.
+    const endings = new Set(
+      first.map((state) =>
+        state.lastOutcome?.kind === 'missed' ? state.lastOutcome.why : state.lastOutcome?.kind,
+      ),
+    );
+    expect(endings.has('caught')).toBe(true);
+    expect(endings.has('spooked')).toBe(true);
+    expect(endings.has('snapped')).toBe(true);
   });
 });
 
 describe('pressing the main button', () => {
   // The button is redrawn once a frame, so a press can arrive after the
   // state has moved on. The press must do what the button showed.
-  const waiting = cast(initialState(), 0, half);
-  const biting = tick(waiting, MID_WAIT);
-  const windowEnd = MID_WAIT + BITE_WINDOW_MS;
+  const waiting = cast(seasoned(), 0, low);
+  const biting = tick(waiting, BITE);
+  const windowEnd = BITE + HOOK_WINDOW_MS.minnow;
+  const fight = hook(biting, BITE + 100, low);
+  const HOOKED = BITE + 100;
+  const caught = fightWell(fight, HOOKED);
 
-  const CAST: ShownAction = { kind: 'cast', ready: true };
-  const WAIT: ShownAction = { kind: 'wait', ready: false };
-  const REEL: ShownAction = { kind: 'reel', ready: true };
-
-  it('shows Cast, then Wait, then Reel', () => {
-    expect(shownAction(initialState(), 0)).toEqual(CAST);
-    expect(shownAction(waiting, 10)).toEqual(WAIT);
-    expect(shownAction(biting, MID_WAIT)).toEqual(REEL);
+  it('shows Cast, then Hook, then Reel, then the way to the bucket', () => {
+    expect(shownAction(seasoned(), 0)).toEqual(CAST);
+    expect(shownAction(waiting, HOOK_SETTLE_MS)).toEqual(HOOK);
+    expect(shownAction(biting, BITE)).toEqual(HOOK);
+    expect(shownAction(fight, HOOKED)).toEqual(REEL);
+    expect(shownAction(caught.state, caught.now)).toEqual({
+      kind: 'go',
+      ready: false,
+      to: 'bucket',
+    });
   });
 
-  it('shows Cast as not ready for the guard after a catch, and ready at once after a miss', () => {
-    const at = MID_WAIT + 10;
-    const caught = reel(biting, at);
-    expect(shownAction(caught, at)).toEqual({ kind: 'cast', ready: false });
-    expect(shownAction(caught, at + CAST_GUARD_MS - 1)).toEqual({ kind: 'cast', ready: false });
-    expect(shownAction(caught, at + CAST_GUARD_MS)).toEqual(CAST);
+  it('shows Hook as not ready until the bobber has landed', () => {
+    expect(shownAction(waiting, 0)).toEqual({ kind: 'hook', ready: false });
+    expect(shownAction(waiting, HOOK_SETTLE_MS - 1)).toEqual({ kind: 'hook', ready: false });
+    expect(shownAction(waiting, HOOK_SETTLE_MS)).toEqual(HOOK);
+  });
+
+  it('the bite does not change the button: the player has to read the bobber', () => {
+    expect(shownAction(biting, BITE + 10)).toEqual(shownAction(waiting, BITE - 10));
+  });
+
+  it('after a miss Cast is ready at once', () => {
     expect(shownAction(tick(biting, windowEnd), windowEnd)).toEqual(CAST);
   });
 
   it('Cast casts', () => {
-    expect(press(initialState(), CAST, 0, half)).toEqual(waiting);
+    expect(press(seasoned(), CAST, 0, low)).toEqual(waiting);
   });
 
-  it('Wait pressed just as the bite begins shows the bite; it does not catch', () => {
-    const after = press(waiting, WAIT, MID_WAIT + 5, half);
-    expect(after.phase.kind).toBe('biting');
+  it('Hook pressed during the wait scares the fish off', () => {
+    const after = press(waiting, HOOK, BITE - 200, low);
+    expect(after.lastOutcome).toEqual({ kind: 'missed', at: BITE - 200, why: 'spooked' });
+  });
+
+  it('Hook pressed while it was drawn as not ready does nothing, even once the bobber has landed', () => {
+    const shown = shownAction(waiting, HOOK_SETTLE_MS - 20);
+    expect(shown.ready).toBe(false);
+    expect(press(waiting, shown, HOOK_SETTLE_MS + 5, low)).toBe(waiting);
+  });
+
+  it('Hook pressed just as the bite begins hooks the fish, with no frame in between', () => {
+    // The last frame drew the wait. The bobber went under 5 ms ago.
+    const after = press(waiting, HOOK, BITE + 5, low);
+    expect(after.phase).toMatchObject({ kind: 'fighting', hookedAt: BITE + 5 });
+  });
+
+  it('Hook inside the bite hooks; it does not catch', () => {
+    const after = press(biting, HOOK, windowEnd - 1, low);
+    expect(after.phase.kind).toBe('fighting');
     expect(after.basket.minnow).toBe(0);
-    expect(after.lastOutcome).toBeNull();
-    // Now the button shows Reel, and the next press catches.
-    expect(press(after, REEL, MID_WAIT + 300, half).basket.minnow).toBe(1);
   });
 
-  it('Wait pressed during the wait changes nothing', () => {
-    expect(press(waiting, WAIT, 100, half)).toBe(waiting);
-  });
-
-  it('a press that began on Wait and ended after the bite does not catch', () => {
-    // The finger went down on "Wait…" and came up 40 ms into the bite, after
-    // a frame had already drawn "Reel!".
-    const drawn = tick(waiting, MID_WAIT + 20);
-    expect(shownAction(drawn, MID_WAIT + 20)).toEqual(REEL);
-    const after = press(drawn, WAIT, MID_WAIT + 40, half);
-    expect(after).toBe(drawn);
-    expect(after.basket.minnow).toBe(0);
-  });
-
-  it('Reel inside the window catches', () => {
-    expect(press(biting, REEL, windowEnd - 1, half).basket.minnow).toBe(1);
-  });
-
-  it('Reel pressed just as the window closes is a miss, and does not cast again', () => {
+  it('Hook pressed just as the bite runs out is a miss, and does not cast again', () => {
     for (const late of [windowEnd, windowEnd + 40]) {
-      const after = press(biting, REEL, late, half);
+      const after = press(biting, HOOK, late, low);
       expect(after.phase).toEqual({ kind: 'idle' });
-      expect(after.lastOutcome).toEqual({ kind: 'missed', at: windowEnd });
+      expect(after.lastOutcome).toEqual({ kind: 'missed', at: windowEnd, why: 'away' });
       expect(after.basket.minnow).toBe(0);
     }
   });
 
-  it('a press that began on Reel and ended after the miss was drawn does not cast', () => {
+  it('a press that began on Hook after the miss was drawn does not cast', () => {
     const drawn = tick(biting, windowEnd + 10);
     expect(shownAction(drawn, windowEnd + 10)).toEqual(CAST);
-    expect(press(drawn, REEL, windowEnd + 30, half)).toBe(drawn);
+    expect(press(drawn, HOOK, windowEnd + 30, low)).toBe(drawn);
   });
 
-  it('Cast pressed straight after a catch does nothing until the guard has passed', () => {
-    const at = MID_WAIT + 50;
-    const caught = press(biting, REEL, at, half);
-    expect(caught.basket.minnow).toBe(1);
-    expect(press(caught, CAST, at + CAST_GUARD_MS - 1, half)).toBe(caught);
-    expect(press(caught, CAST, at + CAST_GUARD_MS, half).phase.kind).toBe('waiting');
+  it('the press that hooks the fish does not also reel', () => {
+    const after = press(biting, HOOK, BITE + 100, low);
+    expect(fighting(after).holding).toBe(false);
+    // A second press on Hook, before the button was redrawn, does nothing.
+    expect(press(after, HOOK, BITE + 140, low)).toBe(after);
+    // Only letting go of a press that began on Reel ends a hold.
+    expect(release(after, BITE + 200)).toBe(after);
   });
 
-  it('Cast shown as not ready does nothing, even once the guard has passed', () => {
-    // The last frame drew Cast as unavailable. The guard ran out before the
-    // next frame, and the press landed in between.
-    const at = MID_WAIT + 50;
-    const caught = press(biting, REEL, at, half);
-    const shown = shownAction(caught, at + 200);
-    expect(shown).toEqual({ kind: 'cast', ready: false });
-    expect(press(caught, shown, at + CAST_GUARD_MS + 1, half)).toBe(caught);
-    // Once it is drawn as ready, it casts.
-    const ready = shownAction(caught, at + CAST_GUARD_MS + 1);
-    expect(press(caught, ready, at + CAST_GUARD_MS + 2, half).phase.kind).toBe('waiting');
+  it('Reel holds from the press until the release', () => {
+    const held = press(fight, REEL, HOOKED + 50, low);
+    expect(fighting(held)).toMatchObject({ holding: true, since: HOOKED + 50 });
+    const let_go = release(held, HOOKED + 450);
+    expect(fighting(let_go)).toMatchObject({ holding: false, since: HOOKED + 450 });
+    // 50 ms of drift before the press, then 400 ms of reeling.
+    expect(fighting(let_go).distance).toBeCloseTo(
+      FIGHT_START + FIGHT.minnow.driftPerS * 0.05 - FIGHT.minnow.reelPerS * 0.4,
+    );
+  });
+
+  it('Reel pressed just after the fight ended does nothing, and does not cast', () => {
+    // Snapped: holding from the hook through the first pull.
+    const held = press(fight, REEL, HOOKED, low);
+    const snapped = tick(held, HOOKED + 5000);
+    expect(snapped.lastOutcome).toMatchObject({ why: 'snapped' });
+    const snapAt = snapped.lastOutcome?.at ?? 0;
+    // The last frame still drew "Hold to reel"; the press lands after the snap.
+    const after = press(held, REEL, snapAt + 10, low);
+    expect(after.phase).toEqual({ kind: 'idle' });
+    expect(after.lastOutcome).toMatchObject({ kind: 'missed', why: 'snapped' });
+    // Letting go afterwards changes nothing either.
+    expect(release(after, snapAt + 60)).toBe(after);
+  });
+
+  it('Cast pressed straight after a catch does nothing: the cat has a fish in its paw', () => {
+    const at = caught.state.lastOutcome?.at ?? 0;
+    expect(caught.state.carrying).toEqual({ fish: 'minnow', sizeCm: SIZE_CM.minnow[0] });
+    expect(caught.state.basket.minnow).toBe(0);
+    expect(canCast(caught.state)).toBe(false);
+    expect(press(caught.state, CAST, at + 10, low)).toBe(caught.state);
+    expect(press(caught.state, CAST, at + 5000, low)).toBe(caught.state);
+  });
+
+  it('the way to the bucket is drawn as not ready, and pressing it does nothing', () => {
+    const shown = shownAction(caught.state, caught.now);
+    expect(shown.ready).toBe(false);
+    expect(press(caught.state, shown, caught.now + 10, low)).toBe(caught.state);
   });
 
   it('Cast pressed straight after a miss casts at once', () => {
-    const missed = press(biting, REEL, windowEnd, half);
-    expect(press(missed, CAST, windowEnd, half).phase.kind).toBe('waiting');
+    for (const missed of [
+      press(biting, HOOK, windowEnd, low),
+      press(waiting, HOOK, BITE - 300, low),
+      tick(press(fight, REEL, HOOKED, low), HOOKED + 5000),
+    ]) {
+      const at = missed.lastOutcome?.at ?? 0;
+      expect(missed.lastOutcome?.kind).toBe('missed');
+      expect(press(missed, CAST, at, low).phase.kind).toBe('waiting');
+    }
+  });
+
+  it('a press that began on Cast, with the fight drawn since, neither hooks nor reels', () => {
+    expect(press(biting, CAST, BITE + 10, low)).toBe(biting);
+    expect(press(fight, CAST, HOOKED + 10, low)).toBe(fight);
   });
 });
 
-describe('missing a bite', () => {
-  it('keeps the basket and the coins, and lets the player cast again at once', () => {
-    const game = play().catchFish().catchFish().sell().catchFish();
-    const before = game.state;
-    expect(before.coins).toBe(4);
-    expect(before.basket).toEqual({ minnow: 1, buttonfish: 0 });
+describe('missing a fish', () => {
+  /** A basket and some coins to lose, if a miss took anything. */
+  const before = play().catchFish().catchFish().sell('minnow', 'minnow').catchFish().state;
 
-    game.missFish();
-    const after = game.state;
+  function expectNothingLost(after: GameState): void {
     expect(after.lastOutcome?.kind).toBe('missed');
     expect(after.phase.kind).toBe('idle');
     expect(after.coins).toBe(before.coins);
     expect(after.basket).toEqual(before.basket);
     expect(after.caught).toEqual(before.caught);
+    expect(after.best).toEqual(before.best);
     expect(after.hasStall).toBe(before.hasStall);
     expect(after.hasRod).toBe(before.hasRod);
-
     // No waiting period after a miss: the very same instant works.
-    expect(canCast(after, game.now)).toBe(true);
-    expect(cast(after, game.now, half).phase.kind).toBe('waiting');
+    const at = after.lastOutcome?.at ?? 0;
+    expect(canCast(after)).toBe(true);
+    expect(cast(after, at, low).phase.kind).toBe('waiting');
+  }
+
+  const waiting = cast(before, 100_000, half);
+  if (waiting.phase.kind !== 'waiting') throw new Error('not waiting');
+  const { biteAt, biteEndsAt } = waiting.phase;
+
+  it('starts from four coins and one minnow', () => {
+    expect(before.coins).toBe(4);
+    expect(before.basket).toEqual({ minnow: 1, buttonfish: 0 });
+  });
+
+  it('a spooked fish keeps the basket and the coins', () => {
+    const after = hook(waiting, 101_000, low);
+    expect(after.lastOutcome).toMatchObject({ why: 'spooked' });
+    expectNothingLost(after);
+  });
+
+  it('a cast where nothing bites keeps the basket and the coins', () => {
+    const empty = cast(before, 100_000, castDice('minnow', [], false));
+    const after = tick(empty, 130_000);
+    expect(after.lastOutcome).toMatchObject({ why: 'nothing' });
+    expectNothingLost(after);
+  });
+
+  it('a bite nobody hooked keeps the basket and the coins', () => {
+    expectNothingLost(tick(waiting, biteEndsAt));
+  });
+
+  it('a snapped line keeps the basket and the coins', () => {
+    const held = holdStart(hook(waiting, biteAt + 50, low), biteAt + 50);
+    const after = tick(held, biteAt + 10_000);
+    expect(after.lastOutcome).toMatchObject({ why: 'snapped' });
+    expectNothingLost(after);
+  });
+
+  it('a fish that got away keeps the basket and the coins', () => {
+    const after = tick(hook(waiting, biteAt + 50, low), biteAt + 60_000);
+    expect(after.lastOutcome).toMatchObject({ why: 'escaped' });
+    expectNothingLost(after);
   });
 });
 
 describe('Fish Stall', () => {
-  const withStall = () => play({ ...initialState(), coins: 6 }).buy('stall');
+  const withStall = () => play(fresh({ coins: 6 })).buy('stall');
 
-  it('has no order before the stall is bought', () => {
-    const game = play().catchFish().catchFish();
-    expect(canFillOrder(game.state)).toBe(false);
-    expect(fillOrder(game.state)).toBe(game.state);
+  it('nobody orders two minnows before the stall is bought', () => {
+    // Every share of the roll a newcomer could get, with and without the rod.
+    for (const hasRod of [false, true]) {
+      for (const share of [0, 0.2, 0.45, 0.7, 0.999]) {
+        const start = { ...initialState(), hasRod };
+        const arrived = tick(
+          { ...start, crowd: { ...start.crowd, rolls: [share], cursor: 0 } },
+          FIRST_CUSTOMER_MS,
+        );
+        expect(arrived.crowd.queue).toHaveLength(1);
+        expect(arrived.crowd.queue[0]?.order).not.toBe('pair');
+      }
+    }
   });
 
   it('pays six coins for two minnows, again and again', () => {
     const game = withStall();
     expect(game.state.coins).toBe(0);
-    game.catchFish().catchFish().order();
+    game.catchFish().catchFish().sell('pair');
     expect(game.state.coins).toBe(6);
     expect(game.state.basket.minnow).toBe(0);
     expect(game.state.ordersFilled).toBe(1);
 
-    game.catchFish().catchFish().order();
+    game.catchFish().catchFish().sell('pair');
     expect(game.state.coins).toBe(12);
     expect(game.state.ordersFilled).toBe(2);
 
-    game.catchFish().catchFish().order();
+    game.catchFish().catchFish().sell('pair');
     expect(game.state.coins).toBe(18);
     expect(game.state.ordersFilled).toBe(3);
   });
 
   it('needs two minnows for an order', () => {
     const game = withStall().catchFish();
-    expect(canFillOrder(game.state)).toBe(false);
-    expect(fillOrder(game.state)).toBe(game.state);
+    const atStall = goTo(game.state, 'stall', game.now);
+    const waiting = withCustomers(atStall.state, atStall.now, 'pair');
+    const customer = waiting.crowd.queue[0];
+    if (!customer) throw new Error('no customer');
+    expect(canFill(waiting, customer)).toBe(false);
+    expect(servable(waiting, atStall.now)).toBeNull();
+    expect(serve(waiting, customer.id, atStall.now)).toBe(waiting);
   });
 
-  it('takes only two minnows and leaves the rest of the basket', () => {
-    const state: GameState = {
-      ...initialState(),
-      hasStall: true,
-      hasRod: true,
-      basket: { minnow: 3, buttonfish: 2 },
-    };
-    const after = fillOrder(state);
+  it('takes only two minnows and leaves the rest of the bucket', () => {
+    const state = withCustomers(
+      fresh({
+        hasStall: true,
+        hasRod: true,
+        basket: { minnow: 3, buttonfish: 2 },
+        x: PLACE_X.stall,
+      }),
+      0,
+      'pair',
+    );
+    const after = serve(state, state.crowd.queue[0]?.id ?? 0, 0);
     expect(after.coins).toBe(6);
     expect(after.basket).toEqual({ minnow: 1, buttonfish: 2 });
   });
 
-  it('regular sales still work once the stall is open', () => {
-    const game = withStall().catchFish().sell();
+  it('single fish still sell at the listed price once the stall is open', () => {
+    const game = withStall().catchFish().sell('minnow');
     expect(game.state.coins).toBe(2);
-    game.catchFish().catchFish().catchFish().sell();
+    game.catchFish().catchFish().catchFish().sell('minnow', 'minnow', 'minnow');
     expect(game.state.coins).toBe(8);
     expect(game.state.ordersFilled).toBe(0);
   });
 });
 
 describe('Longer Rod', () => {
-  const withRod = () => play({ ...initialState(), coins: 6 }).buy('rod');
+  const withRod = () => play(fresh({ coins: 6 })).buy('rod');
 
   it('the deep spot cannot be chosen without the rod', () => {
-    const state = initialState();
+    const state = fresh();
     expect(selectSpot(state, 'deep', 0)).toBe(state);
   });
 
@@ -437,10 +1423,10 @@ describe('Longer Rod', () => {
   });
 
   it('a Buttonfish sells for three coins', () => {
-    const game = withRod().catchFish().sell();
+    const game = withRod().catchFish().sell('buttonfish');
     expect(game.state.coins).toBe(3);
-    expect(basketValue({ minnow: 0, buttonfish: 1 })).toBe(3);
-    expect(basketValue({ minnow: 2, buttonfish: 3 })).toBe(13);
+    expect(ORDERS.buttonfish).toEqual({ fish: 'buttonfish', count: 1, pays: 3 });
+    expect(ORDERS.minnow).toEqual({ fish: 'minnow', count: 1, pays: 2 });
   });
 
   it('the near spot stays available and still gives minnows', () => {
@@ -455,33 +1441,37 @@ describe('Longer Rod', () => {
   });
 
   it('bought while a line is in the water, it leaves that cast alone', () => {
-    const waiting = cast({ ...initialState(), coins: 6 }, 0, half);
+    const waiting = cast(fresh({ coins: 6 }), 0, low);
     const bought = buy(waiting, 'rod');
     expect(bought.hasRod).toBe(true);
     expect(bought.spot).toBe('near');
-    expect(reel(bought, MID_WAIT + 10).basket).toEqual({ minnow: 1, buttonfish: 0 });
+    const { state } = fightWell(hook(bought, BITE + 10, low), BITE + 10);
+    expect(state.carrying?.fish).toBe('minnow');
   });
 
-  it('the spot cannot change while a line is in the water', () => {
-    const waiting = cast({ ...initialState(), hasRod: true }, 0, half);
+  it('the spot cannot change while a line is in the water or a fish is on it', () => {
+    const waiting = cast(seasoned({ hasRod: true }), 0, low);
     expect(selectSpot(waiting, 'deep', 10)).toBe(waiting);
+    const fight = hook(waiting, BITE + 10, low);
+    expect(selectSpot(fight, 'deep', BITE + 20)).toBe(fight);
   });
 });
 
 describe('selling', () => {
-  it('an empty basket sells for nothing and changes nothing', () => {
-    const state = initialState();
-    expect(sellBasket(state)).toBe(state);
+  it('nobody can be served from an empty bucket', () => {
+    const state = withCustomers(fresh({ x: PLACE_X.stall }), 0, 'minnow');
+    expect(servable(state, 0)).toBeNull();
+    expect(serve(state, state.crowd.queue[0]?.id ?? 0, 0)).toBe(state);
   });
 
-  it('selling and buying do not disturb a cast in progress', () => {
-    const start: GameState = { ...initialState(), basket: { minnow: 3, buttonfish: 0 } };
-    const waiting = cast(start, 0, half);
-    const sold = sellBasket(waiting);
-    expect(sold.coins).toBe(6);
-    expect(sold.phase).toBe(waiting.phase);
-    const bought = buy(sold, 'stall');
+  it('buying does not disturb a cast or a fight in progress', () => {
+    const waiting = cast(fresh({ coins: 6 }), 0, low);
+    const bought = buy(waiting, 'stall');
+    expect(bought.coins).toBe(0);
     expect(bought.phase).toBe(waiting.phase);
-    expect(reel(bought, MID_WAIT + 10).basket.minnow).toBe(1);
+
+    const fight = hook(bought, BITE + 10, low);
+    const { state } = fightWell(fight, BITE + 10);
+    expect(state.carrying?.fish).toBe('minnow');
   });
 });

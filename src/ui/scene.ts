@@ -1,65 +1,217 @@
 /**
  * The dock scene: one SVG, drawn in layers from the sky down to the cat.
- * Each layer is redrawn only when what it shows has changed.
+ *
+ * `update` redraws a layer only when what it shows has changed. `frame`
+ * moves what moves, by attribute: the cat along the dock, the customers, the
+ * line and the fish, and the weather. The things that only make the picture
+ * feel alive (the wobble of the marker line, the water, the clouds, the tail)
+ * move a dozen times a second, like drawings flipped by hand; a frame in
+ * between writes nothing.
  */
-import type { Basket, FishId, SpotId } from '../game/rules';
+import { DOCK_LENGTH, FIGHT_ESCAPE, FIGHT_START, ORDERS, PLACE_X } from '../game/rules';
+import type { FishId, SpotId, ThingId } from '../game/rules';
+import { animateReef, reefArt } from './reef';
 import {
+  BUBBLE,
+  BUCKET_SLOTS,
   CAT_SCALE,
   COLOUR,
+  CUSTOMER_HEIGHT,
   PAPER,
   bobber,
+  bucket,
   cat,
   coin,
+  customer,
+  fish,
   fishShadow,
   minnow,
+  orderBubble,
   padlock,
   sketch,
+  thing,
+  type CatPose,
   type Drawing,
 } from './art';
-import { FISH_NAME, type SceneView } from './view';
+import {
+  BAIT_SPOT,
+  HANDOVER_MS,
+  PATIENCE_WARNING,
+  STOW_MS,
+  catchLabel,
+  type CustomerView,
+  type FightView,
+  type SceneView,
+  type VisitorView,
+} from './view';
 
-export const SCENE = { width: 400, height: 310 } as const;
+/**
+ * The drawing is wide, for a tablet on its side or a desktop: a long dock
+ * from the shore on the left to the water on the right, under a big sky.
+ */
+export const SCENE = { width: 640, height: 400 } as const;
 
-const DECK_Y = 150;
-const CAT_X = 142;
-const WATER_Y = 178;
+/**
+ * How many CSS pixels one scene unit takes in a viewport. The drawing is as
+ * big as fits: all of the width or all of the height, whichever comes first.
+ */
+export function sceneScale(viewportWidth: number, viewportHeight: number): number {
+  return Math.min(viewportWidth / SCENE.width, viewportHeight / SCENE.height);
+}
+
+/**
+ * How far past each side of the drawing the dock and the water carry on, and
+ * how far the water carries on below it. A screen that is not the shape of
+ * the drawing shows that much more of them instead of an empty band.
+ */
+const BLEED = { side: 320, below: 320 } as const;
+
+const DECK_Y = 222;
+export const WATER_Y = 250;
+/** Shapes drawn for a deck at 150 are moved down by this much. */
+const RISE = DECK_Y - 150;
+
+/** Where the cat stands at the shore end of the dock, and how long a dock unit is drawn. */
+const DOCK_FROM = 206;
+const DOCK_SCALE = 1.6;
+
+/** Scene x for a place along the dock. */
+export function dockX(x: number): number {
+  return DOCK_FROM + Math.min(Math.max(x, 0), DOCK_LENGTH) * DOCK_SCALE;
+}
+
+/** The cat fishes from here. The rod and the line are drawn for this spot. */
+const EDGE_X = dockX(PLACE_X.edge);
+/** The end of the planks. */
+export const DECK_END = EDGE_X + 62;
+/** Left edge of the stall, and of the crate that stands there before it. */
+const STALL_X = 100;
+/** The middle of the bucket, just past where the cat stops for it. */
+export const BUCKET_X = Math.round(dockX(PLACE_X.bucket)) + 11;
+/** Where customers wait, first in line first, and where they come from. */
+export const QUEUE_X: readonly number[] = [78, 32];
+/** Customers come from behind the bank on the shore, and go back there. */
+const ENTRY_X = -70;
+const EXIT_X = -70;
+/** How fast customers walk, in scene units a second. */
+const CUSTOMER_SPEED = 95;
+/** Where coins land on the counter. */
+const COUNTER = { x: STALL_X + 42, y: 112 + RISE } as const;
+
+interface Point {
+  readonly x: number;
+  readonly y: number;
+}
 
 /** Centre and size of each fishing spot, in scene units. */
 export const SPOTS: Readonly<Record<SpotId, { x: number; y: number; rx: number; ry: number }>> = {
-  near: { x: 252, y: 222, rx: 30, ry: 11 },
-  deep: { x: 346, y: 258, rx: 34, ry: 12 },
+  near: { x: 492, y: 278, rx: 30, ry: 11 },
+  deep: { x: 578, y: 292, rx: 34, ry: 12 },
 };
 
-interface RodShape {
-  readonly path: string;
-  readonly tip: { x: number; y: number };
+/** Where a fish is landed: in the water just off the end of the dock. */
+const LANDING: Point = { x: DECK_END + 10, y: WATER_Y + 16 };
+/** How far past its spot a fish is drawn when it is about to get away. */
+const RUN_OUT: Point = { x: 16, y: 6 };
+
+/** Where a hooked fish is drawn for its distance from the dock. */
+export function fishPoint(spot: SpotId, distance: number): Point {
+  const from = SPOTS[spot];
+  if (distance <= FIGHT_START) {
+    const share = Math.max(distance, 0) / FIGHT_START;
+    return {
+      x: LANDING.x + (from.x - LANDING.x) * share,
+      y: LANDING.y + (from.y - LANDING.y) * share,
+    };
+  }
+  const share = Math.min((distance - FIGHT_START) / (FIGHT_ESCAPE - FIGHT_START), 1);
+  return { x: from.x + RUN_OUT.x * share, y: from.y + RUN_OUT.y * share };
 }
 
+/** A rod is a curve from the cat's paw through `ctrl` to `tip`. */
+interface RodShape {
+  readonly ctrl: Point;
+  readonly tip: Point;
+}
+
+/** A point of the tackle, given for the cat at x 0 on a deck at 150. */
+function fromEdge(x: number, y: number): Point {
+  return { x: EDGE_X + x, y: y + RISE };
+}
+
+/** Where the rod leaves the paw and where the reel sits, with the cat upright. */
+const GRIP = fromEdge(28, 108);
+const REEL = fromEdge(46, 95.5);
+
 const ROD: Readonly<
-  Record<'short' | 'long', { held: RodShape; bent: RodShape; propped: RodShape }>
+  Record<'short' | 'long', { held: RodShape; bent: RodShape; propped: { foot: Point; tip: Point } }>
 > = {
   short: {
-    held: { path: 'M170,108 Q204,74 228,54', tip: { x: 228, y: 54 } },
-    bent: { path: 'M170,108 Q206,66 232,72', tip: { x: 232, y: 72 } },
-    propped: { path: 'M193,150 L201,72', tip: { x: 201, y: 72 } },
+    held: { ctrl: fromEdge(62, 74), tip: fromEdge(86, 54) },
+    bent: { ctrl: fromEdge(64, 66), tip: fromEdge(90, 72) },
+    propped: { foot: fromEdge(51, 150), tip: fromEdge(59, 72) },
   },
   long: {
-    held: { path: 'M170,108 Q216,62 272,30', tip: { x: 272, y: 30 } },
-    bent: { path: 'M170,108 Q224,48 276,56', tip: { x: 276, y: 56 } },
-    propped: { path: 'M193,150 L212,52', tip: { x: 212, y: 52 } },
+    held: { ctrl: fromEdge(74, 62), tip: fromEdge(130, 30) },
+    bent: { ctrl: fromEdge(82, 48), tip: fromEdge(134, 56) },
+    propped: { foot: fromEdge(51, 150), tip: fromEdge(70, 52) },
   },
 };
+
+function half(value: number): number {
+  return Math.round(value * 2) / 2;
+}
+
+function tenth(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+function mix(a: Point, b: Point, share: number): Point {
+  return { x: half(a.x + (b.x - a.x) * share), y: half(a.y + (b.y - a.y) * share) };
+}
+
+/** The rod at a bend from 0 (held easy) through 1 (bent) and a little beyond. */
+function rodAt(size: 'short' | 'long', bend: number): RodShape {
+  const { held, bent } = ROD[size];
+  return { ctrl: mix(held.ctrl, bent.ctrl, bend), tip: mix(held.tip, bent.tip, bend) };
+}
+
+function rodPath(grip: Point, shape: RodShape): string {
+  return `M${grip.x},${grip.y} Q${shape.ctrl.x},${shape.ctrl.y} ${shape.tip.x},${shape.tip.y}`;
+}
+
+/**
+ * How far the cat leans back, in degrees. It digs in while a fish is on the
+ * line and leans right back when the fish pulls.
+ */
+const LEAN: Readonly<Partial<Record<CatPose, number>>> = { fight: -2, strain: -6 };
+
+/** Turn a point about the cat's feet, so the rod stays in a leaning paw. */
+function lean(point: Point, degrees: number): Point {
+  if (degrees === 0) return point;
+  const angle = (degrees * Math.PI) / 180;
+  const dx = point.x - EDGE_X;
+  const dy = point.y - DECK_Y;
+  return {
+    x: half(EDGE_X + dx * Math.cos(angle) - dy * Math.sin(angle)),
+    y: half(DECK_Y + dx * Math.sin(angle) + dy * Math.cos(angle)),
+  };
+}
 
 function waves(fromX: number, y: number, count: number): string {
   return `M${fromX},${y} q10,-5 20,0` + ' t20,0'.repeat(count - 1);
 }
 
 /**
- * Size of every word in the scene, in scene units. On a phone 360px wide the
- * scene is drawn at 0.84 of its size, so this comes out a little over 14px.
- * Do not letter anything smaller.
+ * Size of every word in the scene, in scene units. On a tablet on its side
+ * (1024 by 768) a unit is 1.6px, so the lettering is nearly 25px. On the
+ * smallest screen the game supports, a phone on its side at 667 by 375, a
+ * unit is under 1px and the lettering comes out a little over 14px. Do not
+ * letter anything smaller.
  */
-export const LETTER_SIZE = 17;
+export const LETTER_SIZE = 15.5;
+/** About how wide one letter is, for sizing the swipe of highlighter behind a word. */
+const LETTER_WIDTH = LETTER_SIZE * 0.43;
 
 /**
  * Hand lettering. `halo` puts a paper-coloured edge round the letters, for
@@ -75,10 +227,25 @@ function text(
   return `<text class="${cls}" x="${x}" y="${y}" font-size="${LETTER_SIZE}" text-anchor="${anchor}">${content}</text>`;
 }
 
+/** The marker line is redrawn with one of these in turn, so it boils. */
+export const BOIL_SEEDS: readonly number[] = [4, 11, 23];
+/** How long each drawing of the line stays up. */
+const BOIL_MS = 130;
+/** The slow things move this often: a dozen drawings a second. */
+const AMBIENT_MS = 80;
+
 function defs(): string {
   return `<defs>
-    <filter id="wob" filterUnits="userSpaceOnUse" x="-10" y="-10" width="${SCENE.width + 20}" height="${SCENE.height + 20}">
-      <feTurbulence type="fractalNoise" baseFrequency="0.04" numOctaves="2" seed="4" result="noise"/>
+    <filter id="wob" filterUnits="userSpaceOnUse" x="-20" y="-20" width="${SCENE.width + 40}" height="${SCENE.height + 40}">
+      <feTurbulence data-boil type="fractalNoise" baseFrequency="0.04" numOctaves="2" seed="${BOIL_SEEDS[0]}" result="noise"/>
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.4" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <filter id="wob-wide" filterUnits="userSpaceOnUse" x="${-BLEED.side - 20}" y="-20" width="${SCENE.width + 2 * BLEED.side + 40}" height="${SCENE.height + BLEED.below + 40}">
+      <feTurbulence data-boil type="fractalNoise" baseFrequency="0.04" numOctaves="2" seed="${BOIL_SEEDS[0]}" result="noise"/>
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.4" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <filter id="wob-m" x="-25%" y="-25%" width="150%" height="150%">
+      <feTurbulence data-boil type="fractalNoise" baseFrequency="0.04" numOctaves="2" seed="${BOIL_SEEDS[0]}" result="noise"/>
       <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.4" xChannelSelector="R" yChannelSelector="G"/>
     </filter>
     <filter id="wob-icon" x="-15%" y="-15%" width="130%" height="130%">
@@ -91,7 +258,7 @@ function defs(): string {
     </filter>
     <pattern id="water" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(-38)">
       <rect width="16" height="16" fill="${COLOUR.waterLight}"/>
-      <rect width="16" height="7" fill="${COLOUR.waterDark}"/>
+      <rect width="16" height="7" opacity=".24" fill="${COLOUR.waterDark}"/>
     </pattern>
     <pattern id="planks" width="18" height="18" patternUnits="userSpaceOnUse" patternTransform="rotate(12)">
       <rect width="18" height="18" fill="${COLOUR.dockLight}"/>
@@ -100,48 +267,139 @@ function defs(): string {
   </defs>`;
 }
 
-function sky(): Drawing {
+const SUN: Point = { x: 598, y: 126 };
+
+function horizon(): string {
+  const hill = 'M-74 6 Q-48 -12 -35 -7 Q-26 -20 -6 -9 Q6 -17 27 -7 L40 6Z';
+  const tower = 'M-7 -13 L-4 -42 H7 L11 -11Z';
+  return `<g transform="translate(${SCENE.width - 32} ${WATER_Y})" opacity=".65">${sketch(
+    {
+      ink: `<path class="p" d="${tower}"/><path class="p" d="M-6 -43 V-51 L1 -57 L9 -51 V-43Z"/><path d="M-8 -42 H11 M-6 -51 H9 M1 -48 V-46 M0 -20 V-23"/><path class="p" d="${hill}"/>`,
+      wash: `<path d="M-5 -39 L8 -34 L9 -27 L-6 -32Z M-6 -51 L1 -57 L9 -51Z" fill="${COLOUR.pinkSoft}"/><path d="${hill}" fill="${COLOUR.minnow}"/>`,
+    },
+    { stroke: 1.6, filter: 'wob-m' },
+  )}</g>
+  <g data-gulls class="ink" stroke-width="1.9"><path d="M-13 -3 Q-8 -4 -6 0 Q-4 -5 2 -5 M5 6 Q9 6 10 9 Q12 5 16 5"/></g>`;
+}
+
+function sun(): string {
   const rays = [0, 45, 90, 135, 180, 225, 270, 315]
-    .map((angle) => `<path d="M0,-21 V-27" transform="rotate(${angle} 356 40) translate(356 40)"/>`)
+    .map((angle) => `<path d="M0,-21 V-27" transform="rotate(${angle})"/>`)
     .join('');
-  return {
-    ink:
-      `<circle class="p" cx="356" cy="40" r="16"/>${rays}` +
-      `<path class="p" d="M236,48 c-10,1 -13,-10 -4,-13 c0,-9 12,-12 17,-5 c6,-8 20,-5 19,5 c10,-1 12,12 2,13 Z"/>`,
-    wash: `<circle cx="356" cy="40" r="17" fill="${COLOUR.yellow}"/>`,
-  };
+  return (
+    `<g transform="translate(${SUN.x} ${SUN.y})">` +
+    `<g class="ink" filter="url(#wob-m)" stroke-width="2.6"><g data-move="rays">${rays}</g><circle class="p" r="16"/></g>` +
+    `<g class="wash" transform="translate(3 2)"><circle r="17" fill="${COLOUR.yellow}"/></g>` +
+    `</g>`
+  );
 }
 
-function posts(): Drawing {
-  const xs = [28, 100, 172];
+/** A cloud, with its middle at (0, 0). */
+function cloud(): Drawing {
   return {
-    ink: xs.map((x) => `<path class="p" d="M${x},158 V206 H${x + 11} V158"/>`).join(''),
-    wash: xs
-      .map((x) => `<rect x="${x}" y="160" width="11" height="46" fill="${COLOUR.dockDark}"/>`)
-      .join(''),
-  };
-}
-
-function water(): string {
-  const shape = `${waves(-20, WATER_Y, 22)} V${SCENE.height + 10} H-20 Z`;
-  return `<g class="wash" transform="translate(3 2)"><path d="${shape}" fill="url(#water)"/></g>`;
-}
-
-function waterline(): Drawing {
-  return {
-    ink:
-      `<path d="${waves(0, WATER_Y, 20)}"/>` +
-      `<path d="M212,200 q5,-4 10,0 t10,0 M300,214 q5,-4 10,0 t10,0 M206,262 q5,-4 10,0 t10,0 M258,290 q5,-4 10,0 t10,0 M40,236 q5,-4 10,0 t10,0 M120,278 q5,-4 10,0 t10,0"/>`,
+    ink: `<path class="p" d="M-18,11 c-10,1 -13,-10 -4,-13 c0,-9 12,-12 17,-5 c6,-8 20,-5 19,5 c10,-1 12,12 2,13 Z"/>`,
     wash: '',
   };
 }
 
+/** Where each cloud starts, how high it floats and how fast it drifts. */
+const CLOUDS: ReadonlyArray<{ x: number; y: number; speed: number; scale: number }> = [
+  { x: 300, y: 90, speed: 3.2, scale: 1 },
+  { x: 40, y: 62, speed: 1.9, scale: 0.75 },
+  { x: 520, y: 46, speed: 2.4, scale: 0.85 },
+];
+/** A cloud that drifts off one side, past the bleed, comes back on the other. */
+const CLOUD_FROM = -BLEED.side - 40;
+const CLOUD_LAP = SCENE.width + 2 * BLEED.side + 80;
+
+function posts(): Drawing {
+  const xs: number[] = [];
+  for (let x = 28 - 78 * 4; x < DECK_END - 60; x += 78) xs.push(x);
+  xs.push(DECK_END - 18);
+  const top = DECK_Y + 8;
+  return {
+    ink: xs
+      .map((x) => `<path class="p" d="M${x},${top} V${top + 48} H${x + 11} V${top}"/>`)
+      .join(''),
+    wash: xs
+      .map(
+        (x) => `<rect x="${x}" y="${top + 2}" width="11" height="46" fill="${COLOUR.dockDark}"/>`,
+      )
+      .join(''),
+  };
+}
+
+/** The water and its top edge sway together, so both are drawn a little too wide. */
+function water(): string {
+  const from = -BLEED.side - 20;
+  const crests = Math.ceil((SCENE.width + 2 * BLEED.side + 40) / 20);
+  const top = waves(from, WATER_Y, crests);
+  const shape = `${top} V${SCENE.height + BLEED.below} H${from} Z`;
+  return (
+    `<g data-move="surface">` +
+    `<g class="wash" transform="translate(3 2)"><path d="${shape}" fill="url(#water)"/></g>` +
+    sketch({ ink: `<path d="${top}"/>`, wash: '' }, { stroke: 2.2, filter: 'wob-wide' }) +
+    `</g>`
+  );
+}
+
+function wavelets(): string {
+  // Clear of the two fishing spots and their names. Some are past the edges
+  // of the drawing, for screens that show more water.
+  const marks = [
+    [440, 268],
+    [612, 264],
+    [436, 322],
+    [520, 336],
+    [606, 352],
+    [40, 300],
+    [150, 332],
+    [262, 294],
+    [338, 346],
+    [92, 372],
+    [420, 378],
+    [-70, 318],
+    [-190, 366],
+    [690, 300],
+    [760, 362],
+    [300, 452],
+    [524, 430],
+    [120, 444],
+    [-120, 470],
+    [700, 470],
+  ]
+    .map(([x, y]) => `M${x},${y} q5,-4 10,0 t10,0`)
+    .join(' ');
+  return `<g data-move="wavelets">${sketch({ ink: `<path d="${marks}"/>`, wash: '' }, { stroke: 2.2, filter: 'wob-wide' })}</g>`;
+}
+
 function deck(): Drawing {
+  const from = -BLEED.side - 10;
+  const width = DECK_END - from;
+  const gaps: string[] = [];
+  for (let x = 34 - 34 * 9; x < DECK_END - 10; x += 34) gaps.push(`M${x},${DECK_Y} v12`);
   return {
     ink:
-      `<rect class="p" x="-6" y="${DECK_Y}" width="210" height="12" rx="2"/>` +
-      `<path d="M34,${DECK_Y} v12 M70,${DECK_Y} v12 M104,${DECK_Y} v12 M138,${DECK_Y} v12 M170,${DECK_Y} v12"/>`,
-    wash: `<rect x="-6" y="${DECK_Y}" width="210" height="12" fill="url(#planks)"/>`,
+      `<rect class="p" x="${from}" y="${DECK_Y}" width="${width}" height="12" rx="2"/>` +
+      `<path d="${gaps.join(' ')}"/>`,
+    wash: `<rect x="${from}" y="${DECK_Y}" width="${width}" height="12" fill="url(#planks)"/>`,
+  };
+}
+
+/**
+ * The bank on the shore, just past the left edge of the drawing. Customers
+ * come out from behind it. Only a screen wider than the drawing shows it.
+ */
+function shore(): Drawing {
+  const d = DECK_Y;
+  const bank =
+    `M${-BLEED.side - 10},${d + 14} V${d - 110} C-250,${d - 160} -110,${d - 158} -74,${d - 104} ` +
+    `C-62,${d - 84} -54,${d - 32} -52,${d + 14} Z`;
+  return {
+    ink:
+      `<path class="p" d="${bank}"/>` +
+      `<path d="M-150,${d - 96} l4,-12 l4,12 M-210,${d - 70} l4,-12 l4,12 M-104,${d - 54} l4,-12 l4,12 M-250,${d - 22} l4,-12 l4,12 M-140,${d - 14} l4,-12 l4,12"/>`,
+    wash: `<path d="${bank}" fill="${COLOUR.minnow}"/>`,
   };
 }
 
@@ -149,17 +407,17 @@ function deck(): Drawing {
 function crate(): Drawing {
   return {
     ink:
-      `<path d="M45,122 V110"/>` +
-      `<rect class="p" x="20" y="87" width="50" height="23" rx="2"/>` +
-      `<rect class="p" x="23" y="122" width="44" height="28" rx="1.5"/>` +
-      `<path d="M23,131.5 H67 M23,141 H67"/>`,
+      `<path d="M42,122 V110"/>` +
+      `<rect class="p" x="16" y="85" width="52" height="25" rx="2"/>` +
+      `<rect class="p" x="20" y="122" width="44" height="28" rx="1.5"/>` +
+      `<path d="M20,131.5 H64 M20,141 H64"/>`,
     wash:
-      `<rect x="20" y="87" width="50" height="23" fill="${COLOUR.yellow}"/>` +
-      `<rect x="23" y="122" width="44" height="28" fill="${COLOUR.dock}"/>`,
+      `<rect x="16" y="85" width="52" height="25" fill="${COLOUR.yellow}"/>` +
+      `<rect x="20" y="122" width="44" height="28" fill="${COLOUR.dock}"/>`,
   };
 }
 
-/** The hand-lettered Fish Stall, with its standing order on the counter. */
+/** The hand-lettered Fish Stall. */
 function stall(): Drawing {
   const stripes = [0, 1, 2, 3, 4, 5]
     .map(
@@ -167,59 +425,19 @@ function stall(): Drawing {
         `<rect x="${index * 14}" y="60" width="14" height="17" fill="${index % 2 === 0 ? COLOUR.pinkSoft : COLOUR.yellow}"/>`,
     )
     .join('');
-  const fishOnCounter = [26, 54]
-    .map((x) => `<g transform="translate(${x} 128) scale(0.52)">${minnow().ink}</g>`)
-    .join('');
-  const fishWash = [26, 54]
-    .map((x) => `<g transform="translate(${x} 128) scale(0.52)">${minnow().wash}</g>`)
-    .join('');
   return {
     ink:
       `<path d="M8,114 V74 M76,114 V74"/>` +
-      `<path d="M24,56 V60 M60,56 V60"/>` +
-      `<rect class="p" x="15" y="17" width="54" height="39" rx="2"/>` +
+      `<path d="M24,55 V60 M60,55 V60"/>` +
+      `<rect class="p" x="12" y="13" width="60" height="42" rx="2"/>` +
       `<path class="p" d="M0,60 H84 V72 q-7,8 -14,0 q-7,8 -14,0 q-7,8 -14,0 q-7,8 -14,0 q-7,8 -14,0 q-7,8 -14,0 Z"/>` +
       `<path d="M14,60 V72 M28,60 V72 M42,60 V72 M56,60 V72 M70,60 V72"/>` +
       `<rect class="p" x="5" y="119" width="74" height="31" rx="1.5"/>` +
-      `<rect class="p" x="2" y="114" width="80" height="6" rx="1.5"/>` +
-      `<g stroke-width="1.7">${fishOnCounter}</g>` +
-      `<g transform="translate(62 142) scale(0.5)" stroke-width="3.4">${coin().ink}</g>`,
+      `<rect class="p" x="2" y="114" width="80" height="6" rx="1.5"/>`,
     wash:
       stripes +
-      `<rect x="15" y="17" width="54" height="39" fill="${COLOUR.yellow}"/>` +
-      `<rect x="2" y="114" width="80" height="36" fill="${COLOUR.dock}"/>` +
-      fishWash +
-      `<g transform="translate(62 142) scale(0.5)">${coin().wash}</g>`,
-  };
-}
-
-function basketDrawing(contents: Basket): Drawing {
-  const total = contents.minnow + contents.buttonfish;
-  const showing: FishId[] = [];
-  for (let i = 0; i < Math.min(total, 3); i += 1) {
-    showing.push(i < contents.buttonfish ? 'buttonfish' : 'minnow');
-  }
-  const xs = [91, 97, 103];
-  const tails = showing
-    .map((_, i) => {
-      const x = xs[i] ?? 97;
-      return `<path class="p" d="M${x},134 c-1,-5 -4,-8 -4,-11 c3,1 5,1 7,-1 c0,4 -1,8 -1,12"/>`;
-    })
-    .join('');
-  const tailWash = showing
-    .map((id, i) => {
-      const x = xs[i] ?? 97;
-      const colour = id === 'buttonfish' ? COLOUR.orange : COLOUR.minnow;
-      return `<circle cx="${x - 0.5}" cy="127" r="5" fill="${colour}"/>`;
-    })
-    .join('');
-  return {
-    // The band across an empty basket makes way for the count on a full one.
-    ink:
-      tails +
-      `<path class="p" d="M84,133 L88,150 H106 L110,133 Z"/>` +
-      (total === 0 ? `<path d="M86,139 H108"/>` : ''),
-    wash: tailWash + `<path d="M84,133 L88,150 H106 L110,133 Z" fill="${COLOUR.dockLight}"/>`,
+      `<rect x="12" y="13" width="60" height="42" fill="${COLOUR.yellow}"/>` +
+      `<rect x="2" y="114" width="80" height="36" fill="${COLOUR.dock}"/>`,
   };
 }
 
@@ -237,12 +455,12 @@ function spotRing(id: SpotId, view: SceneView): string {
     return (
       ring +
       sketch(padlock(), { at: `translate(${spot.x} ${spot.y - 3})`, stroke: 2.2 }) +
-      text(spot.x - 4, spot.y + 28, 'Longer Rod', { halo: true }) +
-      text(spot.x - 4, spot.y + 44, 'opens this', { halo: true })
+      text(spot.x - 6, spot.y + 29, 'Longer Rod', { halo: true }) +
+      text(spot.x - 6, spot.y + 46, 'opens this', { halo: true })
     );
   }
   const label = id === 'near' ? 'near' : 'deep';
-  return glow + ring + text(spot.x, spot.y + spot.ry + 18, label, { halo: true });
+  return glow + ring + text(spot.x, spot.y + spot.ry + 17, label, { halo: true });
 }
 
 /** Fish idling near a spot while no line is in the water there. */
@@ -258,90 +476,283 @@ function restingShadows(id: SpotId, view: SceneView): string {
   );
 }
 
+const REEL_INK = `<circle class="p" cx="${REEL.x}" cy="${REEL.y}" r="3.6"/>`;
+const REEL_WASH = `<circle cx="${REEL.x}" cy="${REEL.y}" r="4" fill="${COLOUR.yellow}"/>`;
+
+/** The rod and line while nothing moves by the frame. A fight draws its own. */
 function tackle(view: SceneView): string {
-  const rod = ROD[view.hasRod ? 'long' : 'short'];
+  const size = view.hasRod ? 'long' : 'short';
+  const rod = ROD[size];
+  if (view.line === 'fighting') return '';
   if (view.line === 'none') {
-    const shape = rod.propped;
-    const end = { x: shape.tip.x + 3, y: shape.tip.y + 21 };
+    // No line out: the rod waits in its holder at the edge, wherever the cat is.
+    const { foot, tip } = rod.propped;
+    const end = { x: tip.x + 3, y: tip.y + 21 };
     const ink =
-      `<path d="${shape.path}"/>` +
-      `<path d="M189.5,150 v-7 h7 v7"/>` +
-      `<path stroke-width="1.5" d="M${shape.tip.x},${shape.tip.y} q7,9 3,16"/>`;
+      `<path d="M${foot.x},${foot.y} L${tip.x},${tip.y}"/>` +
+      `<path d="M${foot.x - 3.5},${foot.y} v-7 h7 v7"/>` +
+      `<path stroke-width="1.5" d="M${tip.x},${tip.y} q7,9 3,16"/>`;
     return (
       sketch({ ink, wash: '' }) +
       sketch(bobber(), { at: `translate(${end.x} ${end.y}) scale(0.8)`, scale: 0.8 })
     );
   }
-  const biting = view.line === 'biting';
+  if (view.line === 'snapped') {
+    // The rod springs back up and what is left of the line curls from its tip.
+    const shape = rod.held;
+    const ink =
+      `<path d="${rodPath(GRIP, shape)}"/>` +
+      REEL_INK +
+      `<path data-part="broken-line" stroke-width="1.5" d="M${shape.tip.x},${shape.tip.y} q9,7 3,15 q-7,7 2,12 q6,3 2,8"/>`;
+    return sketch({ ink, wash: REEL_WASH });
+  }
+  if (view.line === 'snagged' || view.line === 'released') {
+    // The rod is up with a short line. A snag hangs from it and swings.
+    const { tip } = rod.held;
+    const rodInk =
+      `<path d="${rodPath(GRIP, rod.held)}"/>` +
+      REEL_INK +
+      `<path data-part="short-line" stroke-width="1.5" d="M${tip.x},${tip.y} v${HANG}"/>`;
+    const hung = view.snag
+      ? `<g transform="translate(${tip.x} ${tip.y})"><g class="swing" data-part="snag" data-thing="${view.snag}">` +
+        sketch(thing(view.snag), { at: `translate(0 ${HANG + 12}) rotate(-70)`, filter: 'wob-m' }) +
+        `</g></g>`
+      : '';
+    return sketch({ ink: rodInk, wash: REEL_WASH }) + hung;
+  }
+  // A tiddler pulls the bobber under just as a bite does, and the rod dips the same.
+  const biting = view.line === 'biting' || view.line === 'dunk';
   const shape = biting ? rod.bent : rod.held;
+  const rodInk = `<path d="${rodPath(GRIP, shape)}"/>` + REEL_INK;
+  // While the cast is in the air the frame draws the line.
+  if (view.line === 'casting') return sketch({ ink: rodInk, wash: REEL_WASH });
   const spot = SPOTS[view.spot];
   const tip = shape.tip;
   const line = biting
-    ? `M${tip.x},${tip.y} L${spot.x},${spot.y - 4}`
+    ? `M${tip.x},${tip.y} L${spot.x},${spot.y - 2}`
     : `M${tip.x},${tip.y} Q${(tip.x + spot.x) / 2 - 8},${(tip.y + spot.y) / 2 + 16} ${spot.x},${spot.y - 10}`;
-  const ink =
-    `<path d="${shape.path}"/>` +
-    `<circle class="p" cx="188" cy="95.5" r="3.6"/>` +
-    `<path stroke-width="1.5" d="${line}"/>`;
-  return sketch({ ink, wash: `<circle cx="188" cy="95.5" r="4" fill="${COLOUR.yellow}"/>` });
+  return sketch({ ink: rodInk + `<path stroke-width="1.5" d="${line}"/>`, wash: REEL_WASH });
 }
 
-function bobberInWater(view: SceneView): string {
-  if (view.line === 'none') return '';
-  const spot = SPOTS[view.spot];
-  const biting = view.line === 'biting';
-  const ripples = biting
-    ? `<g class="ink" stroke-width="1.8"><path d="M-14,7 q14,7 28,0 M-21,9 q21,11 42,0"/><path d="M-12,-9 l-5,-6 M12,-9 l5,-6"/></g>`
-    : `<g class="ink" stroke-width="1.6"><path d="M-11,3 q11,5 22,0"/></g>`;
+/** How far below the tip of the rod a snag hangs. */
+const HANG = 20;
+
+/** True while the bobber sits in the water for the player to read. */
+function bobberIsOut(line: SceneView['line']): boolean {
   return (
-    `<g transform="translate(${spot.x} ${spot.y})">${ripples}` +
-    `<g class="bob${biting ? ' bob--bite' : ''}">${sketch(bobber(), { filter: '' })}</g></g>`
+    line === 'waiting' ||
+    line === 'bump' ||
+    line === 'nibble' ||
+    line === 'dunk' ||
+    line === 'biting'
   );
 }
 
-function effects(view: SceneView): string {
-  if (view.pose === 'alert') {
+/**
+ * The bobber says that something is at the bait: it rocks while nothing
+ * happens, wobbles when a thing bumps it, twitches at a nibble, and goes
+ * right under with a splash. A tiddler pulls it under just as a proper fish
+ * does, so the player has to look at what is in the circle as well.
+ */
+function bobberInWater(view: SceneView): string {
+  const line = view.line;
+  if (!bobberIsOut(line)) return '';
+  const spot = SPOTS[view.spot];
+  const at = `<g data-bobber="${line}" transform="translate(${spot.x} ${spot.y})">`;
+  if (line === 'biting' || line === 'dunk') {
     return (
-      `<g class="ink alert" stroke-width="4.4"><path d="M170,17 L169,33"/><path stroke-width="5.4" d="M168.6,42 L168.6,42.2"/></g>` +
-      `<g class="ink" stroke-width="1.8"><path d="M154,22 l-6,-5 M184,22 l6,-5 M186,36 l7,1"/></g>` +
-      `<g class="wash" transform="translate(3 2)"><circle cx="169" cy="30" r="14" fill="${COLOUR.pinkSoft}"/></g>`
+      at +
+      // Under the water the bobber is only a shape.
+      `<g class="bob bob--under">${sketch(bobber(), { filter: '' })}</g>` +
+      `<g class="ink" stroke-width="1.8"><path d="M-14,5 q14,7 28,0 M-22,7 q22,12 44,0"/></g>` +
+      `<g class="ink splash" stroke-width="1.8"><path d="M-9,-4 l-6,-9 M9,-4 l6,-9 M0,-6 v-10 M-17,0 l-8,-4 M17,0 l8,-4"/></g>` +
+      `</g>`
     );
   }
-  if (view.pose === 'caught' && view.held) {
-    const name = `${FISH_NAME[view.held]}!`;
-    const width = name.length * 7.3 + 8;
+  // The ripple spreads once each time the bobber lands or is tugged.
+  const ripples = `<g class="ink ripple" stroke-width="1.6"><path d="${line === 'waiting' ? 'M-11,3 q11,5 22,0' : 'M-12,3 q12,6 24,0'}"/></g>`;
+  const bob = line === 'nibble' ? 'bob bob--nibble' : line === 'bump' ? 'bob bob--bump' : 'bob';
+  return `${at}${ripples}<g class="${bob}">${sketch(bobber(), { filter: '' })}</g></g>`;
+}
+
+/** A word with a swipe of highlighter behind it. */
+function shout(x: number, y: number, words: string, colour: string): string {
+  const width = words.length * LETTER_WIDTH + 8;
+  return (
+    `<g class="wash" transform="translate(3 2)"><rect x="${x - 4}" y="${y - LETTER_SIZE + 1.5}" width="${width}" height="${LETTER_SIZE + 3.5}" rx="4" fill="${colour}"/></g>` +
+    text(x, y, words, { anchor: 'start' })
+  );
+}
+
+/** Where the size of a catch is lettered: in the sky, clear of the cat and the rod. */
+const CATCH_LABEL: Point = { x: EDGE_X + 82, y: 96 + RISE };
+
+/** The name of each thing as it is lettered when it comes up on the hook. */
+const THING_SHOUT: Readonly<Record<ThingId, string>> = {
+  leaf: 'A leaf!',
+  boot: 'A boot!',
+  bottle: 'A bottle!',
+  crab: 'A crab!',
+};
+
+/** Where the words for a snag or a tiddler go: in the sky by the rod, clear of the water. */
+function byTheRod(view: SceneView, words: string, colour: string): string {
+  const tip = ROD[view.hasRod ? 'long' : 'short'].held.tip;
+  const width = words.length * LETTER_WIDTH + 8;
+  return shout(Math.min(tip.x - 14, SCENE.width - width - 2), tip.y + 80, words, colour);
+}
+
+function effects(view: SceneView): string {
+  if (view.line === 'snagged' && view.snag) {
+    return `<g class="pop">${byTheRod(view, THING_SHOUT[view.snag], COLOUR.pinkSoft)}</g>`;
+  }
+  if (view.line === 'released' && view.thrownBack?.what === 'tiddler') {
+    return `<g class="pop">${byTheRod(view, 'Too small!', COLOUR.waterDark)}</g>`;
+  }
+  // The cat jumps at a tiddler's tug just as it does at a bite.
+  if (view.line === 'biting' || view.line === 'dunk') {
+    const x = EDGE_X + 28;
     return (
-      `<g class="wash" transform="translate(3 2)"><rect x="216" y="86" width="${width}" height="20" rx="4" fill="${COLOUR.yellow}"/></g>` +
-      text(220, 102, name, { anchor: 'start' })
+      `<g transform="translate(0 ${RISE})">` +
+      `<g class="ink alert" stroke-width="4.4"><path d="M${x},17 L${x - 1},33"/><path stroke-width="5.4" d="M${x - 1.4},42 L${x - 1.4},42.2"/></g>` +
+      `<g class="ink" stroke-width="1.8"><path d="M${x - 16},22 l-6,-5 M${x + 14},22 l6,-5 M${x + 16},36 l7,1"/></g>` +
+      `<g class="wash" transform="translate(3 2)"><circle cx="${x - 1}" cy="30" r="14" fill="${COLOUR.pinkSoft}"/></g>` +
+      `</g>`
+    );
+  }
+  if (view.line === 'snapped') {
+    const tip = ROD[view.hasRod ? 'long' : 'short'].held.tip;
+    return shout(Math.min(tip.x + 16, SCENE.width - 62), tip.y + 38, 'Snap!', COLOUR.pinkSoft);
+  }
+  if (view.catchShown && view.held) {
+    const [name, size] = catchLabel(view.held, view.heldCm);
+    const { x, y } = CATCH_LABEL;
+    return (
+      // Water flies where the fish came out.
+      `<g transform="translate(${LANDING.x} ${LANDING.y})"><g class="ink splash splash--once" stroke-width="1.8"><path d="M-9,-4 l-6,-9 M9,-4 l6,-9 M0,-6 v-10 M-17,0 l-8,-4 M17,0 l8,-4"/></g></g>` +
+      `<g class="pop">` +
+      shout(x, y, name, COLOUR.yellow) +
+      shout(x, y + 22, size, COLOUR.yellow) +
+      (view.newBest ? shout(x, y + 44, 'New best!', COLOUR.pinkSoft) : '') +
+      `</g>`
     );
   }
   return '';
 }
 
+/** The parts of a fight that move every frame. They are made once and then moved. */
+function fightParts(): string {
+  return (
+    `<g class="ink" stroke-width="2.6">` +
+    `<path data-fight="rod"/>` +
+    `<circle class="p" data-fight="reel" r="3.6"/>` +
+    `<path data-fight="line" stroke-width="1.5"/>` +
+    `</g>` +
+    `<g class="wash" transform="translate(3 2)"><circle data-fight="reel-wash" r="4" fill="${COLOUR.yellow}"/></g>` +
+    `<g data-fight="water">` +
+    `<g class="ink" stroke-width="1.8"><path d="M-13,5 q13,6 26,0"/></g>` +
+    `<g class="ink splash" data-fight="burst" stroke-width="1.8"><path d="M-20,8 q20,11 40,0"/><path d="M-9,-4 l-6,-9 M9,-4 l6,-9 M0,-6 v-10 M-17,0 l-8,-4 M17,0 l8,-4"/></g>` +
+    `</g>` +
+    `<text class="hand hand--halo" data-fight="shout" font-size="${LETTER_SIZE}" text-anchor="middle">Pulling!</text>`
+  );
+}
+
+/**
+ * How big a fish in the circle is drawn, as a scale of its shadow. A tiddler
+ * is the minnow's shape at well under half the size of either proper fish.
+ */
+export const FISH_SIZE: Readonly<Record<FishId, number>> = { minnow: 0.9, buttonfish: 0.5 };
+export const TIDDLER_SIZE = 0.38;
+
+/** The line and the bobber while a cast is in the air. */
+function castParts(): string {
+  return (
+    `<g class="ink"><path data-cast="line" stroke-width="1.5"/></g>` +
+    `<g data-cast="bobber">${sketch(bobber(), { filter: '' })}</g>`
+  );
+}
+
+/** What changes between two frames. */
+export interface Motion {
+  /** What is in the circle round the bobber, and where. Null while the water is empty. */
+  readonly visitor: VisitorView | null;
+  /** How far the bobber has flown, 0 to 1. Null unless a cast is in the air. */
+  readonly cast: number | null;
+  /** The fight, or null when no fish is on the line. */
+  readonly fight: FightView | null;
+  /** Game time. Everything that moves is worked out from it. */
+  readonly now: number;
+  /**
+   * Reduced motion: the line does not boil and nothing shakes, bobs, wags or
+   * flies. The cat still walks, breathes and blinks, the customers still come
+   * and go, and the clouds and the water drift slowly.
+   */
+  readonly calm: boolean;
+}
+
 export interface Scene {
   update(view: SceneView): void;
-  /** Move the fish shadow towards the bobber. `approach` runs 0 to 1. */
-  frame(view: SceneView, approach: number | null): void;
+  /** Move what moves. Call after `update`, once a frame. */
+  frame(view: SceneView, motion: Motion): void;
 }
+
+/** Something thrown through the air: a fish to a customer, coins to the counter. */
+interface Flyer {
+  readonly element: SVGGElement;
+  readonly from: Point;
+  readonly to: Point;
+  /** How high the throw arcs. */
+  readonly arc: number;
+  readonly start: number;
+  readonly lasts: number;
+}
+
+/** A customer's drawing, and where it has walked to so far. */
+interface Walker {
+  readonly group: SVGGElement;
+  readonly body: SVGGElement;
+  readonly bubble: SVGGElement;
+  bar: SVGElement | null;
+  bodyKey: string;
+  bubbleKey: string;
+  x: number;
+  seen: number;
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
 
 export function createScene(svg: SVGSVGElement): Scene {
   svg.setAttribute('viewBox', `0 0 ${SCENE.width} ${SCENE.height}`);
+  svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
   svg.innerHTML =
     defs() +
     `<rect width="${SCENE.width}" height="${SCENE.height}" fill="${PAPER}"/>` +
-    sketch(sky()) +
-    sketch(posts()) +
+    sun() +
+    CLOUDS.map(
+      (each, index) =>
+        `<g data-move="cloud${index}" transform="translate(${each.x} ${each.y})">${sketch(cloud(), { at: `scale(${each.scale})`, scale: each.scale, filter: 'wob-m' })}</g>`,
+    ).join('') +
+    horizon() +
+    sketch(posts(), { filter: 'wob-wide' }) +
     water() +
-    sketch(waterline(), { stroke: 2.2 }) +
-    `<g data-layer="spots"></g>` +
+    wavelets() +
+    reefArt() +
+    // The fish are under the water: the rings and their names are drawn over them.
     `<g data-layer="shadows"></g>` +
-    `<g class="shadow" data-layer="approach" visibility="hidden"></g>` +
-    sketch(deck()) +
+    `<g class="shadow shadow--line" data-layer="approach" visibility="hidden"></g>` +
+    `<g data-layer="spots"></g>` +
+    `<g data-layer="drift" visibility="hidden"></g>` +
+    sketch(deck(), { filter: 'wob-wide' }) +
     `<g data-layer="stall"></g>` +
-    `<g data-layer="basket"></g>` +
     `<g data-layer="tackle"></g>` +
+    `<g data-layer="fight" display="none">${fightParts()}</g>` +
+    `<g data-layer="cast" display="none">${castParts()}</g>` +
     `<g data-layer="bobber"></g>` +
     `<g data-layer="cat"></g>` +
+    `<g data-layer="bucket"></g>` +
+    `<g data-layer="crowd"></g>` +
+    sketch(shore(), { filter: 'wob-wide' }) +
+    `<g data-layer="flyers"></g>` +
     `<g data-layer="effects"></g>`;
 
   const layers = new Map<string, SVGGElement>();
@@ -350,20 +761,492 @@ export function createScene(svg: SVGSVGElement): Scene {
     layers.set(element.dataset.layer ?? '', element);
   }
 
-  function draw(name: string, key: string, render: () => string): void {
-    if (drawn.get(name) === key) return;
+  /** Redraw a layer if its key has changed. Returns true if it was redrawn. */
+  function draw(name: string, key: string, render: () => string): boolean {
+    if (drawn.get(name) === key) return false;
     const layer = layers.get(name);
-    if (!layer) return;
+    if (!layer) return false;
     layer.innerHTML = render();
     drawn.set(name, key);
+    return true;
   }
 
+  // Attributes written by the frame, remembered so that a frame which moves
+  // nothing writes nothing.
+  const moved = new WeakMap<Element, Map<string, string>>();
+  function move(element: Element | null | undefined, name: string, value: string): void {
+    if (!element) return;
+    let written = moved.get(element);
+    if (!written) {
+      written = new Map();
+      moved.set(element, written);
+    }
+    if (written.get(name) === value) return;
+    written.set(name, value);
+    element.setAttribute(name, value);
+  }
+
+  function group(parent: Element, attribute: string, value: string): SVGGElement {
+    const element = svg.ownerDocument.createElementNS(SVG_NS, 'g');
+    element.setAttribute(attribute, value);
+    parent.append(element);
+    return element;
+  }
+
+  const moving = (name: string) => svg.querySelector(`[data-move="${name}"]`);
+  const weather = {
+    boil: [...svg.querySelectorAll('[data-boil]')],
+    pattern: svg.querySelector('#water'),
+    surface: moving('surface'),
+    wavelets: moving('wavelets'),
+    rays: moving('rays'),
+    clouds: CLOUDS.map((_, index) => moving(`cloud${index}`)),
+  };
+
   const approachLayer = layers.get('approach');
-  let approachKey = '';
+  const driftLayer = layers.get('drift');
+  const fightLayer = layers.get('fight');
+  const castLayer = layers.get('cast');
+  const catLayer = layers.get('cat');
+  const bucketLayer = layers.get('bucket');
+  const crowdLayer = layers.get('crowd');
+  const flyerLayer = layers.get('flyers');
+  const part = (name: string) => fightLayer?.querySelector(`[data-fight="${name}"]`) ?? null;
+  const parts = {
+    rod: part('rod'),
+    reel: part('reel'),
+    reelWash: part('reel-wash'),
+    line: part('line'),
+    water: part('water'),
+    burst: part('burst'),
+    shout: part('shout'),
+    castLine: castLayer?.querySelector('[data-cast="line"]') ?? null,
+    castBobber: castLayer?.querySelector('[data-cast="bobber"]') ?? null,
+  };
+
+  let tail: Element | null = null;
+  let flops: Element[] = [];
+  const walkers = new Map<number, Walker>();
+  let flyers: Flyer[] = [];
+  /** Sales and bucket drops that have had their throw, so each flies once. */
+  const thrown = new Set<string>();
+  let primed = false;
+
+  /* ---------------------------------------------------------------- */
+  /* Weather                                                           */
+  /* ---------------------------------------------------------------- */
+
+  const gulls = svg.querySelector('[data-gulls]');
+  const frameReef = animateReef(svg, SCENE.height, SCENE.height - WATER_Y);
+  function frameWeather(now: number, calm: boolean): void {
+    // The slow things step along a dozen times a second.
+    const time = Math.floor(now / AMBIENT_MS) * AMBIENT_MS;
+    const seconds = time / 1000;
+    const pace = calm ? 0.3 : 1;
+    const flight = calm ? 0 : seconds;
+    move(
+      gulls,
+      'transform',
+      `translate(${tenth(SCENE.width - 77 + Math.sin(flight / 5) * 19)} ${tenth(WATER_Y - 100 + Math.sin(flight) * 4)}) scale(1 ${tenth(0.85 + 0.3 * Math.sin(flight * 4))})`,
+    );
+
+    const seed = calm ? BOIL_SEEDS[0] : BOIL_SEEDS[Math.floor(now / BOIL_MS) % BOIL_SEEDS.length];
+    for (const noise of weather.boil) move(noise, 'seed', String(seed));
+
+    // The stripes of the water slide along; the pattern repeats every 16.
+    const slide = tenth((seconds * 5 * pace) % 16);
+    move(weather.pattern, 'patternTransform', `rotate(-38) translate(${slide} 0)`);
+    const swayX = calm ? 0 : tenth(Math.sin(seconds / 0.9) * 3);
+    const swayY = calm ? 0 : tenth(Math.cos(seconds / 1.3) * 1);
+    move(weather.surface, 'transform', `translate(${swayX} ${swayY})`);
+    move(weather.wavelets, 'transform', `translate(${calm ? 0 : tenth(-swayX * 1.4)} 0)`);
+
+    move(weather.rays, 'transform', `rotate(${calm ? 0 : tenth((seconds * 12) % 360)})`);
+    CLOUDS.forEach((each, index) => {
+      const x = ((each.x - CLOUD_FROM + seconds * each.speed * pace) % CLOUD_LAP) + CLOUD_FROM;
+      move(weather.clouds[index], 'transform', `translate(${tenth(x)} ${each.y})`);
+    });
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* The cat and the bucket                                            */
+  /* ---------------------------------------------------------------- */
+
+  function frameCat(view: SceneView, now: number, calm: boolean): void {
+    const x = half(dockX(view.x));
+    const time = Math.floor(now / AMBIENT_MS) * AMBIENT_MS;
+    const busy = view.line !== 'none';
+    let y = 0;
+    if (!calm && view.walking) {
+      // A step lifts the cat a little.
+      y = view.step === 1 ? -1.5 : 0;
+    } else if (!busy) {
+      // Breathing. It stays in reduced motion, where it is the one sign of life.
+      y = Math.sin(time / (calm ? 1100 : 700)) > 0.4 ? -1 : 0;
+    }
+    move(catLayer, 'transform', `translate(${x} ${DECK_Y + y})`);
+    move(catLayer, 'data-x', String(x));
+
+    if (tail) {
+      const swing = calm ? 0 : Math.sin(time / (view.walking ? 160 : 520)) * (busy ? 3 : 6);
+      move(tail, 'transform', `rotate(${tenth(swing)} -20 -40)`);
+    }
+  }
+
+  function frameBucket(now: number, calm: boolean): void {
+    const time = Math.floor(now / AMBIENT_MS) * AMBIENT_MS;
+    for (const element of flops) {
+      const index = Number(element.getAttribute('data-flop'));
+      const x = BUCKET_SLOTS[index] ?? 0;
+      // Each fish has a go in turn, then lies still for a while.
+      const turn = (time / 1000 + index * 1.7) % 5;
+      const angle = calm || turn > 1.1 ? 0 : Math.sin(time / 55 + index) * 14;
+      move(element, 'transform', `translate(${x} 0) rotate(${tenth(angle)} 0 -24)`);
+    }
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Customers                                                         */
+  /* ---------------------------------------------------------------- */
+
+  function walker(each: CustomerView): Walker {
+    const known = walkers.get(each.id);
+    if (known) return known;
+    if (!crowdLayer) throw new Error('Fishy: the scene has no crowd layer');
+    const made = group(crowdLayer, 'data-customer', String(each.id));
+    const fresh: Walker = {
+      group: made,
+      body: group(made, 'data-role', 'body'),
+      bubble: group(made, 'data-role', 'bubble'),
+      bar: null,
+      bodyKey: '',
+      bubbleKey: '',
+      // A newcomer steps on at the shore end. One who is already at the
+      // counter when the scene first sees them is drawn there.
+      x: each.slot !== null && !each.ready ? ENTRY_X : (QUEUE_X[each.slot ?? 0] ?? QUEUE_X[0] ?? 0),
+      seen: Number.NaN,
+    };
+    walkers.set(each.id, fresh);
+    return fresh;
+  }
+
+  function updateCrowd(view: SceneView): void {
+    const here = new Set(view.customers.map((each) => each.id));
+    for (const [id, each] of walkers) {
+      if (here.has(id)) continue;
+      each.group.remove();
+      walkers.delete(id);
+    }
+    for (const each of view.customers) {
+      const drawing = walker(each);
+      // A customer faces the stall, and turns round to leave.
+      const leaving = each.slot === null && (!each.served || each.holding);
+      const bodyKey = `${each.look}|${each.mood}|${each.holding}|${leaving}`;
+      if (drawing.bodyKey !== bodyKey) {
+        drawing.bodyKey = bodyKey;
+        drawing.body.innerHTML = sketch(
+          customer(each.look, each.mood, each.holding ? each.order : null),
+          { filter: 'wob-m', mirror: leaving, stroke: 2.4 },
+        );
+      }
+      const asking = each.slot !== null && each.ready;
+      const bubbleKey = asking ? each.order : '';
+      if (drawing.bubbleKey !== bubbleKey) {
+        drawing.bubbleKey = bubbleKey;
+        const height = CUSTOMER_HEIGHT[each.look % CUSTOMER_HEIGHT.length] ?? 62;
+        const barY = -BUBBLE.point - 9.5;
+        drawing.bubble.innerHTML = asking
+          ? `<g transform="translate(0 ${-height - 3})"><g class="pop">` +
+            sketch(orderBubble(each.order), { filter: 'wob-m', stroke: 2.2 }) +
+            `<g class="wash" transform="translate(1 1)"><rect data-bar x="${-BUBBLE.bar / 2}" y="${barY}" width="${BUBBLE.bar}" height="5" rx="2.5"/></g>` +
+            `</g></g>`
+          : '';
+        drawing.bar = drawing.bubble.querySelector('[data-bar]');
+      }
+      move(drawing.group, 'data-order', each.order);
+      move(
+        drawing.group,
+        'data-state',
+        each.slot === null ? (each.served ? 'served' : 'gone') : each.ready ? 'waiting' : 'coming',
+      );
+    }
+  }
+
+  function frameCrowd(view: SceneView, now: number, calm: boolean): void {
+    // A served customer waits at the counter for the fish to land before
+    // turning to go. Until then the queue behind keeps its distance.
+    const catching = (each: CustomerView): boolean =>
+      each.slot === null && each.served && !each.holding;
+    // IDs increase on arrival. A handover behind a customer never displaces them.
+    const handovers = view.customers.filter(catching);
+    const last = QUEUE_X.length - 1;
+    for (const each of view.customers) {
+      const drawing = walkers.get(each.id);
+      if (!drawing) continue;
+      const staying = catching(each);
+      const held = handovers.filter((buyer) => buyer.id < each.id).length;
+      const target = staying
+        ? drawing.x
+        : each.slot === null
+          ? EXIT_X
+          : (QUEUE_X[Math.min(each.slot + held, last)] ?? 0);
+      const elapsed = Number.isNaN(drawing.seen) ? 0 : Math.max(now - drawing.seen, 0);
+      drawing.seen = now;
+      const reach = (CUSTOMER_SPEED * elapsed) / 1000;
+      const gap = target - drawing.x;
+      const walking = Math.abs(gap) > 0.01;
+      drawing.x = Math.abs(gap) <= reach ? target : drawing.x + Math.sign(gap) * reach;
+
+      move(drawing.group, 'transform', `translate(${half(drawing.x)} ${DECK_Y})`);
+      // Walking is a bob. Waiting is a slow breath, each customer in its own time.
+      const time = Math.floor(now / AMBIENT_MS) * AMBIENT_MS;
+      const bob = calm
+        ? 0
+        : walking
+          ? -Math.abs(Math.sin(now / 95)) * 3
+          : Math.sin(time / 650 + each.id * 2) > 0.5
+            ? -1
+            : 0;
+      const tilt = !calm && walking ? Math.sin(now / 95) * 4 : 0;
+      move(drawing.body, 'transform', `translate(0 ${tenth(bob)}) rotate(${tenth(tilt)})`);
+
+      if (drawing.bar) {
+        const patience = Math.round(each.patience * 100) / 100;
+        move(drawing.bar, 'width', String(half(BUBBLE.bar * patience)));
+        move(drawing.bar, 'fill', patience < PATIENCE_WARNING ? COLOUR.pinkSoft : COLOUR.minnow);
+        move(drawing.group, 'data-patience', String(patience));
+      }
+    }
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Things thrown through the air                                     */
+  /* ---------------------------------------------------------------- */
+
+  function fly(
+    drawing: Drawing,
+    scale: number,
+    from: Point,
+    to: Point,
+    flight: Pick<Flyer, 'arc' | 'start' | 'lasts'>,
+  ): void {
+    if (!flyerLayer) return;
+    const element = group(flyerLayer, 'data-flyer', '');
+    element.setAttribute('visibility', 'hidden');
+    element.innerHTML = sketch(drawing, { at: `scale(${scale})`, scale, filter: '', stroke: 2.2 });
+    flyers.push({ element, from, to, ...flight });
+  }
+
+  function throwThings(view: SceneView, now: number, calm: boolean): void {
+    const news: Array<() => void> = [];
+    for (const each of view.customers) {
+      if (each.slot !== null || !each.served) continue;
+      const key = `sale:${each.id}`;
+      if (thrown.has(key)) continue;
+      thrown.add(key);
+      const at = now - each.leftFor;
+      const order = ORDERS[each.order];
+      const theirX = walkers.get(each.id)?.x ?? QUEUE_X[0] ?? 0;
+      const catAt = dockX(view.x);
+      news.push(() => {
+        // The fish go over the counter to the customer, the coins come back.
+        for (let i = 0; i < order.count; i += 1) {
+          fly(
+            fish(order.fish),
+            order.fish === 'buttonfish' ? 0.34 : 0.6,
+            { x: catAt - 22, y: DECK_Y - 56 },
+            { x: theirX + 12, y: DECK_Y - 28 },
+            { arc: 52, start: at + i * 90, lasts: HANDOVER_MS - 60 },
+          );
+        }
+        const coins = Math.min(order.pays, 4);
+        for (let i = 0; i < coins; i += 1) {
+          fly(
+            coin(),
+            0.62,
+            { x: theirX + 8, y: DECK_Y - 34 },
+            { x: COUNTER.x - 14 + i * 9, y: COUNTER.y - 4 },
+            { arc: 38, start: at + 180 + i * 90, lasts: 420 },
+          );
+        }
+      });
+    }
+    if (view.thrownBack) {
+      const key = `back:${view.thrownBack.at}`;
+      if (!thrown.has(key)) {
+        thrown.add(key);
+        const { what, at } = view.thrownBack;
+        const tip = ROD[view.hasRod ? 'long' : 'short'].held.tip;
+        const spot = SPOTS[view.spot];
+        news.push(() =>
+          fly(
+            what === 'tiddler' ? minnow() : thing(what),
+            what === 'tiddler' ? 0.42 : 0.9,
+            { x: tip.x, y: tip.y + HANG },
+            { x: spot.x, y: spot.y - 4 },
+            { arc: 34, start: at, lasts: 480 },
+          ),
+        );
+      }
+    }
+    if (view.stowing) {
+      const key = `stow:${view.stowing.at}`;
+      if (!thrown.has(key)) {
+        thrown.add(key);
+        const { fish: id, at } = view.stowing;
+        const catAt = dockX(view.x);
+        news.push(() =>
+          fly(
+            fish(id),
+            id === 'buttonfish' ? 0.5 : 0.85,
+            { x: catAt + view.facing * 32, y: DECK_Y - 96 },
+            { x: BUCKET_X, y: DECK_Y - 26 },
+            { arc: 8, start: at, lasts: STOW_MS },
+          ),
+        );
+      }
+    }
+    // What had already happened when the scene first looked is not replayed,
+    // and in reduced motion nothing is thrown.
+    if (primed && !calm) for (const launch of news) launch();
+    primed = true;
+
+    flyers = flyers.filter((each) => {
+      const through = (now - each.start) / each.lasts;
+      if (through >= 1 || calm) {
+        each.element.remove();
+        return false;
+      }
+      if (through < 0) return true;
+      const x = each.from.x + (each.to.x - each.from.x) * through;
+      const y =
+        each.from.y + (each.to.y - each.from.y) * through - each.arc * 4 * through * (1 - through);
+      each.element.setAttribute('visibility', 'visible');
+      each.element.setAttribute(
+        'transform',
+        `translate(${half(x)} ${half(y)}) rotate(${Math.round(through * 220)})`,
+      );
+      return true;
+    });
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* The cast and the fight                                            */
+  /* ---------------------------------------------------------------- */
+
+  function frameCast(view: SceneView, through: number): void {
+    const tip = ROD[view.hasRod ? 'long' : 'short'].held.tip;
+    const spot = SPOTS[view.spot];
+    // Fast off the rod, slowing as it comes down on the water.
+    const eased = 1 - (1 - through) * (1 - through);
+    const rise = 46 * 4 * eased * (1 - eased);
+    const x = half(tip.x + (spot.x - tip.x) * eased);
+    const y = half(tip.y + (spot.y - 6 - tip.y) * eased - rise);
+    move(parts.castBobber, 'transform', `translate(${x} ${y}) rotate(${Math.round(eased * 300)})`);
+    const middle = { x: half((tip.x + x) / 2), y: half((tip.y + y) / 2 - 14 * (1 - eased)) };
+    move(parts.castLine, 'd', `M${tip.x},${tip.y} Q${middle.x},${middle.y} ${x},${y}`);
+  }
+
+  /**
+   * Whatever is in the circle: a fish or a tiddler as a shadow under the
+   * water, or a thing afloat on it. A tiddler is the minnow's shape at well
+   * under half the size, and it darts where a proper fish glides.
+   */
+  function frameVisitor(
+    view: SceneView,
+    visitor: VisitorView | null,
+    now: number,
+    calm: boolean,
+  ): void {
+    const swims = visitor?.kind === 'fish' || visitor?.kind === 'tiddler';
+    move(approachLayer, 'visibility', swims ? 'visible' : 'hidden');
+    move(driftLayer, 'visibility', visitor && !swims ? 'visible' : 'hidden');
+    if (!visitor) return;
+
+    const spot = SPOTS[view.spot];
+    const x = spot.x + visitor.x * (spot.rx + 4);
+    if (visitor.kind === 'fish' || visitor.kind === 'tiddler') {
+      const shape = visitor.kind === 'tiddler' ? 'minnow' : view.target;
+      draw('approach', shape, () => fishShadow(shape));
+      const size = visitor.kind === 'tiddler' ? TIDDLER_SIZE : FISH_SIZE[view.target];
+      // A tiddler at the bait shivers.
+      const atBait = Math.abs(visitor.x - BAIT_SPOT.tiddler.x) < 0.02;
+      const shiver = !calm && visitor.kind === 'tiddler' && atBait ? Math.sin(now / 30) : 0;
+      const y = spot.y + 7 + visitor.y * (spot.ry + 6);
+      move(
+        approachLayer,
+        'transform',
+        `translate(${half(x + shiver)} ${half(y)}) scale(${visitor.facing * size} ${size})`,
+      );
+      return;
+    }
+    const afloat = visitor.kind;
+    draw('drift', afloat, () => sketch(thing(afloat), { filter: 'wob-m', stroke: 2.2 }));
+    // It rides the water: up and down a little, tipping as it goes.
+    const time = Math.floor(now / AMBIENT_MS) * AMBIENT_MS;
+    const rise = calm ? 0 : Math.sin(time / 260) * 1.2;
+    const tip = calm ? 0 : Math.sin(time / 340) * 9;
+    const y = spot.y - 3 + visitor.y * (spot.ry + 6) + rise;
+    move(driftLayer, 'transform', `translate(${half(x)} ${half(y)}) rotate(${tenth(tip)})`);
+  }
+
+  function frameFight(view: SceneView, fight: FightView, now: number, calm: boolean): void {
+    const degrees = LEAN[view.pose] ?? 0;
+    const grip = lean(GRIP, degrees);
+    const reel = lean(REEL, degrees);
+    // The rod bends with the load on the line, and eases when the button is up.
+    const bend = fight.holding ? 0.55 + fight.tension * 0.95 : 0.2 + fight.tension * 0.6;
+    const rod = rodAt(view.hasRod ? 'long' : 'short', bend);
+    move(parts.rod, 'd', rodPath(grip, rod));
+    move(parts.reel, 'cx', String(reel.x));
+    move(parts.reel, 'cy', String(reel.y));
+    move(parts.reelWash, 'cx', String(reel.x));
+    move(parts.reelWash, 'cy', String(reel.y));
+
+    // The fish thrashes when it pulls and sways when it does not.
+    const at = fishPoint(view.spot, fight.distance);
+    const sway = calm ? 0 : fight.pulling ? Math.sin(now / 45) * 3 : Math.sin(now / 170) * 1.2;
+    const x = half(at.x + sway);
+    const y = half(at.y + (calm || !fight.pulling ? 0 : Math.cos(now / 38) * 1.5));
+
+    // A held line is tight. A loose one sags. A pull makes a tight line shake.
+    const tip = rod.tip;
+    const shake = !calm && fight.pulling && fight.holding ? Math.sin(now / 24) * 3.5 : 0;
+    const sag = fight.holding ? shake : 12;
+    const middle = { x: half((tip.x + x) / 2 - sag * 0.4), y: half((tip.y + y) / 2 + sag) };
+    move(
+      parts.line,
+      'd',
+      sag === 0
+        ? `M${tip.x},${tip.y} L${x},${y - 2}`
+        : `M${tip.x},${tip.y} Q${middle.x},${middle.y} ${x},${y - 2}`,
+    );
+
+    move(parts.water, 'transform', `translate(${x} ${y})`);
+    move(parts.burst, 'visibility', fight.pulling ? 'visible' : 'hidden');
+    move(parts.shout, 'visibility', fight.pulling ? 'visible' : 'hidden');
+    // Keep the word on the paper, clear of the cat and the right-hand edge.
+    move(parts.shout, 'x', String(Math.min(Math.max(x, DECK_END + 44), SCENE.width - 42)));
+    move(parts.shout, 'y', String(y - 24));
+
+    // The fish itself, seen through the water: it faces out to sea when it
+    // pulls, and comes round to the dock when it is being reeled in.
+    const size = view.target === 'buttonfish' ? 0.55 : 0.95;
+    const facing = fight.pulling ? 1 : -1;
+    move(approachLayer, 'visibility', 'visible');
+    move(
+      approachLayer,
+      'transform',
+      `translate(${x + facing * 4} ${y + 9}) scale(${facing * size} ${size})`,
+    );
+  }
 
   return {
     update(view) {
-      const lineHere = view.line === 'none' ? 'none' : view.spot;
+      const lineHere =
+        bobberIsOut(view.line) || view.line === 'casting' || view.line === 'fighting'
+          ? view.spot
+          : 'none';
       draw(
         'spots',
         `${view.spot}|${view.hasRod}`,
@@ -375,48 +1258,83 @@ export function createScene(svg: SVGSVGElement): Scene {
           .map((id) => restingShadows(id, view))
           .join(''),
       );
-      draw('approach', view.target, () => fishShadow(view.target));
       draw('stall', String(view.hasStall), () =>
         view.hasStall
-          ? sketch(stall()) + text(42, 34, 'FISH') + text(42, 51, 'STALL') + text(33, 148, '= 6')
-          : sketch(crate()) + text(45, 105, 'SELL'),
+          ? sketch(stall(), { at: `translate(${STALL_X} ${RISE})` }) +
+            text(STALL_X + 42, 31 + RISE, 'FISH') +
+            text(STALL_X + 42, 49 + RISE, 'STALL')
+          : sketch(crate(), { at: `translate(${STALL_X} ${RISE})` }) +
+            text(STALL_X + 42, 103 + RISE, 'SELL'),
       );
       const total = view.basket.minnow + view.basket.buttonfish;
-      draw('basket', `${view.basket.minnow}|${view.basket.buttonfish}`, () => {
-        const count = total > 0 ? text(97, 148.5, `×${total}`) : '';
-        return sketch(basketDrawing(view.basket)) + count;
-      });
-      draw('tackle', `${view.line}|${view.spot}|${view.hasRod}`, () => tackle(view));
-      draw('bobber', `${view.line}|${view.spot}`, () => bobberInWater(view));
-      draw('cat', `${view.pose}|${view.held ?? ''}`, () =>
-        sketch(cat(view.pose, view.held), {
-          at: `translate(${CAT_X} ${DECK_Y}) scale(${CAT_SCALE})`,
-          scale: CAT_SCALE,
-        }),
+      if (
+        draw('bucket', `${view.bucket.join(',')}|${total}`, () => {
+          const count = total > 0 ? text(BUCKET_X, DECK_Y - 5, `×${total}`) : '';
+          const fishes: readonly FishId[] = view.bucket;
+          return (
+            sketch(bucket(fishes), { at: `translate(${BUCKET_X} ${DECK_Y})`, filter: 'wob-m' }) +
+            count
+          );
+        })
+      ) {
+        flops = [...(bucketLayer?.querySelectorAll('[data-flop]') ?? [])];
+      }
+      // A nibble moves the bobber, not the rod.
+      const rodLine = view.line === 'nibble' || view.line === 'bump' ? 'waiting' : view.line;
+      draw('tackle', `${rodLine}|${view.spot}|${view.hasRod}|${view.snag ?? ''}`, () =>
+        tackle(view),
       );
-      draw('effects', `${view.pose}|${view.held ?? ''}`, () => effects(view));
+      draw('bobber', `${view.line}|${view.spot}`, () => bobberInWater(view));
+      const catKey = `${view.pose}|${view.held ?? ''}|${view.heldCm}|${view.step}|${view.blink}|${view.facing}|${view.lift}`;
+      if (
+        draw('cat', catKey, () => {
+          const degrees = LEAN[view.pose] ?? 0;
+          const turn = degrees === 0 ? '' : `rotate(${degrees}) `;
+          return sketch(
+            cat(view.pose, view.held, view.heldSize, {
+              step: view.step,
+              blink: view.blink,
+              lift: view.lift,
+            }),
+            {
+              at: `${turn}scale(${CAT_SCALE})`,
+              scale: CAT_SCALE,
+              filter: 'wob-m',
+              mirror: view.facing < 0,
+            },
+          );
+        })
+      ) {
+        tail = catLayer?.querySelector('[data-part="tail"]') ?? null;
+      }
+      draw(
+        'effects',
+        `${view.line}|${view.catchShown}|${view.held ?? ''}|${view.heldCm}|${view.newBest}|${view.hasRod}|${view.snag ?? ''}|${view.thrownBack?.what ?? ''}`,
+        () => effects(view),
+      );
+      updateCrowd(view);
+      // Taken out of the drawing, not hidden: its parts set their own visibility.
+      move(fightLayer, 'display', view.line === 'fighting' ? 'inline' : 'none');
+      move(castLayer, 'display', view.line === 'casting' ? 'inline' : 'none');
     },
 
-    frame(view, approach) {
-      if (!approachLayer) return;
-      if (approach === null) {
-        if (approachKey !== 'hidden') {
-          approachLayer.setAttribute('visibility', 'hidden');
-          approachKey = 'hidden';
-        }
+    frame(view, motion) {
+      const { now, calm } = motion;
+      frameWeather(now, calm);
+      frameReef(now, calm, view.reefLevel);
+      frameCat(view, now, calm);
+      frameBucket(now, calm);
+      frameCrowd(view, now, calm);
+      throwThings(view, now, calm);
+      if (motion.cast !== null) frameCast(view, motion.cast);
+
+      if (motion.fight) {
+        draw('approach', view.target, () => fishShadow(view.target));
+        move(driftLayer, 'visibility', 'hidden');
+        frameFight(view, motion.fight, now, calm);
         return;
       }
-      const spot = SPOTS[view.spot];
-      const size = view.target === 'buttonfish' ? 0.36 : 0.62;
-      // Ease in, so the fish drifts over and then closes on the bobber.
-      const eased = approach * approach;
-      const x = Math.round((spot.x + 46 - 40 * eased) * 2) / 2;
-      const y = Math.round((spot.y + 15 - 8 * eased) * 2) / 2;
-      const key = `${x}|${y}|${size}`;
-      if (key === approachKey) return;
-      approachLayer.setAttribute('visibility', 'visible');
-      approachLayer.setAttribute('transform', `translate(${x} ${y}) scale(${-size} ${size})`);
-      approachKey = key;
+      frameVisitor(view, view.line === 'casting' ? null : motion.visitor, now, calm);
     },
   };
 }

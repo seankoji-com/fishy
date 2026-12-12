@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { cast, initialState, type GameState } from './rules';
+import { FIRST_CUSTOMER_MS, cast, hook, initialState, type GameState } from './rules';
 import {
   SAVE_KEY,
+  SAVE_VERSION,
   clearSave,
   fromSave,
   loadGame,
@@ -45,6 +46,7 @@ const progress: GameState = {
   spot: 'deep',
   caught: { minnow: 8, buttonfish: 3 },
   ordersFilled: 2,
+  best: { minnow: 11, buttonfish: 24 },
 };
 
 describe('saving', () => {
@@ -63,6 +65,110 @@ describe('saving', () => {
     expect(loaded?.phase).toEqual({ kind: 'idle' });
     expect(loaded?.lastOutcome).toBeNull();
     expect(loaded?.coins).toBe(7);
+  });
+
+  it('does not save a fish that is still on the line', () => {
+    const storage = memoryStorage();
+    const waiting = cast(progress, 100, () => 0);
+    if (waiting.phase.kind !== 'waiting') throw new Error('not waiting');
+    const fight = hook(waiting, waiting.phase.biteAt + 10, () => 0);
+    expect(fight.phase.kind).toBe('fighting');
+    saveGame(storage, fight);
+    expect(loadGame(storage)).toEqual(progress);
+  });
+
+  it('saves personal bests', () => {
+    const storage = memoryStorage();
+    saveGame(storage, progress);
+    expect(JSON.parse(storage.data.get(SAVE_KEY) ?? '{}')).toMatchObject({
+      v: 3,
+      best: { minnow: 11, buttonfish: 24 },
+    });
+    expect(loadGame(storage)?.best).toEqual({ minnow: 11, buttonfish: 24 });
+  });
+
+  it('loads a save from version 1, with no personal bests yet', () => {
+    // Exactly what version 1 of the game wrote.
+    const v1 = {
+      v: 1,
+      coins: 7,
+      basket: { minnow: 2, buttonfish: 1 },
+      hasStall: true,
+      hasRod: true,
+      spot: 'deep',
+      caught: { minnow: 8, buttonfish: 3 },
+      ordersFilled: 2,
+    };
+    const storage = memoryStorage();
+    storage.setItem(SAVE_KEY, JSON.stringify(v1));
+    const loaded = loadGame(storage);
+    expect(loaded).toEqual({ ...progress, best: { minnow: 0, buttonfish: 0 } });
+    // A version 1 save that is damaged is still rejected.
+    expect(fromSave({ ...v1, coins: -1 })).toBeNull();
+    expect(fromSave({ ...v1, hasRod: false })).toBeNull();
+
+    // The next save writes the current version, in the same place.
+    if (!loaded) throw new Error('the version 1 save did not load');
+    saveGame(storage, loaded);
+    expect(JSON.parse(storage.data.get(SAVE_KEY) ?? '{}')).toMatchObject({
+      v: SAVE_VERSION,
+      coins: 7,
+      best: { minnow: 0, buttonfish: 0 },
+      carrying: null,
+    });
+    expect(loadGame(storage)).toEqual(loaded);
+  });
+
+  it("loads a save from version 2, with nothing in the cat's paw", () => {
+    // Exactly what version 2 of the game wrote.
+    const v2 = {
+      v: 2,
+      coins: 7,
+      basket: { minnow: 2, buttonfish: 1 },
+      hasStall: true,
+      hasRod: true,
+      spot: 'deep',
+      caught: { minnow: 8, buttonfish: 3 },
+      ordersFilled: 2,
+      best: { minnow: 11, buttonfish: 24 },
+    };
+    expect(fromSave(v2)).toEqual(progress);
+    expect(fromSave({ ...v2, best: { minnow: 500, buttonfish: 0 } })).toBeNull();
+    // A fish in the paw is not part of version 2, so it is not read from one.
+    expect(fromSave({ ...v2, carrying: { fish: 'minnow', sizeCm: 7 } })?.carrying).toBeNull();
+  });
+
+  it('saves the fish the cat is carrying, and loads it back at the edge of the dock', () => {
+    const storage = memoryStorage();
+    const carrying: GameState = {
+      ...progress,
+      carrying: { fish: 'buttonfish', sizeCm: 20 },
+      // Half way to the bucket when the page closed.
+      x: 70,
+      walk: { from: 100, since: 0, to: 46 },
+      facing: -1,
+    };
+    saveGame(storage, carrying);
+    const loaded = loadGame(storage);
+    expect(loaded).toEqual({ ...progress, carrying: { fish: 'buttonfish', sizeCm: 20 } });
+    expect(loaded?.walk).toBeNull();
+  });
+
+  it('does not save the customers: a loaded game starts a new queue', () => {
+    const storage = memoryStorage();
+    const busy: GameState = {
+      ...progress,
+      crowd: {
+        ...progress.crowd,
+        queue: [{ id: 4, look: 1, order: 'pair', readyAt: 900, leavesAt: 25_900 }],
+        nextAt: 5000,
+        nextId: 5,
+      },
+    };
+    saveGame(storage, busy);
+    expect(loadGame(storage)).toEqual(progress);
+    // The first customer comes a few seconds after the game the save starts.
+    expect(loadGame(storage, 40_000)?.crowd.nextAt).toBe(40_000 + FIRST_CUSTOMER_MS);
   });
 
   it('has nothing to load on a first visit', () => {
@@ -100,7 +206,9 @@ describe('saving', () => {
     expect(fromSave(null)).toBeNull();
     expect(fromSave('fish')).toBeNull();
     expect(fromSave([])).toBeNull();
-    expect(fromSave({ ...good, v: 2 })).toBeNull();
+    expect(fromSave({ ...good, v: 0 })).toBeNull();
+    expect(fromSave({ ...good, v: SAVE_VERSION + 1 })).toBeNull();
+    expect(fromSave({ ...good, v: '3' })).toBeNull();
     expect(fromSave({ ...good, coins: -1 })).toBeNull();
     expect(fromSave({ ...good, coins: 1.5 })).toBeNull();
     expect(fromSave({ ...good, coins: '6' })).toBeNull();
@@ -109,6 +217,38 @@ describe('saving', () => {
     expect(fromSave({ ...good, hasStall: 'yes' })).toBeNull();
     expect(fromSave({ ...good, spot: 'far' })).toBeNull();
     expect(fromSave({ ...good, ordersFilled: null })).toBeNull();
+    // Personal bests: whole centimetres, no bigger than the fish gets, and
+    // only for a fish that has been caught.
+    expect(fromSave({ ...good, best: undefined })).toBeNull();
+    expect(fromSave({ ...good, best: { minnow: 7 } })).toBeNull();
+    expect(fromSave({ ...good, best: { minnow: 7.5, buttonfish: 0 } })).toBeNull();
+    expect(fromSave({ ...good, best: { minnow: -1, buttonfish: 0 } })).toBeNull();
+    expect(fromSave({ ...good, best: { minnow: 500, buttonfish: 0 } })).toBeNull();
+    expect(
+      fromSave({
+        ...good,
+        caught: { minnow: 8, buttonfish: 0 },
+        best: { minnow: 7, buttonfish: 20 },
+      }),
+    ).toBeNull();
+    // The fish in the paw: a real kind and size, and one that was caught.
+    expect(fromSave({ ...good, carrying: undefined })).toBeNull();
+    expect(fromSave({ ...good, carrying: { fish: 'shark', sizeCm: 9 } })).toBeNull();
+    expect(fromSave({ ...good, carrying: { fish: 'minnow', sizeCm: 99 } })).toBeNull();
+    expect(fromSave({ ...good, carrying: { fish: 'minnow', sizeCm: 7.5 } })).toBeNull();
+    expect(fromSave({ ...good, carrying: { fish: 'minnow' } })).toBeNull();
+    expect(
+      fromSave({
+        ...good,
+        caught: { minnow: 8, buttonfish: 0 },
+        best: { minnow: 11, buttonfish: 0 },
+        carrying: { fish: 'buttonfish', sizeCm: 20 },
+      }),
+    ).toBeNull();
+    expect(fromSave({ ...good, carrying: { fish: 'minnow', sizeCm: 7 } })?.carrying).toEqual({
+      fish: 'minnow',
+      sizeCm: 7,
+    });
     // The deep spot and Buttonfish need the rod.
     expect(fromSave({ ...good, hasRod: false })).toBeNull();
     expect(

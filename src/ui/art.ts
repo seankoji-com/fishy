@@ -7,7 +7,8 @@
  * colour that is drawn offset from the outline and multiplied over it, so it
  * spills past the lines the way a real highlighter does.
  */
-import type { FishId } from '../game/rules';
+import type { FishId, OrderId, ThingId } from '../game/rules';
+import { ORDERS } from '../game/rules';
 
 export const INK = '#18181B';
 export const PAPER = '#FCFCFA';
@@ -42,12 +43,18 @@ export interface SketchOptions {
   readonly scale?: number;
   readonly filter?: string;
   readonly stroke?: number;
+  /**
+   * Draw the picture facing the other way. The highlighter still sits right
+   * and down of the outline, as it does on everything else on the page.
+   */
+  readonly mirror?: boolean;
 }
 
 /** Lay a drawing down: wobbly ink first, highlighter multiplied on top. */
 export function sketch(drawing: Drawing, options: SketchOptions = {}): string {
-  const { at = '', scale = 1, filter = 'wob', stroke = STROKE } = options;
-  const transform = at ? ` transform="${at}"` : '';
+  const { at = '', scale = 1, filter = 'wob', stroke = STROKE, mirror = false } = options;
+  const placed = mirror ? `${at} scale(-1 1)`.trim() : at;
+  const transform = placed ? ` transform="${placed}"` : '';
   const width = round(stroke / scale);
   // An empty filter name leaves the line steady, for things that move.
   const wobble = filter ? ` filter="url(#${filter})"` : '';
@@ -69,12 +76,39 @@ function round(value: number): number {
  * - `stand`: both paws rest on the chest.
  * - `fish`: the right arm holds the rod.
  * - `alert`: as `fish`, with ears up and wide eyes for a bite.
- * - `caught`: the right arm lifts the catch.
+ * - `fight`: as `fish`, with a set brow: a fish is on the line.
+ * - `strain`: as `fight`, ears up and eyes screwed shut while the fish pulls.
+ * - `caught`: the right arm lifts the catch, and carries it along the dock.
+ * - `serve`: the right arm reaches out to hand a customer their fish.
  *
  * The two "u" marks on the chest are the cat's paws. An arm that is reaching
  * out has taken its paw with it, so only the other paw stays on the chest.
+ *
+ * Walking is not a pose: the cat walks standing, or carrying a catch. See
+ * `CatMove`.
  */
-export type CatPose = 'stand' | 'fish' | 'alert' | 'caught';
+export type CatPose = 'stand' | 'fish' | 'alert' | 'fight' | 'strain' | 'caught' | 'serve';
+
+/** Every pose, for code and tests that must cover them all. */
+export const CAT_POSES: readonly CatPose[] = [
+  'stand',
+  'fish',
+  'alert',
+  'fight',
+  'strain',
+  'caught',
+  'serve',
+];
+
+/** What changes from moment to moment without changing the pose. */
+export interface CatMove {
+  /** The walk: 0 with both feet down, 1 and 2 with one foot or the other lifted. */
+  readonly step?: 0 | 1 | 2;
+  /** Eyes shut for a blink. Only the poses with dot eyes blink. */
+  readonly blink?: boolean;
+  /** The catch has just come out of the water: it pops up into the paw. */
+  readonly lift?: boolean;
+}
 
 export const CAT = {
   tail: 'M-22,-36 C-46,-34 -50,-72 -40,-96 C-38,-102 -30,-102 -31,-94 C-38,-74 -36,-48 -18,-44',
@@ -86,6 +120,10 @@ export const CAT = {
   earRightAlert: 'M4,-111 L17,-131 L13,-105',
   nose: 'M-2,-91 L2,-91 L0,-88 Z',
   happyEyes: 'M-10,-96 q3.5,-5 7,0 M3,-96 q3.5,-5 7,0',
+  brows: 'M-11,-103.5 l7,2.5 M11,-103.5 l-7,2.5',
+  shutEyes: 'M-10,-100 l6,3 l-6,3 M10,-100 l-6,3 l6,3',
+  blink: 'M-8.5,-97 h5 M3.5,-97 h5',
+  sweat: 'M-24,-112 q-4,5 0,7 q4,-2 0,-7 Z',
   mouth: 'M-5,-86 q2.5,3 5,0 q2.5,3 5,0',
   pawLeft: 'M-16,-63 q5.5,11 11,0',
   pawRight: 'M5,-63 q5.5,11 11,0',
@@ -105,51 +143,89 @@ const HELD: Readonly<Record<FishId, { x: number; y: number; scale: number }>> = 
   buttonfish: { x: 50, y: -135, scale: 0.72 },
 };
 
-/** The cat, with its feet at (0, 0) and the centre of its head at (0, -95). */
-export function cat(pose: CatPose, held: FishId | null = null): Drawing {
-  const alert = pose === 'alert';
+/** How much bigger the biggest fish of a kind is drawn than the smallest. */
+const HELD_GROWTH = 0.4;
+
+/**
+ * The cat, with its feet at (0, 0) and the centre of its head at (0, -95).
+ * `heldSize` runs from 0 for the smallest fish of its kind to 1 for the
+ * biggest, and makes the fish in the raised paw a little smaller or bigger.
+ */
+export function cat(
+  pose: CatPose,
+  held: FishId | null = null,
+  heldSize = 0.5,
+  move: CatMove = {},
+): Drawing {
+  const alert = pose === 'alert' || pose === 'strain';
   const armOut = pose !== 'stand';
+  const step = move.step ?? 0;
+  // A lifted foot comes up and forward; the other one trails.
+  const leftLeg = step === 1 ? 'translate(3 -4)' : step === 2 ? 'translate(-2 0)' : '';
+  const rightLeg = step === 2 ? 'translate(3 -4)' : step === 1 ? 'translate(-2 0)' : '';
+  const leg = (name: string, shift: string, path: string, footX: number): string =>
+    `<g data-part="leg-${name}"${shift ? ` transform="${shift}"` : ''}>` +
+    `<path class="p" d="${path}"/>` +
+    `<ellipse class="p" cx="${footX}" cy="-2" rx="7" ry="3.2"/></g>`;
   const ink: string[] = [
     `<path class="p" data-part="tail" d="${CAT.tail}"/>`,
-    `<path class="p" d="${CAT.legLeft}"/>`,
-    `<path class="p" d="${CAT.legRight}"/>`,
-    `<ellipse class="p" cx="-12" cy="-2" rx="7" ry="3.2"/>`,
-    `<ellipse class="p" cx="12" cy="-2" rx="7" ry="3.2"/>`,
+    leg('left', leftLeg, CAT.legLeft, -12),
+    leg('right', rightLeg, CAT.legRight, 12),
     `<ellipse class="p" data-part="body" cx="0" cy="-50" rx="27" ry="28"/>`,
     `<path class="p" d="${alert ? CAT.earLeftAlert : CAT.earLeft}"/>`,
     `<path class="p" d="${alert ? CAT.earRightAlert : CAT.earRight}"/>`,
     `<circle class="p" data-part="head" cx="0" cy="-95" r="17"/>`,
+    `<path stroke-width="1.8" d="M-13 -92 l-10 -2 M-12 -89 l-10 3 M13 -92 l10 -2 M12 -89 l10 3"/>`,
+    `<path class="p" d="M-12 -80 Q0 -76 12 -80 L12 -74 Q0 -70 -12 -74 Z"/>`,
+    `<circle class="p" cy="-71" r="3.4" stroke-width="1.8"/>`,
     `<path class="k" d="${CAT.nose}"/>`,
   ];
-  if (pose === 'caught') {
+  if (pose === 'caught' || pose === 'serve') {
     ink.push(`<path d="${CAT.happyEyes}"/>`);
+  } else if (pose === 'strain') {
+    ink.push(`<path data-part="eyes-shut" d="${CAT.shutEyes}"/>`);
+    ink.push(`<path class="p" d="${CAT.sweat}"/>`);
   } else {
-    const r = alert ? 2.8 : 1.9;
-    ink.push(`<circle class="k" cx="-6" cy="-97" r="${r}"/>`);
-    ink.push(`<circle class="k" cx="6" cy="-97" r="${r}"/>`);
+    if (move.blink && !alert) {
+      ink.push(`<path data-part="blink" d="${CAT.blink}"/>`);
+    } else {
+      const r = alert ? 2.8 : 1.9;
+      ink.push(`<circle class="k" cx="-6" cy="-97" r="${r}"/>`);
+      ink.push(`<circle class="k" cx="6" cy="-97" r="${r}"/>`);
+    }
+    if (pose === 'fight') ink.push(`<path data-part="brows" d="${CAT.brows}"/>`);
   }
   ink.push(`<path d="${CAT.mouth}"/>`);
+  // One paw per arm: the paw of an arm that is out is not on the chest.
   ink.push(`<path data-part="paw-left" d="${CAT.pawLeft}"/>`);
   if (!armOut) ink.push(`<path data-part="paw-right" d="${CAT.pawRight}"/>`);
 
   const wash: string[] = [
+    `<path d="M-12 -80 Q0 -76 12 -80 L12 -74 Q0 -70 -12 -74 Z" fill="${COLOUR.pink}"/>`,
+    `<circle cy="-71" r="4" fill="${COLOUR.yellow}"/>`,
+    `<path d="M-16 -95 h6 v4 h-6 Z M6 -95 h6 v4 h-6Z" fill="${COLOUR.pinkSoft}"/>`,
     `<path d="M-12,-108 L-14.5,-120 L-6,-112 Z" fill="${COLOUR.pinkSoft}"/>`,
     `<path d="M6,-112 L14.5,-120 L12,-108 Z" fill="${COLOUR.pinkSoft}"/>`,
   ];
+  if (pose === 'strain') wash.push(`<path d="${CAT.sweat}" fill="${COLOUR.waterDark}"/>`);
 
   if (pose === 'caught') {
     if (held) {
       const spot = HELD[held];
-      const place = `translate(${spot.x} ${spot.y}) scale(${spot.scale})`;
+      const size = Math.min(Math.max(heldSize, 0), 1);
+      const scale = round(spot.scale * (1 - HELD_GROWTH / 2 + HELD_GROWTH * size));
+      const place = `translate(${spot.x} ${spot.y}) scale(${scale})`;
       const fishDrawing = fish(held);
+      const pop = move.lift ? ' class="pop"' : '';
       ink.push(
-        `<g data-part="held-fish" transform="${place}" stroke-width="${round(STROKE / CAT_SCALE / spot.scale)}">${fishDrawing.ink}</g>`,
+        `<g data-part="held-fish" transform="${place}" stroke-width="${round(STROKE / CAT_SCALE / scale)}"><g${pop}>${fishDrawing.ink}</g></g>`,
       );
-      wash.push(`<g transform="${place}">${fishDrawing.wash}</g>`);
+      wash.push(`<g transform="${place}"><g${pop}>${fishDrawing.wash}</g></g>`);
     }
     ink.push(`<path class="p" data-part="arm-raised" d="${CAT.raisedArm}"/>`);
   } else if (armOut) {
-    ink.push(`<path class="p" data-part="arm-rod" d="${CAT.rodArm}"/>`);
+    const part = pose === 'serve' ? 'arm-serve' : 'arm-rod';
+    ink.push(`<path class="p" data-part="${part}" d="${CAT.rodArm}"/>`);
   }
 
   return { ink: ink.join(''), wash: wash.join('') };
@@ -220,8 +296,263 @@ export function fishShadow(id: FishId): string {
 }
 
 /* ------------------------------------------------------------------ */
+/* Things that are not fish                                            */
+/* ------------------------------------------------------------------ */
+
+/**
+ * What drifts into the circle and is not a fish: a leaf, an old boot, a
+ * bottle and a crab. Each is an outlined drawing afloat on the water, where
+ * a fish is only a shadow under it, so shape tells them apart and colour
+ * does not have to. Each fits a box about 30 wide, centred on (0, 0).
+ */
+export function thing(id: ThingId): Drawing {
+  if (id === 'leaf') {
+    const blade = 'M-14,1 C-7,-9 6,-9 14,-1 C7,8 -6,9 -14,1 Z';
+    return {
+      ink:
+        `<path class="p" data-part="leaf" d="${blade}"/>` +
+        `<path d="M-17,2 L12,-1 M-5,1 l4,-4.5 M2,0 l4,-4 M-4,1 l3,4.5 M3,0 l3,4"/>`,
+      wash: `<path d="${blade}" fill="${COLOUR.yellow}"/>`,
+    };
+  }
+  if (id === 'boot') {
+    const shape = 'M-10,-13 H0 V-1 H8 C14,-1 15,9 9,9 H-10 Z';
+    return {
+      ink:
+        `<path class="p" data-part="boot" d="${shape}"/>` +
+        `<path d="M-10,5 H13 M-10,-9 H0 M-5,-5 h3 M-5,-1.5 h3"/>`,
+      wash: `<path d="${shape}" fill="${COLOUR.dock}"/>`,
+    };
+  }
+  if (id === 'bottle') {
+    return {
+      ink:
+        `<path class="p" d="M7,-3 H14 V3 H7"/>` +
+        `<rect class="p" data-part="bottle" x="-14" y="-6.5" width="21" height="13" rx="4"/>` +
+        `<path d="M-8,-6.5 V6.5 M1,-6.5 V6.5 M14,-4.5 V4.5"/>`,
+      wash:
+        `<rect x="-14" y="-6.5" width="21" height="13" rx="4" fill="${COLOUR.minnow}"/>` +
+        `<rect x="-8" y="-6.5" width="9" height="13" fill="${COLOUR.yellow}"/>`,
+    };
+  }
+  return {
+    ink:
+      `<path d="M-7,4 l-6,5 M-3,6 l-2,6 M3,6 l2,6 M7,4 l6,5"/>` +
+      `<path d="M-8,-3 l-6,-5 M8,-3 l6,-5"/>` +
+      `<circle class="p" cx="-15" cy="-10" r="4"/><path d="M-15,-13 v4"/>` +
+      `<circle class="p" cx="15" cy="-10" r="4"/><path d="M15,-13 v4"/>` +
+      `<path d="M-4,-5 v-6 M4,-5 v-6"/>` +
+      `<circle class="k" cx="-4" cy="-12" r="1.7"/><circle class="k" cx="4" cy="-12" r="1.7"/>` +
+      `<ellipse class="p" data-part="crab" cx="0" cy="0" rx="10" ry="6.5"/>` +
+      `<path d="M-3,2 q3,2.5 6,0"/>`,
+    wash:
+      `<ellipse cx="0" cy="0" rx="10" ry="6.5" fill="${COLOUR.pinkSoft}"/>` +
+      `<circle cx="-15" cy="-10" r="4" fill="${COLOUR.pinkSoft}"/>` +
+      `<circle cx="15" cy="-10" r="4" fill="${COLOUR.pinkSoft}"/>`,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Customers                                                           */
+/* ------------------------------------------------------------------ */
+
+/**
+ * - `calm`: waiting at the counter.
+ * - `happy`: served.
+ * - `sad`: gave up waiting.
+ */
+export type Mood = 'calm' | 'happy' | 'sad';
+
+/** The customers there are to draw: a duck, a frog and a rabbit. */
+export const CUSTOMER_NAMES = ['duck', 'frog', 'rabbit'] as const;
+
+/** How tall each customer stands, for placing the order bubble over its head. */
+export const CUSTOMER_HEIGHT: readonly number[] = [62, 60, 80];
+
+interface Face {
+  readonly y: number;
+  readonly gap: number;
+  /** Where the mouth goes, or null for the duck, whose bill is in the way. */
+  readonly mouthY: number | null;
+}
+
+function face({ y, gap, mouthY }: Face, mood: Mood): string {
+  const eyes =
+    mood === 'happy'
+      ? `<path d="M${-gap - 3},${y + 1} q3,-4.5 6,0 M${gap - 3},${y + 1} q3,-4.5 6,0"/>`
+      : `<circle class="k" cx="${-gap}" cy="${y}" r="1.8"/><circle class="k" cx="${gap}" cy="${y}" r="1.8"/>`;
+  const brows =
+    mood === 'sad'
+      ? `<path data-part="brows" d="M${-gap - 4},${y - 7} l7,2.5 M${gap + 4},${y - 7} l-7,2.5"/>`
+      : '';
+  let mouth = '';
+  if (mouthY !== null) {
+    mouth =
+      mood === 'sad'
+        ? `<path d="M-4.5,${mouthY + 2} q4.5,-4 9,0"/>`
+        : mood === 'happy'
+          ? `<path d="M-6,${mouthY - 1} q6,6 12,0"/>`
+          : `<path d="M-4,${mouthY} q4,3 8,0"/>`;
+  }
+  return eyes + brows + mouth;
+}
+
+/** The fish a served customer walks off with, tucked under one arm. */
+function carried(order: OrderId): Drawing {
+  const { fish: id, count } = ORDERS[order];
+  const drawing = fish(id);
+  const scale = id === 'buttonfish' ? 0.34 : 0.6;
+  const ink: string[] = [];
+  const wash: string[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const place = `translate(${15 - i * 2} ${-26 + i * 9}) rotate(-70) scale(${scale})`;
+    ink.push(`<g transform="${place}" stroke-width="${round(STROKE / scale)}">${drawing.ink}</g>`);
+    wash.push(`<g transform="${place}">${drawing.wash}</g>`);
+  }
+  return { ink: ink.join(''), wash: wash.join('') };
+}
+
+/**
+ * A customer, with its feet at (0, 0), facing the stall on its right. `look`
+ * picks the character. `holding` is the order it has been handed.
+ */
+export function customer(
+  look: number,
+  mood: Mood = 'calm',
+  holding: OrderId | null = null,
+): Drawing {
+  const kind = CUSTOMER_NAMES[look % CUSTOMER_NAMES.length] ?? 'duck';
+  let ink: string;
+  let wash: string;
+  if (kind === 'duck') {
+    ink =
+      `<path d="M-6,-7 V-1 h-5 M6,-7 V-1 h5"/>` +
+      `<path class="p" d="M-13,-30 l-9,-5 l4,10"/>` +
+      `<ellipse class="p" data-part="body" cx="0" cy="-22" rx="15" ry="17"/>` +
+      `<path d="M-8,-27 q3,11 12,6"/>` +
+      `<circle class="p" data-part="head" cx="0" cy="-49" r="12"/>` +
+      `<path d="M-2,-61 q1,-5 5,-4"/>` +
+      `<ellipse class="p" data-part="bill" cx="0" cy="-45" rx="7.5" ry="3.6"/>` +
+      face({ y: -52, gap: 5, mouthY: null }, mood);
+    wash =
+      `<ellipse cx="0" cy="-22" rx="15" ry="17" fill="${COLOUR.yellow}"/>` +
+      `<circle cx="0" cy="-49" r="12" fill="${COLOUR.yellow}"/>` +
+      `<ellipse cx="0" cy="-45" rx="7.5" ry="3.6" fill="${COLOUR.orange}"/>`;
+  } else if (kind === 'frog') {
+    ink =
+      `<ellipse class="p" cx="-10" cy="-2" rx="8" ry="3.2"/>` +
+      `<ellipse class="p" cx="10" cy="-2" rx="8" ry="3.2"/>` +
+      `<ellipse class="p" data-part="body" cx="0" cy="-19" rx="17" ry="17"/>` +
+      `<path d="M-7,-12 q7,6 14,0"/>` +
+      `<circle class="p" cx="-9" cy="-52" r="6.5"/>` +
+      `<circle class="p" cx="9" cy="-52" r="6.5"/>` +
+      `<ellipse class="p" data-part="head" cx="0" cy="-42" rx="17" ry="11.5"/>` +
+      face({ y: -51, gap: 9, mouthY: -39 }, mood);
+    wash =
+      `<ellipse cx="0" cy="-19" rx="17" ry="17" fill="${COLOUR.minnow}"/>` +
+      `<ellipse cx="0" cy="-42" rx="17" ry="11.5" fill="${COLOUR.minnow}"/>` +
+      `<circle cx="-9" cy="-52" r="6.5" fill="${COLOUR.minnow}"/>` +
+      `<circle cx="9" cy="-52" r="6.5" fill="${COLOUR.minnow}"/>`;
+  } else {
+    ink =
+      `<circle class="p" cx="-14" cy="-11" r="5"/>` +
+      `<ellipse class="p" cx="-8" cy="-2" rx="7" ry="3.2"/>` +
+      `<ellipse class="p" cx="8" cy="-2" rx="7" ry="3.2"/>` +
+      `<ellipse class="p" data-part="body" cx="0" cy="-21" rx="14" ry="18"/>` +
+      `<path class="p" d="M-9,-55 C-15,-78 -4,-82 -3,-58"/>` +
+      `<path class="p" d="M3,-58 C4,-82 15,-78 9,-55"/>` +
+      `<circle class="p" data-part="head" cx="0" cy="-47" r="12.5"/>` +
+      `<path class="k" d="M-1.8,-45 h3.6 l-1.8,2.6 Z"/>` +
+      face({ y: -50, gap: 5.5, mouthY: -40 }, mood);
+    wash =
+      `<path d="M-8,-58 C-11,-72 -6,-76 -5,-60 Z" fill="${COLOUR.pinkSoft}"/>` +
+      `<path d="M5,-60 C6,-76 11,-72 8,-58 Z" fill="${COLOUR.pinkSoft}"/>` +
+      `<rect x="-11" y="-37" width="22" height="7" rx="3" fill="${COLOUR.waterDark}"/>`;
+  }
+  if (holding) {
+    const fishes = carried(holding);
+    ink += `<g data-part="bought">${fishes.ink}</g>`;
+    wash += fishes.wash;
+  }
+  return { ink, wash };
+}
+
+/** Size of the order bubble, which sits with its point at (0, 0). */
+export const BUBBLE = { width: 38, height: 37, point: 6, bar: 26 } as const;
+
+/**
+ * What a customer wants, in a speech bubble: one picture for each fish, and
+ * under them a bar that runs down with the customer's patience. The bar is
+ * drawn empty here; the scene fills it.
+ */
+export function orderBubble(order: OrderId): Drawing {
+  const { fish: id, count } = ORDERS[order];
+  const drawing = fish(id);
+  const scale = id === 'buttonfish' ? 0.3 : 0.5;
+  const top = -BUBBLE.point - BUBBLE.height;
+  const ink: string[] = [
+    `<rect class="p" x="${-BUBBLE.width / 2}" y="${top}" width="${BUBBLE.width}" height="${BUBBLE.height}" rx="8"/>`,
+    `<path class="p" stroke-linejoin="round" d="M-5,${-BUBBLE.point - 1.3} L0,0 L5,${-BUBBLE.point - 1.3}"/>`,
+  ];
+  const wash: string[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const y = count === 1 ? top + 14 : top + 8 + i * 11;
+    const place = `translate(${id === 'buttonfish' ? -3 : 1.5} ${y}) scale(${scale})`;
+    ink.push(
+      `<g data-part="wanted" transform="${place}" stroke-width="${round(2 / scale)}">${drawing.ink}</g>`,
+    );
+    wash.push(`<g transform="${place}">${drawing.wash}</g>`);
+  }
+  ink.push(
+    `<rect data-part="patience" x="${-BUBBLE.bar / 2}" y="${-BUBBLE.point - 9.5}" width="${BUBBLE.bar}" height="5" rx="2.5" stroke-width="1.6"/>`,
+  );
+  return { ink: ink.join(''), wash: wash.join('') };
+}
+
+/* ------------------------------------------------------------------ */
 /* Small things                                                        */
 /* ------------------------------------------------------------------ */
+
+/** Where each fish pokes out of the bucket, left to right. */
+export const BUCKET_SLOTS: readonly number[] = [-10, -3.5, 3.5, 10];
+
+/**
+ * The bucket, with the middle of its base at (0, 0). Up to four fish show
+ * their tails over the rim; `data-flop` marks each so the scene can wag it.
+ */
+export function bucket(fishes: readonly FishId[]): Drawing {
+  const shown = fishes.slice(0, BUCKET_SLOTS.length);
+  const tails = shown
+    .map((_, i) => {
+      const x = BUCKET_SLOTS[i] ?? 0;
+      return `<g data-flop="${i}" transform="translate(${x} 0)"><path class="p" d="M0,-24 c-1,-5 -4,-8 -4,-11 c3,1 5,1 7,-1 c0,4 -1,8 -1,12"/></g>`;
+    })
+    .join('');
+  const tailWash = shown
+    .map((id, i) => {
+      const x = BUCKET_SLOTS[i] ?? 0;
+      const colour = id === 'buttonfish' ? COLOUR.orange : COLOUR.minnow;
+      return `<g data-flop="${i}" transform="translate(${x} 0)"><circle cx="-0.5" cy="-31" r="5" fill="${colour}"/></g>`;
+    })
+    .join('');
+  const body = 'M-20,-26 L-15.5,0 H15.5 L20,-26 Z';
+  return {
+    // The band across an empty bucket makes way for the count on a full one.
+    ink:
+      tails +
+      `<path class="p" data-part="bucket" d="${body}"/>` +
+      (fishes.length === 0 ? `<path d="M-18.5,-17 H18.5"/>` : ''),
+    wash: tailWash + `<path d="${body}" fill="${COLOUR.dockLight}"/>`,
+  };
+}
+
+/** An arrow for a walk button, pointing right. Fits a -12..12 box. */
+export function arrow(): Drawing {
+  return {
+    ink: `<path class="p" d="M-7,-9 L9,0 L-7,9 Z"/>`,
+    wash: '',
+  };
+}
 
 export function coin(): Drawing {
   return {
@@ -279,8 +610,32 @@ export function rodIcon(): Drawing {
   };
 }
 
+/**
+ * A phone held upright, and the same phone on its side, with an arrow from
+ * one to the other: turn it. Fits a -48..48 by -34..34 box.
+ */
+export function turnIcon(): Drawing {
+  return {
+    ink:
+      `<rect class="p" x="-42" y="-24" width="24" height="46" rx="4"/>` +
+      `<path d="M-33,17 h6"/>` +
+      `<path d="M-26,-30 q22,-10 40,10"/>` +
+      `<path d="M14,-20 l-10,-2 M14,-20 l2,-10"/>` +
+      `<rect class="p" x="0" y="-6" width="46" height="24" rx="4"/>` +
+      `<path d="M41,3 v6"/>`,
+    wash:
+      `<rect x="3" y="-3" width="34" height="18" fill="${COLOUR.waterLight}"/>` +
+      `<rect x="-39" y="-21" width="18" height="34" fill="${COLOUR.pinkSoft}"/>`,
+  };
+}
+
 /** A stand-alone icon for use in the page, outside the scene. */
-export function icon(drawing: Drawing, viewBox: string, className = 'icon'): string {
-  const body = sketch(drawing, { filter: 'wob-icon', stroke: 2.2 });
+export function icon(
+  drawing: Drawing,
+  viewBox: string,
+  className = 'icon',
+  mirror = false,
+): string {
+  const body = sketch(drawing, { filter: 'wob-icon', stroke: 2.2, mirror });
   return `<svg class="${className}" viewBox="${viewBox}" aria-hidden="true" focusable="false">${body}</svg>`;
 }

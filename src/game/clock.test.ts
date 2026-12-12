@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createGameClock } from './clock';
-import { BITE_WINDOW_MS, cast, initialState, reel, tick } from './rules';
+import { BEGINNER_HOOK_WINDOW_MS, cast, fightAt, hook, initialState, tick } from './rules';
 
 function fakeReal(start = 5000) {
   let value = start;
@@ -78,12 +78,32 @@ describe('game clock', () => {
 
     // Back on the page there is still nearly the whole window left.
     const resumedAt = clock.now();
-    while (clock.now() - resumedAt < BITE_WINDOW_MS - 100) {
+    while (clock.now() - resumedAt < BEGINNER_HOOK_WINDOW_MS - 100) {
       real.advance(16);
       state = tick(state, clock.now());
     }
     expect(state.phase.kind).toBe('biting');
-    state = reel(state, clock.now());
-    expect(state.basket.minnow).toBe(1);
+    state = hook(state, clock.now(), () => 0);
+    expect(state.phase.kind).toBe('fighting');
+  });
+
+  it('a hidden tab does not let a hooked fish swim away', () => {
+    const real = fakeReal();
+    const clock = createGameClock(real.read, 250);
+    let state = cast(initialState(), clock.now(), () => 0);
+    while (state.phase.kind === 'waiting') {
+      real.advance(16);
+      state = tick(state, clock.now());
+    }
+    state = hook(state, clock.now(), () => 0);
+    if (state.phase.kind !== 'fighting') throw new Error('not fighting');
+    const before = fightAt(state.phase, clock.now()).distance;
+
+    clock.pause();
+    real.advance(60_000);
+    clock.resume();
+    state = tick(state, clock.now());
+    if (state.phase.kind !== 'fighting') throw new Error('the fight ended while hidden');
+    expect(fightAt(state.phase, clock.now()).distance).toBe(before);
   });
 });
