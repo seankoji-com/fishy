@@ -2566,6 +2566,14 @@ async function animation(browser, url) {
     calm.errors.length === 0,
     `no page errors${calm.errors.length ? `: ${calm.errors.join(' | ')}` : ''}`,
   );
+  const swimmerX = () => swimmer.evaluate((el) => el.transform.baseVal.getItem(0).matrix.e);
+  for (const reducedMotion of ['no-preference', 'reduce']) {
+    const x = await swimmerX();
+    await calm.page.emulateMedia({ reducedMotion });
+    await p.play(160);
+    const dx = (await swimmerX()) - x;
+    check(dx > 0 && dx < 6, `schools keep their place when motion changes to ${reducedMotion}`);
+  }
   await calm.context.close();
 }
 

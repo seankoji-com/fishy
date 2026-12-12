@@ -887,12 +887,16 @@ export function createScene(svg: SVGSVGElement): Scene {
   const swimmers = svg.querySelectorAll('[data-swimmer]');
   const deepSchools = svg.querySelectorAll('[data-school="buttonfish"]');
   let lastSwim = -1;
+  let swimSeconds = 0;
   function swim(now: number, calm: boolean) {
     const n = Math.floor(now / AMBIENT_MS);
     if (lastSwim === n) return;
+    // A motion preference change only affects the distance travelled from here.
+    const steps = n - Math.max(0, lastSwim);
+    swimSeconds += ((steps * AMBIENT_MS) / 1000) * (calm ? 0.3 : 1);
     lastSwim = n;
     let index = 0;
-    const time = ((n * AMBIENT_MS) / 1000) * (calm ? 0.3 : 1);
+    const time = swimSeconds;
     schools.forEach(([cx, speed, depth, count, , fish], i) => {
       for (let j = 0; j < count; j++) {
         const lag = Math.ceil(j / 2);
