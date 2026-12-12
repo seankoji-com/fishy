@@ -215,9 +215,9 @@ describe('difficulty, measured with bots', () => {
     const tally = play(experienced('minnow'), skilled, 1);
     report('skilled, minnow', tally);
     expect(tally.rate('caught')).toBeGreaterThanOrEqual(0.9);
-    // A decent fight with a minnow takes three to five seconds.
-    expect(tally.meanFightS).toBeGreaterThanOrEqual(3);
-    expect(tally.meanFightS).toBeLessThanOrEqual(5);
+    // A decent fight with a minnow takes two and a half to three and a half seconds.
+    expect(tally.meanFightS).toBeGreaterThanOrEqual(2.5);
+    expect(tally.meanFightS).toBeLessThanOrEqual(3.5);
     // The only casts this player loses are the ones where nothing bites.
     expect(tally.counts.small + tally.counts.snag + tally.counts.spooked).toBe(0);
     expect(tally.rate('nothing')).toBeGreaterThan(0);

@@ -32,9 +32,7 @@
 }
 #scene[data-aim='Far'] ~ #spot-deep,
 #scene[data-aim='Near'] ~ #spot-near {
-  outline: 3px dashed var(--ink);
-  outline-offset: 2px;
-  border-radius: 50%;
+  border-bottom: 4px solid var(--ink);
 }
 body[data-sunset='true'] .stage {
   background: linear-gradient(#ffbc99, #fff2ce 50%, transparent 63%);
@@ -67,6 +65,13 @@ body[data-sunset='true'] #scene > rect:first-of-type {
   width: calc(640 * var(--u));
   height: calc(400 * var(--u));
 }
+/* Let the cat walk in front of the beds without intercepting taps. */
+#home-cat {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+#home-cat,
 #land {
   width: 100%;
   height: 100%;
@@ -142,21 +147,23 @@ body[data-sunset='true'] #scene > rect:first-of-type {
 .beds {
   position: absolute;
   left: 47%;
-  top: 49%;
+  top: 47%;
   width: 52%;
-  height: 23%;
+  height: 28%;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
 }
 #farm .beds button {
   background: none;
   border: 0;
-  width: 24%;
+  width: 100%;
   padding: 0;
   display: grid;
   justify-items: center;
 }
 .beds svg {
   width: 100%;
-  height: calc(60 * var(--u));
+  height: calc(39 * var(--u));
   overflow: visible;
 }
 .beds span {
@@ -191,4 +198,31 @@ body[data-sunset='true'] #scene > rect:first-of-type {
   #visit {
     padding: 0 4px;
   }
+}
+
+#farm [hidden] {
+  display: none;
+}
+#farm #upgrade {
+  background: var(--yellow);
+  padding: 0 0.8em;
+  min-height: 48px;
+}
+#farm #upgrade[aria-disabled='true'] {
+  background: var(--paper);
+  border-style: dashed;
+}
+
+#farm .beds button {
+  line-height: 1;
+}
+#farm .beds span {
+  font-size: clamp(14px, calc(11 * var(--u)), 24px);
+}
+
+#farm .tools button {
+  min-width: clamp(80px, 14vw, 230px);
+}
+#farm #trail {
+  background: var(--mint);
 }

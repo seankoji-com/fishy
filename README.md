@@ -13,12 +13,12 @@ The drawing fills the screen: a long dock from the shore on the left to the wate
 The dock has three places. The cat fishes from the edge, over the water on the right. The bucket stands in the middle. The stall is at the shore end on the left, where the customers queue. The one main button does whatever the place the cat stands at is for.
 
 1. At the edge, tap **Cast**. The cat throws a line to the near spot and the main button turns into **Hook!**.
-2. Watch the circle round the bobber. Things come to it one at a time, and most of them are not worth hooking:
+2. Watch the water around the bobber. Things come to it one at a time, and most of them are not worth hooking:
    - A proper fish is a full-size shadow that glides in. Some only circle the bobber, perhaps with a nibble, and swim off. Not all fish bite.
    - A tiddler is a tiny shadow that darts. It nibbles, and it can pull the bobber right under just as a bite does.
    - A leaf, an old boot, a bottle or a crab floats through on top of the water and bumps the bobber.
 3. Tap **Hook!** only when a proper fish has the bobber right under. You get three seconds for your first catch. After that you have 2.2 seconds for a minnow or 1.9 seconds for a Buttonfish. The bobber and the "!" over the cat look the same for a tiddler's tug, and the button does not tell you which is which, so look at the size of the fish. A tap at the wrong time loses the cast:
-   - with a thing in the circle you snag it ("Snagged a boot!"), and the cat throws it back;
+   - with an object at the bait you snag it ("Snagged a boot!"), and the cat throws it back;
    - with a tiddler at the bait you hook the tiddler ("Too small! Let it go."), and the cat lets it go;
    - at any other time the fish swims off ("Too soon!").
 
@@ -26,11 +26,11 @@ The dock has three places. The cat fishes from the edge, over the water on the r
 
 4. Hold the reel button to pull the fish towards the dock. Let go when the fish pulls or you see "Line tight!" A heavy Buttonfish can strain the line even in calm water. Wait for "Hold to reel" before you pull again. If the tension meter fills, the line snaps. If you wait too long, the fish swims away.
 5. Reel the fish all the way in and the cat holds it up, with its length lettered beside it, such as "Minnow" and "7 cm!". The dock keeps your biggest minnow and your biggest Buttonfish, and a bigger one gets a "New best!".
-6. Carry the fish to the bucket. Hold the left arrow, on the page or on the keyboard, or tap the bucket. The cat carries one fish at a time and cannot cast with a fish in its paw. At the bucket the main button says **Put in bucket**.
-7. Customers walk in from the shore and queue at the stall, two at most. The bubble over each one shows the fish they want, and the bar under the fish is their patience. Walk to the stall, and when the bucket holds what a customer wants the main button says **Sell**. A minnow sells for 2 coins and a Buttonfish for 3, whatever their size. A customer nobody serves gives up after a minute and walks off. That costs nothing, and another one comes.
+6. Walk left or tap the stall to sell straight from the cat’s paw. To save the fish for later, stop at the bucket and choose **Put in bucket**.
+7. Customers wait as long as you need. Check their pictures and press **Sell** at the stall. One minnow pays 2 coins and a Buttonfish pays 3. A pair can come from the bucket or from one minnow in the bucket and one in the cat’s paw. If neither customer in a full queue can buy anything, the second one asks for a fish you have.
 8. With 6 coins, buy one of two things in the shop:
    - The **Fish Stall** replaces the market crate. It brings customers more often, and some of them pay 6 coins for 2 minnows. Customers who want one fish still come.
-   - The **Longer Rod** opens the deep spot, where the Buttonfish live, and customers start to ask for them. Tap a spot ring on the water to choose where the next cast goes. The near spot stays open.
+   - The **Longer Rod** opens the deep spot, where the Buttonfish live, and customers start to ask for them. Tap near or deep on the water to choose where the next cast goes. The near spot stays open.
 
 Away from the place it is needed, the main button names that place, such as "Walk to the bucket", and does nothing when pressed. Customers only ask for fish you can catch.
 
@@ -38,9 +38,9 @@ A lost cast costs nothing. The bucket and the coins stay as they were, and you c
 
 Three minnows pay for the first purchase. Using the stall's two-minnow customers or the new deep spot, two more catches pay for the other one.
 
-The first fish is easier than the rest. Nothing else comes to the circle, it gives you three seconds to hook it, and it pulls gently enough to land with the button held down the whole time. The next two casts bring one visitor at most, and the hint names it ("Not a fish. Leave it!"). From the third catch on a cast can bring two visitors at the near spot and three at the deep spot. After that a minnow takes about four seconds to land and a Buttonfish about six. A Buttonfish is heavy: the line loads all the while you reel it, so after a long calm stretch there is little left for the pull. Ease off for a moment in the calm and it comes in.
+The first fish is easier than the rest. Nothing else comes to the bait, it gives you three seconds to hook it, and it pulls gently enough to land with the button held down the whole time. The next two casts bring one visitor at most, and the hint names it ("Not a fish. Leave it!"). From the third catch on a cast can bring two visitors at the near spot and three at the deep spot. After that a minnow takes about three seconds to land and a Buttonfish about six. A Buttonfish is heavy: the line loads all the while you reel it, so after a long calm stretch there is little left for the pull. Ease off for a moment in the calm and it comes in.
 
-With the Longer Rod, tap **Space** to cast near. Hold it until the button says **Far** (just over half a second), then release to cast deep. Enter and the on-screen Cast button use the selected ring. Press Space or Enter to hook, then press again and hold to reel. The left and right arrow keys walk the cat while they are held, and so do the two arrow buttons in the bottom left corner. On a tablet the arrows are under your left thumb and the main button under your right. Let go near a place and the cat takes the last steps to it. A tap on the stall, the bucket or the end of the dock walks the cat there. Every control is a button you can reach with Tab. Assistive technology that can click but not hold starts reeling with one click and stops with the next, and a click on an arrow walks to the next place.
+With the Longer Rod, tap **Space** or **Shift** to cast near. Hold it until the button says **Far** (just over half a second), then release to cast deep. Enter and the on-screen Cast button use the selected spot. Press Space or Enter to hook, then press again and hold to reel. The left and right arrow keys walk the cat while they are held, and so do the two arrow buttons in the bottom left corner. On a tablet the arrows are under your left thumb and the main button under your right. Let go near a place and the cat takes the last steps to it. A tap on the stall, the bucket or the end of the dock walks the cat there. Every control is a button you can reach with Tab. Assistive technology that can click but not hold starts reeling with one click and stops with the next, and a click on an arrow walks to the next place.
 
 Everything in the drawing moves: the marker lines wobble, the water and the clouds drift, the cat breathes, blinks and swishes its tail, and the fish in the bucket flop. If your device asks for reduced motion, the wobble, the shaking and the things thrown through the air are left out, and the rest slows down.
 
@@ -48,9 +48,9 @@ Progress is saved in the browser, a fish in the cat's paw included. The customer
 
 ## A night at home
 
-Tap **Farm** between casts. The customers wait while you plant. Choose a seed and tap an empty bed. After your first sale you can go home early. At six sales the cat goes home on its own.
+Wake up at home. Press **→** or tap **Walk** to follow the path to the dock. **Go fishing** skips the walk. Tap **Farm** between shifts at the dock and spend 4 coins to upgrade the cottage. The barn and eight growing beds come with the house. Existing gardens expand for free. The customers wait while you plant. Choose a seed and tap an empty bed. After your first sale you can go home early. At six sales the cat goes home on its own.
 
-Sleep till dawn to grow your crops. Pick a carrot after one night or a melon after two. Each fish sale uses one piece of produce, starting with melons. A carrot adds one coin and a melon adds three. Pick six crops to turn the cottage into the Fish house and unlock a fourth bed.
+Sleep till dawn to grow your crops. Pick a carrot after one night or a melon after two. Each fish sale uses one piece of produce, starting with melons. A carrot adds one coin and a melon adds three. Upgrade the house and catch two ordinary fish at a spot to attract rare visitors there. Look for the forked tail of a Cometfin near the dock. In deep water, watch for the wide wings of a Moonray or the crown of the legendary Queen Fish. Hook a visitor and reel it all the way in to bring it to your pond. If it escapes, it can visit again.
 
 ## Grow the reef
 
@@ -87,7 +87,7 @@ CI runs the same checks on every pull request.
 
 ## How the code is laid out
 
-- `src/game/` holds the rules. They are pure functions of the state, the time and a random source, so the tests can play whole games without a browser. `rules.ts` covers casting, the visitors to the circle, the bite, hooking, the fight, walking the dock, the bucket, the customers, selling and buying, and holds every number that sets the difficulty. `hints.ts` picks the hint under the scene. `clock.ts` is a game clock that stops while the tab is hidden. `farm.ts` handles planting, harvests and side dishes. `save.ts` reads older saves and writes farm progress in version 4. `test-helpers.ts` is shared by the tests.
+- `src/game/` holds the rules. They are pure functions of the state, the time and a random source, so the tests can play whole games without a browser. `rules.ts` covers casting, the visitors to the bait, the bite, hooking, the fight, walking the dock, the bucket, the customers, selling and buying, and holds every number that sets the difficulty. `hints.ts` picks the hint under the scene. `clock.ts` is a game clock that stops while the tab is hidden. `farm.ts` handles planting, harvests and side dishes. `save.ts` reads older saves and writes farm and pond progress in version 6. `test-helpers.ts` is shared by the tests.
 - `src/ui/` draws the game. `art.ts` has the cat, the customers, the fish, the things that are not fish and the other drawings as SVG. `scene.ts` builds the dock scene and moves everything in it: the cat, the customers, the line, the fish and the weather. `view.ts` works out what to draw from the state. `presses.ts` keeps track of which mouse button, finger or key is holding the main button or an arrow. `app.ts` updates the rest of the page. `src/styles.css` lays the page out round the drawing and sizes everything from the size of the drawing.
 - `src/main.ts` connects the rules to the page.
 

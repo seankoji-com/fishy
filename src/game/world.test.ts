@@ -10,14 +10,15 @@ import {
   DOCK_LENGTH,
   FIRST_CUSTOMER_MS,
   NEXT_CUSTOMER_MS,
+  ORDERS,
   ORDER_MIX,
-  PATIENCE_MS,
   PLACE_X,
   QUEUE_MAX,
   REACH,
   WALK_IN_MS,
   WALK_SPEED,
   buy,
+  buyHouse,
   canCast,
   canFill,
   canWalk,
@@ -37,6 +38,7 @@ import {
   walkStart,
   walkTo,
   wantedPlace,
+  visitingPet,
   type GameState,
   type OrderId,
   type ShownAction,
@@ -214,7 +216,7 @@ describe('carrying a catch to the bucket', () => {
     expect(shownAction(state, now)).toEqual({ kind: 'go', ready: false, to: 'bucket' });
   });
 
-  it('the cat walks with the fish, and only the bucket takes it', () => {
+  it('without a buyer the cat can store its catch only at the bucket', () => {
     const { state, now } = carryingMinnow();
     expect(canWalk(state, -1, now)).toBe(true);
     expect(stow(state, now)).toBe(state);
@@ -272,6 +274,72 @@ describe('carrying a catch to the bucket', () => {
 });
 
 describe('customers', () => {
+  it('pets are rare, specific to their water and never awarded twice', () => {
+    const start = buyHouse(
+      seasoned({ coins: 4, hasRod: true, caught: { minnow: 4, buttonfish: 2 } }),
+    );
+    expect(visitingPet(start, 'minnow', 0.04)).toBe('comet');
+    expect(visitingPet(start, 'buttonfish', 0.04)).toBe('queen');
+    expect(visitingPet(start, 'buttonfish', 0.1)).toBe('moon');
+    expect(visitingPet(start, 'buttonfish', 0.4)).toBeNull();
+    expect(
+      visitingPet({ ...start, farm: { ...start.farm, pets: ['moon'] } }, 'buttonfish', 0.1),
+    ).toBeNull();
+  });
+  it('a crowned bite only becomes a pet after a successful fight', () => {
+    const start = buyHouse(
+      seasoned({ coins: 4, hasRod: true, spot: 'deep', caught: { minnow: 3, buttonfish: 2 } }),
+    );
+    function deep(state: GameState, now: number) {
+      const waiting = cast(state, now, low);
+      if (waiting.phase.kind !== 'waiting') throw new Error('unable to cast');
+      const at = waiting.phase.biteAt + 100;
+      return fightWell(hook(waiting, at, low), at);
+    }
+    const castOut = cast(start, 0, low);
+    if (castOut.phase.kind !== 'waiting') throw new Error('unable to cast');
+    const bite = tick(castOut, castOut.phase.biteAt);
+    expect(bite.phase).toMatchObject({ kind: 'biting', pet: 'queen' });
+    expect(tick(bite, castOut.phase.biteEndsAt).farm.pets.includes('queen')).toBe(false);
+    const hooked = hook(bite, castOut.phase.biteAt + 100, low);
+    expect(hooked.phase).toMatchObject({ kind: 'fighting', pet: 'queen' });
+    expect(hooked.farm.pets.includes('queen')).toBe(false);
+    const escaped = tick(hooked, 60000);
+    expect(escaped.lastOutcome?.kind).toBe('missed');
+    expect(escaped.farm.pets.includes('queen')).toBe(false);
+    const queen = deep(escaped, 61000);
+    expect(queen.state.farm.pets.includes('queen')).toBe(true);
+    expect(queen.state.carrying).toBeNull();
+    expect(deep(queen.state, queen.now + 4000).state.carrying?.fish).toBe('buttonfish');
+  });
+  it('the stall can take a pair even if both customers arrived before the second catch', () => {
+    const start = withCustomers(
+      seasoned({ hasRod: true, hasStall: true, basket: { minnow: 1, buttonfish: 0 } }),
+      0,
+      'minnow',
+      'buttonfish',
+    );
+    const waiting = cast(start, 0, low);
+    if (waiting.phase.kind !== 'waiting') throw new Error('unable to cast');
+    const at = waiting.phase.biteAt + 100;
+    const landed = fightWell(hook(waiting, at, low), at);
+    expect(servable(landed.state, landed.now)?.order).toBe('pair');
+  });
+  it('a full queue with no matching order adapts to a new catch', () => {
+    const start = withCustomers(
+      seasoned({ hasRod: true, hasStall: true }),
+      0,
+      'pair',
+      'buttonfish',
+    );
+    const waiting = cast(start, 0, low);
+    if (waiting.phase.kind !== 'waiting') throw new Error('unable to cast');
+    const at = waiting.phase.biteAt + 100;
+    const landed = fightWell(hook(waiting, at, low), at);
+    expect(landed.state.crowd.queue.map((c) => c.order)).toEqual(['pair', 'minnow']);
+    expect(servable(landed.state, landed.now)?.order).toBe('minnow');
+  });
+
   it('the first customer steps onto the dock a few seconds into the game', () => {
     const start = initialState(1000);
     expect(start.crowd.queue).toEqual([]);
@@ -284,7 +352,6 @@ describe('customers', () => {
       id: 1,
       order: 'minnow',
       readyAt: at + WALK_IN_MS,
-      leavesAt: at + WALK_IN_MS + PATIENCE_MS,
     });
     expect(arrived.crowd.nextId).toBe(2);
   });
@@ -315,37 +382,18 @@ describe('customers', () => {
     expect(CUSTOMER_GAP_MS.stall[1]).toBeLessThan(CUSTOMER_GAP_MS.crate[1]);
   });
 
-  it('a customer nobody serves waits out their patience and walks off, at no cost', () => {
-    const start = initialState(0);
-    const first = tick(start, FIRST_CUSTOMER_MS).crowd.queue[0];
-    if (!first) throw new Error('nobody came');
-
-    const waiting = tick(start, first.leavesAt - 1);
-    expect(waiting.crowd.queue[0]?.id).toBe(1);
-    const gone = tick(start, first.leavesAt);
-    expect(gone.crowd.queue.some((each) => each.id === 1)).toBe(false);
-    expect(gone.crowd.left).toEqual([{ customer: first, at: first.leavesAt, served: false }]);
-    expect(gone.coins).toBe(0);
-    expect(gone.basket).toEqual(start.basket);
-  });
-
-  it('no more than two wait at once: the third holds back until there is room', () => {
-    const start = initialState(0);
-    const first = tick(start, FIRST_CUSTOMER_MS).crowd.queue[0];
-    if (!first) throw new Error('nobody came');
-
-    let state = start;
-    let thirdCameAt: number | null = null;
-    for (let now = 0; now <= first.leavesAt + 5000; now += 50) {
-      state = tick(state, now);
-      expect(state.crowd.queue.length).toBeLessThanOrEqual(QUEUE_MAX);
-      if (thirdCameAt === null && state.crowd.queue.some((each) => each.id === 3))
-        thirdCameAt = now;
-    }
-    // The third was due long before, and came once the first had gone.
-    expect(thirdCameAt).not.toBeNull();
-    const third = state.crowd.queue.find((each) => each.id === 3);
-    expect(third?.readyAt).toBe(first.leavesAt + NEXT_CUSTOMER_MS + WALK_IN_MS);
+  it('customers wait until served and a third only comes when there is room', () => {
+    const waiting = tick(
+      { ...initialState(), x: PLACE_X.stall, basket: { minnow: 2, buttonfish: 0 } },
+      600_000,
+    );
+    expect(waiting.crowd.queue.map((c) => c.id)).toEqual([1, 2]);
+    expect(waiting.crowd.left).toEqual([]);
+    const served = serve(waiting, 1, 600_000);
+    expect(served.coins).toBe(2);
+    const later = tick(served, 610_000);
+    expect(later.crowd.queue).toHaveLength(QUEUE_MAX);
+    expect(later.crowd.queue[1]?.readyAt).toBe(600_000 + NEXT_CUSTOMER_MS + WALK_IN_MS);
   });
 
   it('the queue is the same however often the clock is read', () => {
@@ -354,7 +402,7 @@ describe('customers', () => {
     for (let now = 0; now <= 240_000; now += 16) often = tick(often, now);
     const once = tick(start, 240_000);
     expect(often.crowd).toEqual(once.crowd);
-    expect(once.crowd.nextId).toBeGreaterThan(8);
+    expect(once.crowd.nextId).toBe(3);
   });
 
   it('tick takes no random source: the rolls are in the state and go round again', () => {
@@ -366,9 +414,9 @@ describe('customers', () => {
     }
     expect(tick(start, 600_000)).toEqual(tick(start, 600_000));
 
-    // More customers than the rolls cover still come.
+    // A full line does not consume any more rolls.
     const later = tick(start, 600_000);
-    expect(later.crowd.nextId * 3).toBeGreaterThan(CROWD_ROLLS);
+    expect(later.crowd.cursor).toBe(6);
     expect(later.crowd.cursor).toBeLessThan(CROWD_ROLLS);
   });
 
@@ -390,17 +438,13 @@ describe('customers', () => {
     expect(tick(broken, 60_000).crowd.nextId).toBeGreaterThan(2);
   });
 
-  /** Every order asked for over ten minutes of unserved customers. */
   function ordersSeen(owned: Partial<GameState>, seed: number): OrderId[] {
-    let state = rollCrowd({ ...initialState(0), ...owned }, seeded(seed));
-    const seen = new Map<number, OrderId>();
-    for (let now = 0; now <= 600_000; now += 500) {
-      state = tick(state, now);
-      for (const each of state.crowd.queue) seen.set(each.id, each.order);
-      // New dice now and then, as the page rolls them after presses.
-      if (now % 20_000 === 0) state = rollCrowd(state, seeded(seed * 1000 + now));
-    }
-    return [...seen.values()];
+    return Array.from({ length: 100 }, (_, i) =>
+      tick(
+        rollCrowd({ ...initialState(0), ...owned }, seeded((seed + i) * 93713)),
+        30000,
+      ).crowd.queue.map((c) => c.order),
+    ).flat();
   }
 
   it('customers only ask for fish the player can catch and sell', () => {
@@ -442,12 +486,10 @@ describe('customers', () => {
   });
 
   it('each customer is one of the characters there are to draw', () => {
-    let state = rollCrowd(initialState(0), seeded(5));
     const looks = new Set<number>();
-    for (let now = 0; now <= 600_000; now += 500) {
-      state = tick(state, now);
+    for (let i = 1; i <= 100; i++) {
+      const state = tick(rollCrowd(initialState(0), seeded(i * 93713)), 30000);
       for (const each of state.crowd.queue) looks.add(each.look);
-      if (now % 20_000 === 0) state = rollCrowd(state, seeded(now + 1));
     }
     expect([...looks].sort()).toEqual(Array.from({ length: CUSTOMER_LOOKS }, (_, i) => i));
   });
@@ -555,27 +597,27 @@ describe('manning the stall', () => {
     expect(servable(oneFillable, 10)?.id).toBe(oneFillable.crowd.queue[1]?.id);
   });
 
-  it('Sell pressed just as the customer walks off does nothing, and does not serve the next one', () => {
-    let state = withCustomers(stocked(), 0, 'minnow');
-    const leaving = state.crowd.queue[0];
-    if (!leaving) throw new Error('no customer');
-    // A second customer who stays longer.
-    const staying = { ...leaving, id: leaving.id + 1, leavesAt: leaving.leavesAt + 10_000 };
-    state = { ...state, crowd: { ...state.crowd, queue: [leaving, staying] } };
-
-    const shown = shownAction(state, leaving.leavesAt - 5);
-    expect(shown).toEqual({ kind: 'sell', ready: true, customer: leaving.id });
-
-    const after = press(state, shown, leaving.leavesAt, low);
-    expect(after.coins).toBe(0);
-    expect(after.basket).toEqual(state.basket);
-    expect(after.crowd.queue.map((each) => each.id)).toEqual([staying.id]);
-    // The next frame draws Sell for the customer who stayed.
-    const next = shownAction(after, leaving.leavesAt + 16);
-    expect(next).toEqual({ kind: 'sell', ready: true, customer: staying.id });
-    expect(press(after, next, leaving.leavesAt + 20, low).coins).toBe(2);
+  it('serves directly from a paw, combines a pair and never spends an unrelated catch', () => {
+    for (const order of ['minnow', 'pair', 'buttonfish'] as const) {
+      const state = withCustomers(
+        stocked({
+          hasStall: true,
+          hasRod: true,
+          basket: { minnow: order === 'pair' ? 1 : 0, buttonfish: 1 },
+          carrying: { fish: 'minnow', sizeCm: 7 },
+        }),
+        0,
+        order,
+      );
+      const shown = shownAction(state, 600_000);
+      expect(shown).toMatchObject({ kind: 'sell', ready: true });
+      const sold = press(state, shown, 600_000, low);
+      expect(sold.basket).toEqual({ minnow: 0, buttonfish: order === 'buttonfish' ? 0 : 1 });
+      expect(sold.carrying).toEqual(order === 'buttonfish' ? state.carrying : null);
+      expect(sold.coins - state.coins).toBe(ORDERS[order].pays);
+      expect(press(sold, shown, 600_010, low).coins).toBe(sold.coins);
+    }
   });
-
   it('Sell pressed while it was drawn as not ready does nothing, even once a customer is ready', () => {
     const waiting = withCustomers(stocked(), 500, 'minnow');
     const notYet = shownAction(waiting, 400);
@@ -627,7 +669,7 @@ describe('what the main button offers in each place', () => {
     expect(shownAction({ ...withCustomer, carrying: { fish: 'minnow', sizeCm: 6 } }, 10)).toEqual({
       kind: 'go',
       ready: false,
-      to: 'bucket',
+      to: 'stall',
     });
   });
 

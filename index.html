@@ -154,6 +154,9 @@
         <div class="yard">
           <svg id="land" viewBox="0 0 640 400" aria-hidden="true"></svg>
           <div class="beds"></div>
+          <svg id="home-cat" viewBox="0 0 640 400" aria-hidden="true">
+            <g fill="none" class="ink" stroke-width="2.2"><g data-kitty></g></g>
+          </svg>
         </div>
       </div>
       <header>
@@ -164,17 +167,19 @@
       <footer>
         <p id="farm-news" role="status"></p>
         <div class="tools">
+          <button id="upgrade" type="button">Upgrade house</button>
           <button id="carrot" type="button">Carrot <small>1 night · +1</small></button>
           <button id="melon" type="button">Melon <small>2 nights · +3</small></button>
           <button id="sleep" type="button">Go home</button>
-          <button id="dock" type="button">Go fishing</button>
+          <button type="button" id="trail">Walk →</button>
+          <button id="dock" type="button">Go fishing →</button>
         </div>
       </footer>
     </dialog>
     <dialog id="guide" aria-labelledby="guide-heading">
       <h2 id="guide-heading">Fishing break</h2>
       <p>
-        <strong>Watch the ring.</strong> Let tiny fish and drifting objects pass. Hook a big fish
+        <strong>Watch the float.</strong> Let tiny fish and drifting objects pass. Hook a big fish
         when it pulls the float under.
       </p>
       <p>
@@ -182,10 +187,10 @@
         Fill the button without hitting Snap!
       </p>
       <p>
-        <strong>Work the dock.</strong> Walk with ← → or tap a place. Drop your catch in the bucket,
-        then serve a waiting customer at the stall.
+        <strong>Work the dock.</strong> Walk with ← → or tap a place. Carry a fish to the stall or
+        keep it in the bucket.
       </p>
-      <p>Longer Rod? Tap Space for near, hold and release for far. P pauses.</p>
+      <p>Longer Rod? Tap Shift or Space for near. Hold and release for far. P pauses.</p>
       <form method="dialog">
         <button type="button" id="sound"></button>
         <button type="button" id="music"></button>

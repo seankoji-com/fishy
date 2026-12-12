@@ -817,6 +817,7 @@ describe('fish sizes and pulls', () => {
 
   it('a Buttonfish is heavier on the line and pulls longer and more often than a minnow', () => {
     // Reeling it loads the line three times as fast, pull or no pull.
+    expect(FIGHT.minnow.reelPerS).toBeGreaterThan(FIGHT.buttonfish.reelPerS * 1.35);
     expect(FIGHT.buttonfish.strainPerS).toBeGreaterThan(FIGHT.minnow.strainPerS * 3);
     // A pull still loads the line faster than calm water does, for both.
     expect(FIGHT.buttonfish.pullStrainPerS).toBeGreaterThan(FIGHT.buttonfish.strainPerS * 2);

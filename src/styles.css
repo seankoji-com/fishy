@@ -273,19 +273,6 @@ p {
   stroke-linejoin: round;
 }
 
-.ring {
-  fill: none;
-  stroke: var(--ink);
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-dasharray: 5 6;
-}
-
-.ring--on {
-  stroke-width: 2.8;
-  stroke-dasharray: none;
-}
-
 .shadow {
   fill: var(--ink);
   opacity: 0.2;

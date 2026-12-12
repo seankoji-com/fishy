@@ -10,6 +10,15 @@
 import type { FishId, OrderId, ThingId } from '../game/rules';
 import { ORDERS } from '../game/rules';
 
+/**
+ * Size of every word in the scene, in scene units. On a tablet on its side
+ * (1024 by 768) a unit is 1.6px, so the lettering is nearly 25px. On the
+ * smallest screen the game supports, a phone on its side at 667 by 375, a
+ * unit is under 1px and the lettering comes out a little over 14px. Do not
+ * letter anything smaller.
+ */
+export const LETTER_SIZE = 15.5;
+
 export const INK = '#18181B';
 export const PAPER = '#FCFCFA';
 
@@ -505,11 +514,7 @@ export function customer(
 /** Size of the order bubble, which sits with its point at (0, 0). */
 export const BUBBLE = { width: 38, height: 37, point: 6, bar: 26 } as const;
 
-/**
- * What a customer wants, in a speech bubble: one picture for each fish, and
- * under them a bar that runs down with the customer's patience. The bar is
- * drawn empty here; the scene fills it.
- */
+/** Picture-only orders stay visible until served. */
 export function orderBubble(order: OrderId): Drawing {
   const { fish: id, count } = ORDERS[order];
   const drawing = fish(id);
@@ -528,9 +533,6 @@ export function orderBubble(order: OrderId): Drawing {
     );
     wash.push(`<g transform="${place}">${drawing.wash}</g>`);
   }
-  ink.push(
-    `<rect data-part="patience" x="${-BUBBLE.bar / 2}" y="${-BUBBLE.point - 9.5}" width="${BUBBLE.bar}" height="5" rx="2.5" stroke-width="1.6"/>`,
-  );
   return { ink: ink.join(''), wash: wash.join('') };
 }
 

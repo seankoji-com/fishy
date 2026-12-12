@@ -7,7 +7,7 @@
  * Storage can be missing, full or blocked (private windows, embedded views).
  * Every access is wrapped, and the game plays the same without it.
  */
-import { newFarm, validFarm, type Farm } from './farm';
+import { BED_COUNT, newFarm, validFarm, type Farm } from './farm';
 import {
   SIZE_CM,
   initialState,
@@ -21,10 +21,10 @@ import {
 export const SAVE_KEY = 'fishy.save.v1';
 /**
  * Version 1 had no personal bests, and version 2 had no fish in the cat's
- * paw. Both still load, with no bests and empty paws. They are written back
- * as the current version the next time the game saves.
+ * paw. Version 3 predates the farm. Version 4 gardens
+ * keep their progress and receive the expanded patch.
  */
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 6;
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -69,10 +69,35 @@ export function toSave(state: GameState): SaveData {
  * `now` is the game time the restored game starts at.
  */
 export function fromSave(raw: unknown, now = 0): GameState | null {
-  if (!isRecord(raw) || (raw.v !== 1 && raw.v !== 2 && raw.v !== 3 && raw.v !== SAVE_VERSION))
+  if (
+    !isRecord(raw) ||
+    (raw.v !== 1 &&
+      raw.v !== 2 &&
+      raw.v !== 3 &&
+      raw.v !== 4 &&
+      raw.v !== 5 &&
+      raw.v !== SAVE_VERSION)
+  )
     return null;
-  const farm = raw.v === SAVE_VERSION ? raw.farm : newFarm();
-  if (!validFarm(farm)) return null;
+  let farm = newFarm();
+  if (raw.v === 4) {
+    if (!validFarm(raw.farm, 4)) return null;
+    const old = raw.farm;
+
+    farm = {
+      ...old,
+      pets: [],
+      housePaid: false,
+      plots: [...old.plots, ...Array(BED_COUNT - old.plots.length).fill(null)],
+    };
+  } else if (raw.v === 5) {
+    if (!validFarm(raw.farm, 5)) return null;
+    const { queen, ...rest } = raw.farm as Farm & { queen: boolean };
+    farm = { ...rest, pets: queen ? ['queen'] : [] };
+  } else if (raw.v === SAVE_VERSION) {
+    if (!validFarm(raw.farm)) return null;
+    farm = raw.farm;
+  }
   const basket = readBasket(raw.basket);
   const caught = readBasket(raw.caught);
   const best = raw.v === 1 ? { minnow: 0, buttonfish: 0 } : readBasket(raw.best);

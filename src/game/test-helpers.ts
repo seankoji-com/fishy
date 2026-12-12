@@ -2,7 +2,6 @@
  * Helpers shared by the unit tests. Nothing in the game imports this file.
  */
 import {
-  PATIENCE_MS,
   MAX_VISITORS,
   PLACE_X,
   WALK_SPEED,
@@ -138,7 +137,6 @@ export function withCustomers(state: GameState, now: number, ...orders: OrderId[
     look: index % 3,
     order,
     readyAt: now,
-    leavesAt: now + PATIENCE_MS,
   }));
   return {
     ...state,

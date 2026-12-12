@@ -160,7 +160,7 @@ describe('saving', () => {
       ...progress,
       crowd: {
         ...progress.crowd,
-        queue: [{ id: 4, look: 1, order: 'pair', readyAt: 900, leavesAt: 25_900 }],
+        queue: [{ id: 4, look: 1, order: 'pair', readyAt: 900 }],
         nextAt: 5000,
         nextId: 5,
       },

@@ -3,7 +3,7 @@ import './styles.css';
 import './reef.css';
 import './farm.css';
 import { createFarm } from './ui/farm';
-import { DAY_SALES, sideDish, crops } from './game/farm';
+import { petNames, DAY_SALES, sideDish, crops } from './game/farm';
 import { CUSTOMER_NAMES } from './ui/art';
 
 import { createGameClock } from './game/clock';
@@ -12,6 +12,7 @@ import {
   PLACE_X,
   PURCHASE_COST,
   buy,
+  buyHouse,
   canBuy,
   catX,
   initialState,
@@ -172,9 +173,12 @@ function report(previous: GameState, next: GameState): void {
   const outcome = next.lastOutcome;
   if (outcome?.kind === 'caught' && outcome !== previous.lastOutcome) {
     const best = outcome.newBest ? ' New best!' : '';
-    news.push(`You caught a ${FISH_NAME[outcome.fish]}, ${outcome.sizeCm} centimetres.${best}`);
+    if (outcome.pet) news.push(`${petNames[outcome.pet]} joined your pond!`);
+    else
+      news.push(`You caught a ${FISH_NAME[outcome.fish]}, ${outcome.sizeCm} centimetres.${best}`);
   }
-  if (next.phase.kind === 'fighting' && previous.phase.kind !== 'fighting') news.push('Hooked!');
+  if (next.phase.kind === 'fighting' && previous.phase.kind !== 'fighting')
+    news.push(next.phase.pet ? petNames[next.phase.pet] + ' hooked!' : 'Hooked!');
 
   const place = standingAt(next);
   if (place && place !== standingAt(previous)) news.push(ARRIVAL[place]);
@@ -183,12 +187,12 @@ function report(previous: GameState, next: GameState): void {
     news.push(`In the bucket: ${describeBasket(next.basket)}.`);
   }
 
-  // Customers: who has come, who was served and who gave up.
+  // Customers: who has come, who changed their order and who was served.
   if (next.crowd !== previous.crowd) {
-    const before = new Set(previous.crowd.queue.map((each) => each.id));
+    const before = new Map(previous.crowd.queue.map((each) => [each.id, each.order]));
     for (const each of next.crowd.queue) {
       const side = sideDish(next.farm);
-      if (!before.has(each.id))
+      if (before.get(each.id) !== each.order)
         news.push(
           `The ${CUSTOMER_NAMES[each.look]} wants ${describeOrder(each.order, side ? crops[side].bonus : 0)}.`,
         );
@@ -209,8 +213,6 @@ function report(previous: GameState, next: GameState): void {
         news.push(
           `Sold ${describeOrder(each.customer.order, dish ? crops[dish].bonus : 0)}. You have ${countCoins(next.coins)}.`,
         );
-      } else {
-        news.push('A customer gave up and left.');
       }
     }
   }
@@ -278,7 +280,8 @@ function render(): void {
 
 /** A bite, pull or tight line needs an immediate response. */
 function urgentNews(hint: Hint): string {
-  if (state.phase.kind === 'biting') return 'A bite! Hook it!';
+  if (state.phase.kind === 'biting')
+    return state.phase.pet ? petNames[state.phase.pet] + '! Hook it!' : 'A bite! Hook it!';
   if (hint.id === 'pull') return 'Pulling! Let go!';
   if (hint.id === 'tight') return hint.text;
   return '';
@@ -307,7 +310,7 @@ function speak(hint: Hint): void {
       // "Take it to the bucket" has been said with the catch.
     } else if (hint.id === 'caught') {
       // The catch is already in the news. Say only where it goes.
-      parts.push('Take it to the bucket.');
+      if (state.carrying) parts.push('Take it to the bucket.');
     } else if (hint.id !== 'hook' && hint.id !== 'pull' && hint.id !== 'tight' && !settling) {
       // The bite and the pull were alerts.
       parts.push(hint.text);
@@ -332,6 +335,7 @@ const yard = createFarm(
     commit({
       ...state,
       farm,
+
       ...(morning
         ? {
             crowd: withCrowd(fresh).crowd,
@@ -344,16 +348,19 @@ const yard = createFarm(
         : {}),
     });
   },
-  () => {
+  (walk) => {
     clock.resume();
+    if (walk) commit(walkTo({ ...state, x: PLACE_X.stall, walk: null }, 'edge', clock.now()));
     returnedAt = clock.now();
     document.querySelector<HTMLButtonElement>('#action')!.focus({ preventScroll: true });
     startLoop();
   },
+  () => state.coins,
+  () => commit(buyHouse(state)),
 );
 function visitFarm() {
   if (guide.open || yard.dialog.open || cannotWalk()) return;
-  if (state.carrying) return say('Put your fish in the bucket first.');
+  if (state.carrying) return say('Sell or store your fish first.');
   app.letGo();
   clock.pause();
   yard.open();
@@ -405,6 +412,7 @@ function frame(): void {
     commit(tick(state, now));
     render();
     if (
+      !state.carrying &&
       state.farm.sales >= DAY_SALES &&
       !state.crowd.left.some((d) => d.served && now - d.at < 950)
     )
@@ -438,4 +446,5 @@ document.addEventListener('visibilitychange', () => {
 
 if (document.hidden) clock.pause();
 render();
+if (!state.carrying) visitFarm();
 startLoop();

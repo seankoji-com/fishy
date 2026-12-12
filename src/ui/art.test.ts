@@ -4,7 +4,6 @@ import {
   FIGHT_ESCAPE,
   FIGHT_START,
   HOOK_SETTLE_MS,
-  PATIENCE_MS,
   PLACE_X,
   RELEASE_MS,
   SIZE_CM,
@@ -281,14 +280,14 @@ describe('customers, their orders and the bucket', () => {
     expect(big.wash).toContain('#FFB45C');
   });
 
-  it('the order bubble draws one fish for each fish wanted, and a patience bar', () => {
+  it('the order bubble draws one fish for each fish wanted, without a timer', () => {
     expect(count(orderBubble('minnow').ink, 'data-part="wanted"')).toBe(1);
     expect(count(orderBubble('pair').ink, 'data-part="wanted"')).toBe(2);
     expect(count(orderBubble('buttonfish').ink, 'data-part="wanted"')).toBe(1);
     expect(orderBubble('buttonfish').ink).toContain(BUTTONFISH.tail);
     expect(orderBubble('pair').ink).not.toContain(BUTTONFISH.tail);
     for (const order of ['minnow', 'pair', 'buttonfish'] as const) {
-      expect(count(orderBubble(order).ink, 'data-part="patience"')).toBe(1);
+      expect(count(orderBubble(order).ink, 'data-part="patience"')).toBe(0);
       // No words: the order is read from the pictures.
       expect(orderBubble(order).ink).not.toContain('<text');
     }
@@ -599,7 +598,9 @@ describe('what the scene shows', () => {
       const lasts = looker.to - looker.from;
       const at = (share: number) => visitorView(looking, looker.from + lasts * share);
       expect(at(0)?.kind).toBe('fish');
-      expect(at(0)?.x).toBeCloseTo(1.5);
+      expect(at(0)?.x).toBeCloseTo(2.8);
+      expect(at(0)?.visibility).toBe(0);
+      expect(at(0.2)?.visibility).toBe(1);
       // Half way round it is on the far side of the bobber, facing the way it swims.
       const half = at(0.5);
       expect(half?.x).toBeLessThan(0);
@@ -916,17 +917,9 @@ describe('what the scene shows of the customers', () => {
   it('a customer walks in, then waits at the counter with the order showing', () => {
     const coming = withCustomers(stocked, 1000, 'minnow');
     expect(crowdView(coming, 500)).toMatchObject([
-      { slot: 0, ready: false, patience: 1, mood: 'calm', holding: false },
+      { slot: 0, ready: false, mood: 'calm', holding: false },
     ]);
-    expect(crowdView(coming, 1000)).toMatchObject([{ slot: 0, ready: true, patience: 1 }]);
-  });
-
-  it('the patience bar runs down while they wait', () => {
-    const waiting = withCustomers(stocked, 0, 'minnow');
-    expect(crowdView(waiting, PATIENCE_MS / 2)[0]?.patience).toBeCloseTo(0.5);
-    expect(PATIENCE_MS).toBe(60000);
-    expect(crowdView(waiting, PATIENCE_MS - 250)[0]?.patience).toBeCloseTo(250 / PATIENCE_MS, 5);
-    expect(crowdView(waiting, PATIENCE_MS * 2)[0]?.patience).toBe(0);
+    expect(crowdView(coming, 1000)).toMatchObject([{ slot: 0, ready: true }]);
   });
 
   it('the queue keeps its order: first in line first', () => {
@@ -956,16 +949,10 @@ describe('what the scene shows of the customers', () => {
     expect(sceneView(sold, 1000 + SERVE_SHOW_MS).pose).toBe('stand');
   });
 
-  it('a customer who gave up walks off sad, with nothing', () => {
+  it('a long wait does not make a customer sad', () => {
     const waiting = withCustomers(stocked, 0, 'minnow');
-    const gone = tick(waiting, PATIENCE_MS);
-    expect(crowdView(gone, PATIENCE_MS + 100)).toMatchObject([
-      { slot: null, served: false, mood: 'sad', holding: false },
-    ]);
-    // Nobody was served, so the cat does not hold its paw out.
-    expect(sceneView(gone, PATIENCE_MS + 100).pose).toBe('stand');
+    expect(crowdView(tick(waiting, 600_000), 600_000)[0]).toMatchObject({ slot: 0, mood: 'calm' });
   });
-
   it('shows the cat where it stands', () => {
     expect(sceneView(stocked, 0)).toMatchObject({ place: 'stall', x: 0, facing: -1 });
     expect(sceneView(fresh(), 0)).toMatchObject({ place: 'edge', x: DOCK_LENGTH, facing: 1 });
