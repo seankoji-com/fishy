@@ -24,6 +24,7 @@
  * customers who queue at the stall from what the bucket holds.
  */
 
+import { crops, DAY_SALES, newFarm, serveDish, sideDish, type Farm } from './farm';
 export type FishId = 'minnow' | 'buttonfish';
 export type SpotId = 'near' | 'deep';
 export type PurchaseId = 'stall' | 'rod';
@@ -91,11 +92,11 @@ export const CUSTOMER_GAP_MS: Readonly<Record<'crate' | 'stall', Span>> = {
 /** A customer takes this long to walk up, and cannot be served until then. */
 export const WALK_IN_MS = 1600;
 /** How long a customer waits at the counter before giving up. */
-export const PATIENCE_MS = 25000;
+export const PATIENCE_MS = 60000;
 /** After a customer leaves, the next one holds back at least this long. */
 export const NEXT_CUSTOMER_MS = 1200;
 /** How many different customers there are to draw. */
-export const CUSTOMER_LOOKS = 3;
+export const CUSTOMER_LOOKS = 6;
 /**
  * What customers ask for, as shares of the arrivals, by what the player
  * owns. They only ask for fish the player can catch, and only the stall
@@ -168,9 +169,9 @@ export const FISH_SNIFF_CHANCE = 0.5;
 /** How many casts end with no bite at all. Not all fish bite. */
 export const NO_BITE_CHANCE = 0.06;
 /** How long the bobber stays under: the time the player has to hook. */
-export const HOOK_WINDOW_MS: Readonly<Record<FishId, number>> = { minnow: 1000, buttonfish: 750 };
+export const HOOK_WINDOW_MS: Readonly<Record<FishId, number>> = { minnow: 2200, buttonfish: 1900 };
 /** Until the first catch nothing but the fish comes, and it bites for longer. */
-export const BEGINNER_HOOK_WINDOW_MS = 1500;
+export const BEGINNER_HOOK_WINDOW_MS = 3000;
 /**
  * The next few casts are still gentle: one visitor at most, a bite every
  * time, and no tiddler pulls the bobber under. From this many catches on a
@@ -188,6 +189,7 @@ export const RELEASE_MS = 1000;
  * double tap on Cast does not scare the fish.
  */
 export const HOOK_SETTLE_MS = 400;
+export const FAR_CAST_MS = 550;
 
 /* ------------------------------------------------------------------ */
 /* Tuning: the fight                                                   */
@@ -227,23 +229,22 @@ export const FIGHT: Readonly<Record<FishId, FightTuning>> = {
     driftPerS: 5,
     pullPerS: 16,
     pullHeldPerS: 6,
-    strainPerS: 0.18,
-    pullStrainPerS: 1.7,
+    strainPerS: 0.16,
+    pullStrainPerS: 1.23,
     easePerS: 1.2,
     firstPullMs: [900, 1500],
     pullMs: [450, 750],
     calmMs: [1000, 1700],
   },
-  // A heavy fish. The line loads all the while it is reeled, so even a quick
-  // hand loses one now and then: after a long calm stretch there is not
-  // much left for the pull. Easing off for a moment in the calm saves it.
+  // A heavy fish. Reeling still loads the line during calm stretches,
+  // but a player who reacts to the pull now has time to let go.
   buttonfish: {
     reelPerS: 46,
     driftPerS: 6,
     pullPerS: 18,
     pullHeldPerS: 8,
-    strainPerS: 0.57,
-    pullStrainPerS: 1.2,
+    strainPerS: 0.51,
+    pullStrainPerS: 1.03,
     easePerS: 1.4,
     firstPullMs: [800, 1400],
     pullMs: [600, 1000],
@@ -427,6 +428,7 @@ export interface Crowd {
 }
 
 export interface GameState {
+  readonly farm: Farm;
   readonly coins: number;
   /** The bucket on the dock: the fish the stall has to sell. */
   readonly basket: Basket;
@@ -470,6 +472,7 @@ function startingRolls(): number[] {
 /** A new game, started at game time `now`. The cat stands at the edge. */
 export function initialState(now = 0): GameState {
   return {
+    farm: newFarm(),
     coins: 0,
     basket: { minnow: 0, buttonfish: 0 },
     hasStall: false,
@@ -1256,7 +1259,11 @@ function tickCrowd(state: GameState, now: number): GameState {
     const [min, max] = CUSTOMER_GAP_MS[state.hasStall ? 'stall' : 'crate'];
     const customer: Customer = {
       id: crowd.nextId,
-      look: Math.min(Math.floor(read(2) * CUSTOMER_LOOKS), CUSTOMER_LOOKS - 1),
+      // The neighbour from the farm is first in line on opening day.
+      look:
+        crowd.nextId === 1 && state.farm.day === 1 && state.farm.sales === 0
+          ? 3
+          : Math.min(Math.floor(read(2) * CUSTOMER_LOOKS), CUSTOMER_LOOKS - 1),
       order: pickOrder(state, crowd.queue[crowd.queue.length - 1]?.order ?? null, read(1)),
       readyAt: at + WALK_IN_MS,
       leavesAt: at + WALK_IN_MS + PATIENCE_MS,
@@ -1284,6 +1291,7 @@ export function canFill(state: GameState, customer: Customer): boolean {
  * tie. Null when nobody can be served.
  */
 export function servable(state: GameState, now: number): Customer | null {
+  if (state.farm.sales >= DAY_SALES) return null;
   let best: Customer | null = null;
   for (const customer of state.crowd.queue) {
     if (now < customer.readyAt || now >= customer.leavesAt || !canFill(state, customer)) continue;
@@ -1299,13 +1307,15 @@ export function servable(state: GameState, now: number): Customer | null {
  */
 export function serve(state: GameState, customerId: number, now: number): GameState {
   const current = tick(state, now);
-  if (standingAt(current) !== 'stall') return current;
+  if (standingAt(current) !== 'stall' || current.farm.sales >= DAY_SALES) return current;
   const customer = current.crowd.queue.find((each) => each.id === customerId);
   if (!customer || now < customer.readyAt || !canFill(current, customer)) return current;
   const order = ORDERS[customer.order];
+  const dish = sideDish(current.farm);
   return {
     ...current,
-    coins: current.coins + order.pays,
+    farm: serveDish(current.farm),
+    coins: current.coins + order.pays + (dish ? crops[dish].bonus : 0),
     basket: addFish(current.basket, order.fish, -order.count),
     ordersFilled: current.ordersFilled + (customer.order === 'pair' ? 1 : 0),
     crowd: depart(current.crowd, customer, now, true),

@@ -81,7 +81,7 @@ describe('saving', () => {
     const storage = memoryStorage();
     saveGame(storage, progress);
     expect(JSON.parse(storage.data.get(SAVE_KEY) ?? '{}')).toMatchObject({
-      v: 3,
+      v: SAVE_VERSION,
       best: { minnow: 11, buttonfish: 24 },
     });
     expect(loadGame(storage)?.best).toEqual({ minnow: 11, buttonfish: 24 });

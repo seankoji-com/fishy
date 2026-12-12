@@ -56,6 +56,7 @@
               Ⅱ Pause
             </button>
             <h1 class="title">Fishy</h1>
+            <button id="visit" type="button" aria-haspopup="dialog">Farm</button>
             <p class="purse">
               <span class="purse__icon" id="purse-icon"></span>
               <span class="purse__count" id="coins">0</span>
@@ -128,7 +129,7 @@
         </div>
 
         <div class="confirm" id="reset-confirm" hidden>
-          <p id="reset-question">Erase your coins, fish and shops?</p>
+          <p id="reset-question">Erase your coins, fish, shops and farm?</p>
           <button type="button" class="plain" id="reset-yes">Yes, start over</button>
           <button type="button" class="plain" id="reset-no">No, keep playing</button>
         </div>
@@ -148,6 +149,28 @@
       <p class="sr-only" id="alert" role="alert"></p>
     </div>
 
+    <dialog id="farm" aria-labelledby="farm-title">
+      <div class="yard-frame">
+        <div class="yard">
+          <svg id="land" viewBox="0 0 640 400" aria-hidden="true"></svg>
+          <div class="beds"></div>
+        </div>
+      </div>
+      <header>
+        <h2 id="farm-title"></h2>
+        <p id="farm-goal"></p>
+        <p id="produce"></p>
+      </header>
+      <footer>
+        <p id="farm-news" role="status"></p>
+        <div class="tools">
+          <button id="carrot" type="button">Carrot <small>1 night · +1</small></button>
+          <button id="melon" type="button">Melon <small>2 nights · +3</small></button>
+          <button id="sleep" type="button">Go home</button>
+          <button id="dock" type="button">Go fishing</button>
+        </div>
+      </footer>
+    </dialog>
     <dialog id="guide" aria-labelledby="guide-heading">
       <h2 id="guide-heading">Fishing break</h2>
       <p>
@@ -162,9 +185,10 @@
         <strong>Work the dock.</strong> Walk with ← → or tap a place. Drop your catch in the bucket,
         then serve a waiting customer at the stall.
       </p>
-      <p>Space or Enter works the main button. Press P to pause.</p>
+      <p>Longer Rod? Tap Space for near, hold and release for far. P pauses.</p>
       <form method="dialog">
-        <button type="button" id="sound" aria-label="Sound effects"></button>
+        <button type="button" id="sound"></button>
+        <button type="button" id="music"></button>
         <button type="submit" id="resume" autofocus>Keep fishing</button>
       </form>
     </dialog>

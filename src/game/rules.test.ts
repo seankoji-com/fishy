@@ -821,12 +821,16 @@ describe('fish sizes and pulls', () => {
     // A pull still loads the line faster than calm water does, for both.
     expect(FIGHT.buttonfish.pullStrainPerS).toBeGreaterThan(FIGHT.buttonfish.strainPerS * 2);
     expect(FIGHT.minnow.pullStrainPerS).toBeGreaterThan(FIGHT.minnow.strainPerS * 2);
-    // Held through the longest calm and a quarter of a second of pull, the
-    // line is at breaking point: there is nothing to spare for a slow hand.
+    // A player taking 400 ms to respond to each change has time to let go.
     const longestCalm = (FIGHT.buttonfish.calmMs[1] - 250) / 1000;
     expect(
       longestCalm * FIGHT.buttonfish.strainPerS + 0.25 * FIGHT.buttonfish.pullStrainPerS,
-    ).toBeGreaterThan(1);
+    ).toBeLessThan(1);
+    expect(1.1 * FIGHT.buttonfish.strainPerS + 0.4 * FIGHT.buttonfish.pullStrainPerS).toBeLessThan(
+      1,
+    );
+    expect(HOOK_WINDOW_MS).toEqual({ minnow: 2200, buttonfish: 1900 });
+    expect(BEGINNER_HOOK_WINDOW_MS).toBe(3000);
     // A minnow leaves plenty.
     expect(
       ((FIGHT.minnow.calmMs[1] - 250) / 1000) * FIGHT.minnow.strainPerS +
@@ -1099,10 +1103,10 @@ describe('the same game twice', () => {
           ? (state.phase.visitors[0]?.from ?? state.phase.biteAt) + 200
           : state.phase.biteAt + 200;
       state = press(state, HOOK, now, rng);
-      // Reel in bursts of 900 ms with 500 ms rests, whatever the fish does.
+      // Hold through a pull every fourth cast, otherwise reel in bursts.
       while (state.phase.kind === 'fighting') {
         state = press(state, REEL, now, rng);
-        now += 900;
+        now += i % 4 === 1 ? 3000 : 900;
         state = release(state, now);
         now += 500;
         state = tick(state, now);

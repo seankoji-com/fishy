@@ -247,11 +247,11 @@ describe('fish drawings', () => {
 });
 
 describe('customers, their orders and the bucket', () => {
-  it('there are three customers, each a different drawing', () => {
-    expect(CUSTOMER_NAMES).toEqual(['duck', 'frog', 'rabbit']);
+  it('each of the six customers has a different drawing', () => {
+    expect(CUSTOMER_NAMES).toEqual(['duck', 'frog', 'rabbit', 'cow', 'octopus', 'jellyfish']);
     expect(CUSTOMER_HEIGHT).toHaveLength(CUSTOMER_NAMES.length);
     const drawings = CUSTOMER_NAMES.map((_, look) => customer(look).ink);
-    expect(new Set(drawings).size).toBe(3);
+    expect(new Set(drawings).size).toBe(CUSTOMER_NAMES.length);
     for (const ink of drawings) {
       expect(ink).toContain('data-part="body"');
       expect(ink).toContain('data-part="head"');
@@ -261,7 +261,7 @@ describe('customers, their orders and the bucket', () => {
   });
 
   it('a customer shows how the visit went', () => {
-    for (const look of [0, 1, 2]) {
+    for (const look of CUSTOMER_NAMES.keys()) {
       const calm = customer(look, 'calm').ink;
       const happy = customer(look, 'happy').ink;
       const sad = customer(look, 'sad').ink;
@@ -504,9 +504,10 @@ describe('what the scene shows', () => {
     expect(sceneView(start, BLINK_EVERY_MS * 2 - 1).blink).toBe(true);
   });
 
-  it('stands after a fish gets away', () => {
+  it('pulls the empty line back before standing after a fish gets away', () => {
     const missed = tick(biting, biteEndsAt);
-    expect(sceneView(missed, biteEndsAt)).toMatchObject({ pose: 'stand', line: 'none' });
+    expect(sceneView(missed, biteEndsAt)).toMatchObject({ pose: 'fish', line: 'returning' });
+    expect(sceneView(missed, biteEndsAt + 600)).toMatchObject({ pose: 'stand', line: 'none' });
   });
 
   it('shows the broken line for a moment after a snap, with the rod still in the paw', () => {
@@ -790,7 +791,8 @@ describe('what the scene shows', () => {
     const empty = cast(seasoned(), 0, castDice('minnow', [], false));
     const { biteAt: endsAt } = waitingPhase(empty);
     const over = tick(empty, endsAt);
-    expect(sceneView(over, endsAt)).toMatchObject({
+    expect(sceneView(over, endsAt)).toMatchObject({ line: 'returning', thrownBack: null });
+    expect(sceneView(over, endsAt + 600)).toMatchObject({
       pose: 'stand',
       line: 'none',
       thrownBack: null,
@@ -922,7 +924,8 @@ describe('what the scene shows of the customers', () => {
   it('the patience bar runs down while they wait', () => {
     const waiting = withCustomers(stocked, 0, 'minnow');
     expect(crowdView(waiting, PATIENCE_MS / 2)[0]?.patience).toBeCloseTo(0.5);
-    expect(crowdView(waiting, PATIENCE_MS - 250)[0]?.patience).toBeCloseTo(0.01);
+    expect(PATIENCE_MS).toBe(60000);
+    expect(crowdView(waiting, PATIENCE_MS - 250)[0]?.patience).toBeCloseTo(250 / PATIENCE_MS, 5);
     expect(crowdView(waiting, PATIENCE_MS * 2)[0]?.patience).toBe(0);
   });
 

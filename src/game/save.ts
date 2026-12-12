@@ -7,6 +7,7 @@
  * Storage can be missing, full or blocked (private windows, embedded views).
  * Every access is wrapped, and the game plays the same without it.
  */
+import { newFarm, validFarm, type Farm } from './farm';
 import {
   SIZE_CM,
   initialState,
@@ -23,7 +24,7 @@ export const SAVE_KEY = 'fishy.save.v1';
  * paw. Both still load, with no bests and empty paws. They are written back
  * as the current version the next time the game saves.
  */
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -32,6 +33,7 @@ export interface StorageLike {
 }
 
 export interface SaveData {
+  readonly farm: Farm;
   readonly v: number;
   readonly coins: number;
   readonly basket: Basket;
@@ -49,6 +51,7 @@ export interface SaveData {
 export function toSave(state: GameState): SaveData {
   return {
     v: SAVE_VERSION,
+    farm: state.farm,
     coins: state.coins,
     basket: { minnow: state.basket.minnow, buttonfish: state.basket.buttonfish },
     hasStall: state.hasStall,
@@ -66,7 +69,10 @@ export function toSave(state: GameState): SaveData {
  * `now` is the game time the restored game starts at.
  */
 export function fromSave(raw: unknown, now = 0): GameState | null {
-  if (!isRecord(raw) || (raw.v !== 1 && raw.v !== 2 && raw.v !== SAVE_VERSION)) return null;
+  if (!isRecord(raw) || (raw.v !== 1 && raw.v !== 2 && raw.v !== 3 && raw.v !== SAVE_VERSION))
+    return null;
+  const farm = raw.v === SAVE_VERSION ? raw.farm : newFarm();
+  if (!validFarm(farm)) return null;
   const basket = readBasket(raw.basket);
   const caught = readBasket(raw.caught);
   const best = raw.v === 1 ? { minnow: 0, buttonfish: 0 } : readBasket(raw.best);
@@ -76,7 +82,7 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
   // Buttonfish and the deep spot both need the rod; a save that says
   // otherwise has been edited or damaged.
   if (!raw.hasRod && (raw.spot === 'deep' || basket.buttonfish > 0)) return null;
-  const carrying = raw.v === SAVE_VERSION ? readCatch(raw.carrying) : null;
+  const carrying = raw.v >= 3 ? readCatch(raw.carrying) : null;
   if (carrying === undefined) return null;
   // A carried fish was caught, and a Buttonfish needs the rod.
   if (carrying && caught[carrying.fish] === 0) return null;
@@ -87,6 +93,7 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
   }
   return {
     ...initialState(now),
+    farm,
     coins: raw.coins,
     basket,
     hasStall: raw.hasStall,

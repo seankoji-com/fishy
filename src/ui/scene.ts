@@ -15,6 +15,7 @@ import {
   BUBBLE,
   BUCKET_SLOTS,
   CAT_SCALE,
+  HELD,
   COLOUR,
   CUSTOMER_HEIGHT,
   PAPER,
@@ -525,7 +526,8 @@ function tackle(view: SceneView): string {
   const shape = biting ? rod.bent : rod.held;
   const rodInk = `<path d="${rodPath(GRIP, shape)}"/>` + REEL_INK;
   // While the cast is in the air the frame draws the line.
-  if (view.line === 'casting') return sketch({ ink: rodInk, wash: REEL_WASH });
+  if (view.line === 'casting' || view.line === 'returning')
+    return sketch({ ink: rodInk, wash: REEL_WASH });
   const spot = SPOTS[view.spot];
   const tip = shape.tip;
   const line = biting
@@ -741,6 +743,7 @@ export function createScene(svg: SVGSVGElement): Scene {
     `<g data-layer="shadows"></g>` +
     `<g class="shadow shadow--line" data-layer="approach" visibility="hidden"></g>` +
     `<g data-layer="spots"></g>` +
+    `<g data-layer="escape" visibility="hidden"></g>` +
     `<g data-layer="drift" visibility="hidden"></g>` +
     sketch(deck(), { filter: 'wob-wide' }) +
     `<g data-layer="stall"></g>` +
@@ -793,6 +796,41 @@ export function createScene(svg: SVGSVGElement): Scene {
     return element;
   }
 
+  const escape = layers.get('escape')!;
+  let splashAt: Point = SPOTS.near;
+  let lastFish: Point | null = null;
+  let departing: SVGElement | null = null;
+  let ripple: SVGElement | null = null;
+  // Preserve the fish's last position, including a snap close to the dock.
+  function frameMiss(view: SceneView, now: number, calm: boolean) {
+    const miss = view.miss;
+    move(escape, 'visibility', miss ? 'visible' : 'hidden');
+    if (!miss) return;
+    if (
+      draw('escape', String(miss.at), () => {
+        splashAt = lastFish ?? SPOTS[view.spot];
+        const swimmer = lastFish && miss.why !== 'nothing' ? fishShadow(view.target) : '';
+        return `<g data-skip class="shadow shadow--line">${swimmer}</g>
+        <g class="ink" data-ripple stroke-width="1.8"><ellipse rx="19" ry="6" stroke="#fff"/>
+        <path d="M-15 2q17 6 31 -1M-9 -4l-7 -9M0 -7l2 -13M10 -4l8 -9"/>
+        <circle r="2" cx="-21" cy="-17" class="p"/><circle r="1.8" cx="20" cy="-18" class="p"/></g>`;
+      })
+    ) {
+      departing = escape.querySelector('[data-skip]');
+      ripple = escape.querySelector('[data-ripple]');
+      move(escape, 'transform', `translate(${splashAt.x} ${splashAt.y})`);
+    }
+    const p = (now - miss.at) / 900;
+    const leap = calm ? 0 : Math.sin(Math.PI * p);
+    const size = FISH_SIZE[view.target] * (1 - 0.35 * p);
+    move(
+      departing,
+      'transform',
+      `translate(${calm ? 0 : 90 * p} ${7 - 31 * leap + 18 * p * p}) rotate(${calm ? 0 : p * 74 - 38}) scale(${size})`,
+    );
+    move(ripple, 'transform', `scale(${calm ? 1 : 0.55 + p * 1.7} ${calm ? 1 : 0.5 + leap})`);
+    move(escape, 'opacity', String(Math.min(1, 2 * (1 - p))));
+  }
   const moving = (name: string) => svg.querySelector(`[data-move="${name}"]`);
   const weather = {
     boil: [...svg.querySelectorAll('[data-boil]')],
@@ -886,6 +924,24 @@ export function createScene(svg: SVGSVGElement): Scene {
     }
     move(catLayer, 'transform', `translate(${x} ${DECK_Y + y})`);
     move(catLayer, 'data-x', String(x));
+    if (view.lift && view.held && catLayer) {
+      const paw = HELD[view.held];
+      const p = calm ? 1 : view.liftProgress;
+      const dx = (((LANDING.x - x) * view.facing) / CAT_SCALE - paw.x) * (1 - p);
+      const dy =
+        ((LANDING.y - DECK_Y - y) / CAT_SCALE - paw.y) * (1 - p) ** 2 - 23 * Math.sin(Math.PI * p);
+      for (const layer of catLayer.querySelectorAll('[data-lift]'))
+        move(
+          layer,
+          'transform',
+          `translate(${dx} ${dy}) rotate(${-50 * (1 - p)} ${paw.x} ${paw.y})`,
+        );
+      move(
+        catLayer.querySelector('[data-part="arm-raised"]'),
+        'transform',
+        `rotate(${68 * (1 - p) ** 2} 18 -68)`,
+      );
+    }
 
     if (tail) {
       const swing = calm ? 0 : Math.sin(time / (view.walking ? 160 : 520)) * (busy ? 3 : 6);
@@ -1011,7 +1067,7 @@ export function createScene(svg: SVGSVGElement): Scene {
       move(drawing.body, 'transform', `translate(0 ${tenth(bob)}) rotate(${tenth(tilt)})`);
 
       if (drawing.bar) {
-        const patience = Math.round(each.patience * 100) / 100;
+        const patience = Math.round(each.patience * 1000) / 1000;
         move(drawing.bar, 'width', String(half(BUBBLE.bar * patience)));
         move(drawing.bar, 'fill', patience < PATIENCE_WARNING ? COLOUR.pinkSoft : COLOUR.minnow);
         move(drawing.group, 'data-patience', String(patience));
@@ -1041,10 +1097,10 @@ export function createScene(svg: SVGSVGElement): Scene {
     const news: Array<() => void> = [];
     for (const each of view.customers) {
       if (each.slot !== null || !each.served) continue;
-      const key = `sale:${each.id}`;
+      const at = now - each.leftFor;
+      const key = `sale:${each.id}:${Math.round(at)}`;
       if (thrown.has(key)) continue;
       thrown.add(key);
-      const at = now - each.leftFor;
       const order = ORDERS[each.order];
       const theirX = walkers.get(each.id)?.x ?? QUEUE_X[0] ?? 0;
       const catAt = dockX(view.x);
@@ -1165,6 +1221,7 @@ export function createScene(svg: SVGSVGElement): Scene {
 
     const spot = SPOTS[view.spot];
     const x = spot.x + visitor.x * (spot.rx + 4);
+    if (visitor.kind === 'fish') lastFish = { x, y: spot.y + visitor.y * (spot.ry + 6) };
     if (visitor.kind === 'fish' || visitor.kind === 'tiddler') {
       const shape = visitor.kind === 'tiddler' ? 'minnow' : view.target;
       draw('approach', shape, () => fishShadow(shape));
@@ -1205,6 +1262,7 @@ export function createScene(svg: SVGSVGElement): Scene {
 
     // The fish thrashes when it pulls and sways when it does not.
     const at = fishPoint(view.spot, fight.distance);
+    lastFish = at;
     const sway = calm ? 0 : fight.pulling ? Math.sin(now / 45) * 3 : Math.sin(now / 170) * 1.2;
     const x = half(at.x + sway);
     const y = half(at.y + (calm || !fight.pulling ? 0 : Math.cos(now / 38) * 1.5));
@@ -1244,7 +1302,7 @@ export function createScene(svg: SVGSVGElement): Scene {
   return {
     update(view) {
       const lineHere =
-        bobberIsOut(view.line) || view.line === 'casting' || view.line === 'fighting'
+        bobberIsOut(view.line) || view.line === 'casting' || view.line === 'fighting' || view.miss
           ? view.spot
           : 'none';
       draw(
@@ -1315,11 +1373,17 @@ export function createScene(svg: SVGSVGElement): Scene {
       updateCrowd(view);
       // Taken out of the drawing, not hidden: its parts set their own visibility.
       move(fightLayer, 'display', view.line === 'fighting' ? 'inline' : 'none');
-      move(castLayer, 'display', view.line === 'casting' ? 'inline' : 'none');
+      move(
+        castLayer,
+        'display',
+        view.line === 'casting' || view.line === 'returning' ? 'inline' : 'none',
+      );
     },
 
     frame(view, motion) {
       const { now, calm } = motion;
+      frameMiss(view, now, calm);
+      if (!motion.fight && motion.visitor?.kind !== 'fish') lastFish = null;
       frameWeather(now, calm);
       frameReef(now, calm, view.reefLevel);
       frameCat(view, now, calm);
@@ -1327,6 +1391,8 @@ export function createScene(svg: SVGSVGElement): Scene {
       frameCrowd(view, now, calm);
       throwThings(view, now, calm);
       if (motion.cast !== null) frameCast(view, motion.cast);
+      if (view.line === 'returning' && view.miss)
+        frameCast(view, calm ? 0 : 1 - (now - view.miss.at) / 600);
 
       if (motion.fight) {
         draw('approach', view.target, () => fishShadow(view.target));

@@ -138,7 +138,7 @@ export const CAT_SCALE = 0.85;
 export const ROD_GRIP = { x: 44, y: -62 } as const;
 
 /** Where a caught fish is held, in the cat's own coordinates. */
-const HELD: Readonly<Record<FishId, { x: number; y: number; scale: number }>> = {
+export const HELD: Readonly<Record<FishId, { x: number; y: number; scale: number }>> = {
   minnow: { x: 41, y: -117, scale: 1.05 },
   buttonfish: { x: 50, y: -135, scale: 0.72 },
 };
@@ -216,11 +216,13 @@ export function cat(
       const scale = round(spot.scale * (1 - HELD_GROWTH / 2 + HELD_GROWTH * size));
       const place = `translate(${spot.x} ${spot.y}) scale(${scale})`;
       const fishDrawing = fish(held);
-      const pop = move.lift ? ' class="pop"' : '';
+      const lift = (body: string) => (move.lift ? `<g data-lift>${body}</g>` : body);
       ink.push(
-        `<g data-part="held-fish" transform="${place}" stroke-width="${round(STROKE / CAT_SCALE / scale)}"><g${pop}>${fishDrawing.ink}</g></g>`,
+        lift(
+          `<g data-part="held-fish" transform="${place}" stroke-width="${round(STROKE / CAT_SCALE / scale)}">${fishDrawing.ink}</g>`,
+        ),
       );
-      wash.push(`<g transform="${place}"><g${pop}>${fishDrawing.wash}</g></g>`);
+      wash.push(lift(`<g transform="${place}">${fishDrawing.wash}</g>`));
     }
     ink.push(`<path class="p" data-part="arm-raised" d="${CAT.raisedArm}"/>`);
   } else if (armOut) {
@@ -363,11 +365,10 @@ export function thing(id: ThingId): Drawing {
  */
 export type Mood = 'calm' | 'happy' | 'sad';
 
-/** The customers there are to draw: a duck, a frog and a rabbit. */
-export const CUSTOMER_NAMES = ['duck', 'frog', 'rabbit'] as const;
+export const CUSTOMER_NAMES = ['duck', 'frog', 'rabbit', 'cow', 'octopus', 'jellyfish'] as const;
 
 /** How tall each customer stands, for placing the order bubble over its head. */
-export const CUSTOMER_HEIGHT: readonly number[] = [62, 60, 80];
+export const CUSTOMER_HEIGHT: readonly number[] = [62, 60, 80, 69, 61, 62];
 
 interface Face {
   readonly y: number;
@@ -453,6 +454,30 @@ export function customer(
       `<ellipse cx="0" cy="-42" rx="17" ry="11.5" fill="${COLOUR.minnow}"/>` +
       `<circle cx="-9" cy="-52" r="6.5" fill="${COLOUR.minnow}"/>` +
       `<circle cx="9" cy="-52" r="6.5" fill="${COLOUR.minnow}"/>`;
+  } else if (kind === 'cow') {
+    ink = `<path d="M-14 -19v18 M-8 -17v15 M8 -17v15 M14 -19v18 M-17 -26q-8 0 -5 10"/>
+    <path data-part="body" class="p" d="M-19 -24C-20 -42 18 -44 19 -25Q21 -12 -2 -12Q-20 -12 -19 -24Z"/>
+    <path class="k" d="M-18 -30q8 -10 12 -5q-5 9 0 11q-2 6 -8 1Z M11 -35q-6 5 -3 10t-1 11q16 -4 9 -17Z"/>
+    <g transform="translate(6 0)"><path class="p" d="M-9 -54q-13 -5 -8 2q3 4 8 2 M8 -52q11 -7 8 0q-2 4 -8 3"/>
+    <path d="M-4 -57l-8 -9 M1 -58l-2 -10 M4 -58l6 -8"/>
+    <ellipse data-part="head" class="p" cy="-47" rx="11" ry="14"/>
+    ${face({ y: -51, gap: 4, mouthY: null }, mood)}
+    <ellipse class="p" cy="-41" rx="8" ry="5"/><path d="M-3 -42v1 M3 -42v1"/></g>`;
+    wash = `<ellipse cx="6" cy="-41" rx="8" ry="5" fill="${COLOUR.pinkSoft}"/>`;
+  } else if (kind === 'octopus' || kind === 'jellyfish') {
+    const octo = kind === 'octopus';
+    const dome = octo
+      ? 'M-14 -31C-19 -70 18 -71 14 -31Q0 -22 -14 -31Z'
+      : 'M-18 -32C-22 -67 20 -69 18 -32Q14 -25 9 -31Q5 -37 1 -31Q-3 -25 -8 -31Q-12 -37 -15 -30Z';
+    const arms = Array.from({ length: octo ? 8 : 4 }, (_, i) => {
+      const x = (i - (octo ? 3.5 : 1.5)) * (octo ? 3.4 : 7);
+      return `M${x} -33q${i % 2 ? 9 : -8} 8 0 15t${x * 0.5} ${i % 2 ? 14 : 17}`;
+    }).join(' ');
+    const color = octo ? COLOUR.pinkSoft : COLOUR.waterDark;
+    ink = `<path data-part="body" d="${arms}"/><path data-part="head" class="p" d="${dome}"/>
+      ${face({ y: -45, gap: 6, mouthY: octo ? -38 : -40 }, mood)}
+      ${octo ? '<path stroke-width="3" d="M-4 -53h.1M2 -55h.1M10 -40h.1M-10 -39h.1M-7 -33h.1M6 -32h.1M0 -30h.1"/>' : ''}`;
+    wash = `<path fill="${color}" d="${dome}"/><path fill="none" stroke="${color}" stroke-width="3" d="${arms}"/>`;
   } else {
     ink =
       `<circle class="p" cx="-14" cy="-11" r="5"/>` +
