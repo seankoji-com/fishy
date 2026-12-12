@@ -1,7 +1,7 @@
 /**
  * Plays the built game in Chromium and checks it against the real page: the
  * acceptance criteria of issue #1 (prices, both purchase orders, saving), the
- * fishing itself (reading the bobber, hooking, the fight) and the dock round
+ * fishing itself (telling a fish from a tiddler and a boot, hooking, the fight) and the dock round
  * it (walking, the bucket, the customers at the stall). Run `pnpm build`
  * first, then `pnpm e2e`.
  *
@@ -90,6 +90,21 @@ const SEASONED = {
   carrying: null,
 };
 
+/**
+ * Dice for one cast by a seasoned player at the near spot, where two
+ * visitors can come before the bite. Each visitor is `[kind, variety]`:
+ * `variety` picks which thing drifts in, whether a tiddler pulls the bobber
+ * under (0.6 and up) and whether a fish sniffs the bait (0.5 and up). Every
+ * visit and every gap is the shortest there is, and the fish bites.
+ */
+function castDice(...visitors) {
+  const KIND = { fish: 0.1, tiddler: 0.4, thing: 0.8 };
+  const values = [(visitors.length + 0.5) / 3, 0];
+  for (const [kind, variety = 0] of visitors) values.push(KIND[kind], variety, 0, 0);
+  values.push(0);
+  return values;
+}
+
 /** The key that tells `until` to wait for a customer with a given order. */
 const ORDER_KEY = { minnow: 'orderMinnow', pair: 'orderPair', buttonfish: 'orderButtonfish' };
 
@@ -101,8 +116,8 @@ const ORDER_KEY = { minnow: 'orderMinnow', pair: 'orderPair', buttonfish: 'order
  * - A frame is only drawn when the test says so.
  * - `Math.random` plays back the rolls the test queued. After those it
  *   follows `seed`, or returns 0 when `seed` is null. A roll of 0 means no
- *   nibbles, the shortest waits, the smallest fish and the earliest pulls,
- *   and customers who come as often as they can.
+ *   visitors before the bite, the shortest waits, the smallest fish and the
+ *   earliest pulls, and customers who come as often as they can.
  *
  * The page rolls its next customers after every press of the main button, so
  * queue the rolls for a cast or a hook just before that press.
@@ -137,6 +152,8 @@ function handDriven({ seed, save, saveKey }) {
       ready: button.getAttribute('aria-disabled') !== 'true',
       place: scene.dataset.place,
       carrying: scene.dataset.carrying,
+      // What is in the circle round the bobber: fish, tiddler, a thing, or none.
+      visitor: scene.dataset.visitor,
       walking: scene.dataset.walking === 'true',
       waiting: waiting.length,
       anyWaiting: waiting.length > 0,
@@ -401,17 +418,33 @@ function player(page, label) {
   }
 
   /**
-   * Walk to the edge, cast, read the bobber, hook the bite and fight the fish
-   * in. Then carry it to the bucket, unless `keep` is set.
+   * Walk to the edge and cast until a proper fish bites. Whatever else comes
+   * to the circle is left alone, and a cast where nothing bites is cast again.
+   */
+  async function castForBite({ onWait } = {}) {
+    for (let casts = 0; casts < 20; casts += 1) {
+      await walkTo('edge');
+      await until({ mode: 'cast', ready: true }, 5000);
+      await tap();
+      if (onWait) {
+        await play(500);
+        await onWait();
+        onWait = null;
+      }
+      // The line shows `biting` for a proper fish only. A cast with no bite
+      // ends back on Cast.
+      await until([{ line: 'biting' }, { mode: 'cast' }], 60_000);
+      if ((await look()).line === 'biting') return;
+    }
+    throw new Error(`${label}: no fish ever bit`);
+  }
+
+  /**
+   * Walk to the edge, cast, wait for a proper bite, hook it and fight the
+   * fish in. Then carry it to the bucket, unless `keep` is set.
    */
   async function catchFish({ onWait, onBite, onHooked, onCalm, onPull, onCatch, keep } = {}) {
-    await walkTo('edge');
-    await tap();
-    if (onWait) {
-      await play(500);
-      await onWait();
-    }
-    await until({ line: 'biting' });
+    await castForBite({ onWait });
     if (onBite) await onBite();
     await play(REACT_MS);
     await tap();
@@ -426,6 +459,7 @@ function player(page, label) {
   }
 
   return {
+    castForBite,
     game,
     play,
     pass,
@@ -559,13 +593,14 @@ async function firstSixCoins(page, p, { screenshots }) {
     async onWait() {
       seen = await p.look();
       check(
-        seen.hint === 'Wait for it to go right under',
-        'the first cast says "Wait for it to go right under"',
+        seen.hint === 'Only hook a big fish that bites!',
+        'the first cast says "Only hook a big fish that bites!"',
       );
       check(
         seen.label === 'Hook!' && !seen.notReady,
         'while the line is out the button says Hook!',
       );
+      check(seen.visitor === 'none', 'on the first cast nothing comes to the circle but the fish');
     },
     async onBite() {
       seen = await p.look();
@@ -794,9 +829,7 @@ async function stallFirst(browser, url, viewport, label) {
   // Let a bite go by on purpose.
   await p.catchFish();
   const before = await p.look();
-  await p.walkTo('edge');
-  await p.tap();
-  await p.until({ line: 'biting' });
+  await p.castForBite();
   await p.until({ mode: 'cast' }, 4000);
   seen = await p.look();
   check(seen.hint === 'It got away!', 'a bite nobody hooks says "It got away!"');
@@ -901,8 +934,9 @@ async function fishingOnASmallPhone(browser, url) {
   const start = await p.look();
   check(start.mode === 'cast' && start.coins === 4, 'the saved game loads on the hand-driven page');
 
-  // One nibble 1500 ms after the cast, then the bite at 2400 ms.
-  await p.rolls(0.5, 0, 0);
+  // Cast 1. An old boot drifts into the circle 1500 ms after the cast and
+  // bumps the bobber. The player strikes: a snag.
+  await p.rolls(...castDice(['thing', 0.3]));
   await p.tap();
   let seen = await p.look();
   check(
@@ -916,8 +950,8 @@ async function fishingOnASmallPhone(browser, url) {
   await p.play(900);
   seen = await p.look();
   check(
-    seen.line === 'waiting' && seen.hint === 'Watch the bobber…',
-    'the wait says "Watch the bobber…"',
+    seen.line === 'waiting' && seen.hint === 'Watch the water…' && seen.visitor === 'none',
+    'the wait says "Watch the water…", with the circle empty',
   );
   check(seen.label === 'Hook!' && !seen.notReady, 'Hook is ready once the bobber has landed');
   check(seen.meter === 'waiting' && seen.tension === 0, 'the tension meter rests during the wait');
@@ -925,26 +959,174 @@ async function fishingOnASmallPhone(browser, url) {
   await wordsOnWaterHaveHalo(page, 'waiting', ['near', 'Longer Rod', 'opens this']);
   await p.shot('1-waiting');
 
+  const toBoot = await p.until({ visitor: 'boot' });
+  check(toBoot === 600, 'something drifts into the circle 1500 ms after the cast');
+  await p.play(400);
+  seen = await p.look();
+  check(
+    (await page.locator('[data-layer="drift"]').getAttribute('visibility')) === 'visible' &&
+      (await p.count('[data-layer="drift"] [data-part="boot"]')) === 1,
+    'it is drawn afloat on the water: an old boot',
+  );
+  check(
+    (await page.locator('[data-layer="approach"]').getAttribute('visibility')) === 'hidden',
+    'a thing afloat is not drawn as a shadow, the way a fish is',
+  );
+  check(seen.status.includes('A boot drifts in.'), 'the boot is read out, once');
+  check(
+    seen.label === 'Hook!' && seen.hint === 'Watch the water…' && seen.alert === '',
+    'a thing in the circle changes neither the button nor the hint, and is no alert',
+  );
+  await p.shot('2-not-a-fish');
+  await p.until({ line: 'bump' });
+  await p.play(100);
+  check(
+    (await p.count('[data-bobber="bump"] .bob--bump')) === 1,
+    'the boot bumps the bobber as it drifts past',
+  );
+  check(
+    (await p.count('[data-layer="cat"] [data-part="paw-right"]')) === 0 &&
+      (await p.look()).pose === 'fish',
+    'the cat does not react to a bump',
+  );
+  const kept = await p.look();
+  await p.tap();
+  seen = await p.look();
+  check(
+    seen.line === 'snagged' && seen.mode === 'cast',
+    'a strike with the boot in the circle snags it: no fight',
+  );
+  check(seen.hint === 'Snagged a boot!', 'a snag says "Snagged a boot!"');
+  check(seen.status.includes('Snagged a boot!'), 'the snag is read out');
+  check(
+    (await p.count('[data-part="snag"][data-thing="boot"] [data-part="boot"]')) === 1,
+    'the boot hangs from the rod',
+  );
+  check(
+    seen.coins === kept.coins && seen.bucket === kept.bucket && seen.carrying === 'none',
+    'a snag keeps the coins and the bucket, and puts nothing in the paw',
+  );
+  let cat = await paws(p);
+  check(
+    cat.rodArm === 1 && cat.left === 1 && cat.right === 0,
+    'snag: rod arm out, one paw on the chest',
+  );
+  check(seen.notReady, 'Cast is not ready while the boot is on the line');
+  await letteringIsReadable(page, 'snag', ['A boot!', 'near']);
+  await p.shot('3-snag');
+  await p.tap();
+  check((await p.look()).line === 'snagged', 'a tap on Cast while it is not ready does nothing');
+  await p.play(720);
+  seen = await p.look();
+  check(seen.line === 'released', 'after a moment the cat throws the boot back');
+  check((await p.count('[data-flyer]')) === 1, 'the boot flies back to the water');
+  await p.play(100);
+  check(!(await p.look()).notReady, 'and Cast is ready again');
+
+  // Cast 2. A tiddler darts in and nibbles. The player strikes: too small.
+  await p.rolls(...castDice(['tiddler', 0]));
+  await p.tap();
   const toNibble = await p.until({ line: 'nibble' });
-  check(toNibble === 600, 'the bobber twitches at the nibble, 1500 ms after the cast');
+  check(toNibble === 1980, 'a tiddler nibbles 480 ms after it comes into the circle');
   await p.play(150);
   seen = await p.look();
+  check(seen.visitor === 'tiddler', 'the fish at the bait is a tiddler');
   check(
     (await p.count('[data-bobber="nibble"] .bob--nibble')) === 1,
     'a nibble twitches the bobber',
   );
   check(
-    seen.label === 'Hook!' && seen.hint === 'Watch the bobber…' && seen.alert === '',
-    'a nibble changes neither the button nor the hint, and is not announced',
+    await page.evaluate(() => {
+      const shadow = document.querySelector('[data-layer="approach"]');
+      const scale = Number(/scale\((-?[\d.]+)/.exec(shadow.getAttribute('transform'))?.[1]);
+      return shadow.getAttribute('visibility') === 'visible' && Math.abs(scale) < 0.4;
+    }),
+    'a tiddler is drawn as a shadow well under half the size of a proper fish',
   );
   check(
-    (await p.count('[data-layer="cat"] [data-part="paw-right"]')) === 0,
+    seen.label === 'Hook!' && seen.hint === 'Watch the water…' && seen.alert === '',
+    'a nibble changes neither the button nor the hint, and is no alert',
+  );
+  check(seen.status.includes('A tiny fish nibbles.'), 'the tiddler is read out');
+  check(
+    (await p.count('[data-layer="cat"] [data-part="paw-right"]')) === 0 && seen.pose === 'fish',
     'the cat does not react to a nibble',
   );
-  await p.shot('2-nibble');
+  await p.shot('4-tiddler-nibble');
+  await p.tap();
+  seen = await p.look();
+  check(
+    seen.line === 'released' && seen.mode === 'cast' && seen.notReady,
+    'a strike at the tiddler brings it up and the cat lets it go: no fight',
+  );
+  check(seen.hint === 'Too small! Let it go.', 'it says "Too small! Let it go."');
+  check(seen.status.includes('Too small! Let it go.'), 'the release is read out');
+  check((await p.count('[data-flyer]')) === 1, 'the tiddler flies back to the water');
+  check(
+    seen.coins === kept.coins && seen.bucket === kept.bucket && seen.carrying === 'none',
+    'a tiddler keeps the coins and the bucket, and is not kept',
+  );
+  cat = await paws(p);
+  check(
+    cat.rodArm === 1 && cat.left === 1 && cat.right === 0,
+    'release: rod arm out, one paw on the chest',
+  );
+  await p.play(150);
+  await letteringIsReadable(page, 'too small', ['Too small!', 'near']);
+  await p.shot('5-too-small');
+  await p.play(700);
+  check(!(await p.look()).notReady, 'Cast is ready again once the tiddler is back in the water');
+
+  // Cast 3. A tiddler pulls the bobber right under, and is left alone. Then
+  // a proper fish circles and swims off. Then another one bites.
+  await p.rolls(...castDice(['tiddler', 0.9], ['fish', 0]));
+  await p.tap();
+  const toTug = await p.until({ line: 'dunk' });
+  check(toTug === 1980, 'a tiddler pulls the bobber under');
+  await p.play(100);
+  seen = await p.look();
+  check(
+    (await p.count('[data-bobber="dunk"] .bob--under')) === 1 &&
+      (await p.count('[data-bobber="dunk"] .splash')) === 1,
+    "a tiddler's tug looks just like a bite on the bobber",
+  );
+  cat = await paws(p);
+  check(seen.pose === 'alert' && cat.rodArm === 1, 'and the cat jumps at it as it does at a bite');
+  check(seen.visitor === 'tiddler', 'only the size of the fish says it is not the one');
+  check(seen.alert === '', 'it is not announced as a bite');
+  check(
+    seen.status.includes('A tiny fish tugs the bobber under. Leave it.'),
+    'a screen reader is told it is a tiny fish',
+  );
+  check(seen.label === 'Hook!' && !seen.notReady, 'Hook is there to be pressed, or not');
+  await p.shot('6-tiddler-tug');
+
+  await p.until({ visitor: 'fish' });
+  check((await p.look()).status.includes('A fish is circling.'), 'the circling fish is read out');
+  await p.play(700);
+  seen = await p.look();
+  check(
+    seen.line === 'waiting' && seen.visitor === 'fish' && seen.pose === 'fish',
+    'a proper fish comes into the circle and the bobber stays up',
+  );
+  check(
+    await page.evaluate(() => {
+      const shadow = document.querySelector('[data-layer="approach"]');
+      const scale = Number(/scale\((-?[\d.]+)/.exec(shadow.getAttribute('transform'))?.[1]);
+      return shadow.getAttribute('visibility') === 'visible' && Math.abs(scale) > 0.6;
+    }),
+    'it is drawn full size',
+  );
+  await p.shot('7-fish-circling');
+  const circled = await p.until({ visitor: 'none' });
+  seen = await p.look();
+  check(
+    circled > 0 && seen.line === 'waiting' && seen.mode === 'hook',
+    'it swims off without biting, and the line stays out',
+  );
 
   const toBite = await p.until({ line: 'biting' });
-  check(toBite === 750, 'the bobber goes under at the bite, 500 ms after the nibble ends');
+  check(toBite > 0 && toBite <= 600, 'then a fish swims in and the bobber goes under');
   await p.play(100);
   seen = await p.look();
   check(
@@ -952,17 +1134,18 @@ async function fishingOnASmallPhone(browser, url) {
     'the bite pulls the bobber right under',
   );
   check((await p.count('[data-bobber="biting"] .splash')) === 1, 'the bite makes a splash');
+  check(seen.visitor === 'fish', 'the fish at the bait is a proper one');
   check(
-    seen.label === 'Hook!' && seen.hint === 'Watch the bobber…',
-    'the bite changes neither the button nor the hint: the player reads the bobber',
+    seen.label === 'Hook!' && seen.hint === 'Watch the water…',
+    'the bite changes neither the button nor the hint: the player reads the water',
   );
   check(seen.alert === 'A bite! Hook it!', 'the bite is announced to screen readers at once');
-  let cat = await paws(p);
+  cat = await paws(p);
   check(
     cat.rodArm === 1 && cat.left === 1 && cat.right === 0,
     'bite: rod arm out, one paw on the chest',
   );
-  await p.shot('3-bite');
+  await p.shot('8-bite');
 
   // At the hook: a fish of 11 cm, which beats the saved best of 6 cm.
   await p.play(50);
@@ -993,7 +1176,7 @@ async function fishingOnASmallPhone(browser, url) {
         cat.rodArm === 1 && cat.left === 1 && cat.right === 0,
         'fight: rod arm out, one paw on the chest',
       );
-      await p.shot('4-fight-calm');
+      await p.shot('9-fight-calm');
     },
     async onPull() {
       seen = await p.look();
@@ -1010,7 +1193,7 @@ async function fishingOnASmallPhone(browser, url) {
       );
       await letteringIsReadable(page, 'pulling', ['Pulling!', 'near']);
       await wordsOnWaterHaveHalo(page, 'pulling', ['Pulling!', 'near']);
-      await p.shot('5-fight-pulling');
+      await p.shot('10-fight-pulling');
     },
   });
   seen = await p.look();
@@ -1040,7 +1223,7 @@ async function fishingOnASmallPhone(browser, url) {
     'the new best goes on the dock panel',
   );
   check(seen.top === fightTop, 'the main button did not move during the fight');
-  await p.shot('6-catch');
+  await p.shot('11-catch');
 
   // A tap on the button that names the bucket does nothing: the cat has to walk.
   await p.tap();
@@ -1069,7 +1252,7 @@ async function fishingOnASmallPhone(browser, url) {
     (await p.count('[data-layer="cat"] [data-part^="leg-"][transform]')) === 2,
     'the cat steps as it walks',
   );
-  await p.shot('7-carrying');
+  await p.shot('12-carrying');
   await p.play(500);
   await p.up();
   check(
@@ -1095,7 +1278,7 @@ async function fishingOnASmallPhone(browser, url) {
   check(seen.status.includes('In the bucket: 1 minnow.'), 'the bucket is read out');
   check((await p.count('[data-layer="bucket"] [data-flop]')) === 2, 'the bucket shows its fish');
   await letteringIsReadable(page, 'bucket', ['×1', 'SELL']);
-  await p.shot('8-bucket');
+  await p.shot('13-bucket');
 
   // Walk on to the stall with the arrow key.
   const bucketX = seen.x;
@@ -1108,7 +1291,7 @@ async function fishingOnASmallPhone(browser, url) {
     seen.pose === 'stand' && cat.left === 1 && cat.right === 1 && cat.raisedArm === 0,
     'walking with free paws: both paws on the chest',
   );
-  await p.shot('9-walking');
+  await p.shot('14-walking');
   const midX = seen.x;
   // A held key repeats. The repeats are not new walks.
   await page.keyboard.down('ArrowLeft');
@@ -1144,7 +1327,7 @@ async function fishingOnASmallPhone(browser, url) {
   check(seen.patience < 1 && seen.patience > 0, 'the patience bar runs down');
   check((await p.count('#scene [data-customer] text')) === 0, 'the order bubbles have no words');
   await letteringIsReadable(page, 'queue', ['SELL', '×1', 'near']);
-  await p.shot('10-queue');
+  await p.shot('15-queue');
 
   // Serve the first customer.
   await p.tap();
@@ -1162,7 +1345,7 @@ async function fishingOnASmallPhone(browser, url) {
   check((await p.count('[data-customer][data-state="served"]')) === 1, 'the customer is served');
   await p.play(200);
   check((await p.count('[data-flyer]')) >= 2, 'the fish flies to the customer and coins fly back');
-  await p.shot('11-serving');
+  await p.shot('16-serving');
   await p.play(400);
   check(
     (await p.count('[data-customer][data-state="served"] [data-part="bought"]')) === 1,
@@ -1186,7 +1369,7 @@ async function fishingOnASmallPhone(browser, url) {
   check(seen.coins === 0, 'the Fish Stall costs 6 coins');
   check(await lettered(page, 'FISH', 'STALL'), 'the crate becomes the stall');
   await letteringIsReadable(page, 'stall', ['FISH', 'STALL', 'near']);
-  await p.shot('12-stall');
+  await p.shot('17-stall');
   await noSidewaysScroll(page, 'still no sideways scroll at 360px after the loop');
 
   // Back to the edge with the right arrow button, held all the way.
@@ -1198,7 +1381,7 @@ async function fishingOnASmallPhone(browser, url) {
   check(seen.status.includes('At the edge.'), 'arriving at the edge is read out');
 
   // A snap: hook the next fish and never let go.
-  const kept = await p.look();
+  const before = await p.look();
   await p.tap();
   await p.until({ line: 'biting' });
   await p.play(150);
@@ -1212,7 +1395,7 @@ async function fishingOnASmallPhone(browser, url) {
   check(seen.hint === 'Snap! Let go when it pulls.', 'a snap says "Snap! Let go when it pulls."');
   check(seen.status.includes('Snap! Let go when it pulls.'), 'the snap is read out');
   check(
-    seen.coins === kept.coins && seen.bucket === kept.bucket && seen.carrying === 'none',
+    seen.coins === before.coins && seen.bucket === before.bucket && seen.carrying === 'none',
     'a snap keeps the coins and the bucket',
   );
   check((await p.count('[data-part="broken-line"]')) === 1, 'the broken line hangs from the rod');
@@ -1222,38 +1405,36 @@ async function fishingOnASmallPhone(browser, url) {
     'snap: rod arm out, one paw on the chest',
   );
   await letteringIsReadable(page, 'snap', ['Snap!']);
-  await p.shot('13-snap');
+  await p.shot('18-snap');
   await p.up();
   seen = await p.look();
   check(seen.mode === 'cast' && seen.line === 'snapped', 'letting go after the snap does not cast');
 
-  // A spook: strike at the nibble.
-  await p.rolls(0.5, 0, 0);
+  // A spook: strike at still water, before anything has come.
   await p.tap();
   check((await p.look()).mode === 'hook', 'Cast works straight after a snap');
-  await p.until({ line: 'nibble' });
-  await p.play(120);
+  await p.play(800);
   await p.tap();
   seen = await p.look();
   check(
     seen.mode === 'cast' && seen.hint === 'Too soon! It swam off.',
-    'a strike at a nibble says "Too soon! It swam off."',
+    'a strike at empty water says "Too soon! It swam off."',
   );
   check(seen.status.includes('Too soon! It swam off.'), 'the spook is read out');
   check(
-    seen.coins === kept.coins && seen.bucket === kept.bucket,
+    seen.coins === before.coins && seen.bucket === before.bucket,
     'a spooked fish keeps the coins and the bucket',
   );
   check(!seen.notReady, 'after a spook Cast is ready at once');
-  await p.shot('14-spooked');
+  await p.shot('19-spooked');
 
-  // A strike in still water, before anything has happened, spooks too.
+  // A strike while the fish that will bite is still swimming in is too soon as well.
   await p.tap();
-  await p.play(800);
+  await p.until({ visitor: 'fish' });
   await p.tap();
   check(
     (await p.look()).hint === 'Too soon! It swam off.',
-    'a strike in still water scares the fish off too',
+    'a strike before the bobber goes under scares the fish off',
   );
 
   // An escape: hook it and never reel.
@@ -1266,7 +1447,7 @@ async function fishingOnASmallPhone(browser, url) {
   check(seen.hint === 'It got away! Keep reeling.', 'a fish nobody reels gets away');
   check(toEscape > 3000, 'the fish takes a few seconds to get away');
   check(
-    seen.coins === kept.coins && seen.bucket === kept.bucket,
+    seen.coins === before.coins && seen.bucket === before.bucket,
     'an escape keeps the coins and the bucket',
   );
 
@@ -1444,7 +1625,7 @@ async function boundaries(browser, url) {
     'Cast works straight after a miss, and the news of the miss stays up for a moment',
   );
   check(
-    seen.status.includes('Watch the bobber…') && !seen.status.includes('Snap'),
+    seen.status.includes('Watch the water…') && !seen.status.includes('Snap'),
     'the miss is not read out a second time',
   );
 
@@ -1756,7 +1937,49 @@ async function boundaries(browser, url) {
   await page.keyboard.up('ArrowLeft');
   await p.walkTo('edge');
 
-  // 15. A finger. Chromium takes touch input through its debugging channel.
+  // 15. The bobber going under is not enough: with a tiddler at the bait the
+  //     strike brings up the tiddler. Then Cast is not ready until the cat
+  //     has let it go, 800 ms later.
+  await p.rolls(...castDice(['tiddler', 0.9]));
+  await tap();
+  await p.until({ line: 'dunk' });
+  await play(100);
+  await tap();
+  seen = await look();
+  check(
+    seen.mode === 'cast' && seen.line === 'released' && seen.hint === 'Too small! Let it go.',
+    'a tap on Hook while a tiddler has the bobber under is no fight: too small',
+  );
+  check(seen.notReady, 'straight after a tiddler Cast is drawn as not ready');
+  await tap();
+  check((await look()).line === 'released', 'a tap on Cast while it is not ready does not cast');
+  await play(780);
+  check((await look()).notReady, '780 ms after the tiddler Cast is still drawn as not ready');
+  await pass(40);
+  await tap();
+  check(
+    (await look()).mode === 'cast',
+    'a tap on Cast while it is still drawn as not ready does nothing, even after 800 ms',
+  );
+  await draw();
+  check(!(await look()).notReady, 'the next frame draws Cast as ready');
+
+  // A thing drifts out of the circle between two frames: the press that
+  // began with it drawn in the circle scares the fish, and snags nothing.
+  await p.rolls(...castDice(['thing', 0]));
+  await tap();
+  await p.until({ visitor: 'leaf' });
+  await play(1780); // the leaf stays 1800 ms
+  check((await look()).visitor === 'leaf', 'ten ms before it drifts out the leaf is in the circle');
+  await pass(60);
+  await tap();
+  seen = await look();
+  check(
+    seen.hint === 'Too soon! It swam off.' && !seen.notReady,
+    'a tap just after the leaf drifted out is too soon, and is not a snag',
+  );
+
+  // 16. A finger. Chromium takes touch input through its debugging channel.
   const cdp = await context.newCDPSession(page);
   const fingerOn = async (selector) => {
     const box = await page.locator(selector).boundingBox();
@@ -1915,7 +2138,8 @@ async function animation(browser, url) {
   check(steps.size > 10, 'a customer walks up to the stall');
   check(bobs.size > 5, 'with a bob in the step');
 
-  // The cast: the bobber flies out in an arc.
+  // The cast: the bobber flies out in an arc. A leaf will drift in after it.
+  await p.rolls(...castDice(['thing', 0]));
   await p.tap();
   const flight = new Set();
   for (let played = 0; played < 400; played += 40) {
@@ -1928,6 +2152,13 @@ async function animation(browser, url) {
     (await moving.page.locator('[data-layer="cast"]').getAttribute('display')) === 'none',
     'the flying bobber is put away once it has landed',
   );
+  await p.until({ visitor: 'leaf' });
+  const drift = new Set();
+  for (let played = 0; played < 600; played += 30) {
+    await p.play(30);
+    drift.add(await moving.page.locator('[data-layer="drift"]').getAttribute('transform'));
+  }
+  check(drift.size > 15, 'a leaf drifts through the circle, riding the water');
   const tailFishing = new Set();
   for (let played = 0; played < 600; played += 80) {
     await p.play(80);
@@ -2011,12 +2242,22 @@ async function animation(browser, url) {
     'reduced motion: a sale shows on the cat and the customer, and nothing flies',
   );
   await p.walkTo('edge');
+  await p.rolls(...castDice(['fish', 0]));
   await p.tap();
   check(
     (await calm.page.locator('[data-cast="bobber"]').getAttribute('transform'))?.startsWith(
       'translate(380 214)',
     ) ?? false,
     'reduced motion: the bobber is on the water at once',
+  );
+  await p.until({ visitor: 'fish' });
+  await p.play(200);
+  const holding = await calm.page.locator('[data-layer="approach"]').getAttribute('transform');
+  await p.play(800);
+  check(
+    (await p.look()).visitor === 'fish' &&
+      (await calm.page.locator('[data-layer="approach"]').getAttribute('transform')) === holding,
+    'reduced motion: a fish in the circle holds still, it does not circle',
   );
   check(
     calm.errors.length === 0,
@@ -2268,11 +2509,19 @@ async function extras(browser, url) {
     viewport: { width: 390, height: 844 },
     reducedMotion: 'reduce',
   });
-  // Make every wait the longest one, so there is time to watch it. A new
-  // player gets one nibble 2500 ms after the cast and the bite at 3900 ms.
-  await calm.addInitScript(() => {
-    Math.random = () => 0.999;
-  });
+  // A seasoned player with every roll in the middle: a tiddler comes 2000 ms
+  // after the cast and nibbles, and a proper fish bites at 4300 ms.
+  await calm.addInitScript(
+    ({ save, saveKey }) => {
+      Math.random = () => 0.5;
+      try {
+        window.localStorage.setItem(saveKey, JSON.stringify(save));
+      } catch {
+        // No storage: the game starts fresh.
+      }
+    },
+    { save: SEASONED, saveKey: SAVE_KEY },
+  );
   const calmPage = await calm.newPage();
   await calmPage.goto(url);
   await calmPage.locator('#action').click();
@@ -2289,12 +2538,15 @@ async function extras(browser, url) {
     calmPage.evaluate(() =>
       document.querySelector('[data-layer="approach"]')?.getAttribute('transform'),
     );
+  await calmPage.waitForFunction(
+    () => document.querySelector('#scene')?.getAttribute('data-visitor') === 'tiddler',
+  );
   const early = await shadow();
-  await calmPage.waitForTimeout(1200);
+  await calmPage.waitForTimeout(300);
   const later = await shadow();
   check(
     Boolean(early) && early === later,
-    'reduced motion: the fish shadow holds still during the wait',
+    'reduced motion: a tiddler in the circle holds still until it nibbles',
   );
   await calmPage.waitForFunction(
     () => document.querySelector('#scene')?.getAttribute('data-line') === 'nibble',
