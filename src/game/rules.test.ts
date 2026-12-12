@@ -1,4 +1,8 @@
+import { useEgg } from './dive';
 import { describe, expect, it } from 'vitest';
+import { DAY_MS, capacity, sleep } from './farm';
+import { fromSave, toSave } from './save';
+import { reef } from './reef';
 import {
   APPROACH_MS,
   BETWEEN_VISITS_MS,
@@ -28,6 +32,11 @@ import {
   TIDDLER_UNDER_MS,
   VISIT_MS,
   buy,
+  buyHouse,
+  tend,
+  pickApple,
+  improve,
+  startShift,
   canBuy,
   canCast,
   canFill,
@@ -83,6 +92,179 @@ import {
 } from './test-helpers';
 
 const CAST: ShownAction = { kind: 'cast', ready: true };
+describe('Timed days and home upgrades', () => {
+  it('serves past six up to the deadline and starts fresh after a quiet day', () => {
+    const base = initialState();
+    const shift = startShift(
+      withCustomers(
+        {
+          ...base,
+          x: PLACE_X.stall,
+          basket: { minnow: 1, buttonfish: 0 },
+          farm: { ...base.farm, sales: 6 },
+        },
+        0,
+        'minnow',
+      ),
+      0,
+    );
+    const seventh = serve(shift, shift.crowd.queue[0]!.id, DAY_MS - 1);
+    expect(seventh.farm).toMatchObject({ sales: 7, earnings: 2 });
+    expect(fromSave(toSave(seventh))?.farm.sales).toBe(7);
+    expect(serve(shift, shift.crowd.queue[0]!.id, DAY_MS).coins).toBe(0);
+    const ended = tick(startShift({ ...base, carrying: { fish: 'minnow', sizeCm: 6 } }, 0), DAY_MS);
+    expect(ended.basket.minnow).toBe(1);
+    expect(ended.carrying).toBeNull();
+    expect(sleep(ended.farm, low)).toMatchObject({ day: 2, sales: 0, remainingMs: DAY_MS });
+    expect(cast(ended, DAY_MS, low).phase.kind).toBe('idle');
+    const saved = fromSave(toSave(tick(startShift(base, 100), 6100)))!;
+    expect(startShift(saved, 400).dayEndsAt).toBe(DAY_MS - 6000 + 400);
+  });
+  it('buys an empty house, two rows and three individual chickens with exact balances', () => {
+    const start = { ...initialState(), coins: 35 };
+    expect(improve(start, 'tree')).toBe(start);
+    const home = buyHouse(start);
+    expect(home.farm).toMatchObject({ house: true, plots: [], owned: [], chickens: 0 });
+    expect(improve(home, 'chicken', low)).toBe(home);
+    const barn = improve(home, 'barn');
+    expect(barn.coins).toBe(21);
+    expect(improve(barn, 'barn')).toBe(barn);
+    const flock = improve(improve(improve(barn, 'chicken', low), 'chicken', low), 'chicken', low);
+    expect(flock.coins).toBe(12);
+    expect(flock.farm.chickens).toBe(3);
+    expect(improve(flock, 'chicken', low)).toBe(flock);
+    const row = improve(flock, 'garden');
+    expect(row.farm.plots.length).toBe(4);
+    const full = improve(row, 'garden');
+    expect(full.coins).toBe(0);
+    expect(full.farm.plots.length).toBe(8);
+    const rich = { ...full, coins: 10 };
+    expect(improve(rich, 'garden')).toBe(rich);
+    expect(fromSave(toSave(full))).toEqual(full);
+    expect(fromSave({ ...toSave(full), farm: { ...full.farm, chickens: 4 } })).toBeNull();
+    expect(reef(full)).toEqual(reef(start));
+  });
+  it('lays independently after one to three nights and only rerolls hens that laid', () => {
+    const barn = improve(buyHouse({ ...initialState(), coins: 23 }), 'barn');
+    const flock = improve(
+      improve(improve(barn, 'chicken', low), 'chicken', () => 0.5),
+      'chicken',
+      () => 0.99,
+    );
+    expect(flock.farm.layIn).toEqual([1, 2, 3]);
+    const rolls = [0.99, 0.5, 0];
+    const dawn = (farm: typeof flock.farm) =>
+      sleep({ ...farm, remainingMs: 0 }, () => rolls.shift()!);
+    expect(sleep(flock.farm, () => rolls.shift()!)).toBe(flock.farm);
+    const first = dawn(flock.farm);
+    expect(first).toMatchObject({ eggs: 1, layIn: [3, 1, 2] });
+    const saved = fromSave(toSave({ ...flock, farm: first }))!;
+    expect(saved.farm).toEqual(first);
+    const second = dawn(saved.farm);
+    expect(second).toMatchObject({ eggs: 2, layIn: [2, 2, 1] });
+    const third = dawn(second);
+    expect(third).toMatchObject({ eggs: 3, layIn: [1, 1, 1] });
+    expect(sleep({ ...third, remainingMs: 0 }, low)).toMatchObject({ eggs: 6, layIn: [1, 1, 1] });
+    const v9 = { ...toSave(flock), v: 9 };
+    expect(fromSave(v9)?.farm).toMatchObject({ eggs: 0, layIn: [1, 2, 3] });
+    for (const invalid of [{ layIn: [1, 2] }, { layIn: [0, 1, 4] }, { eggs: -1 }]) {
+      expect(fromSave({ ...toSave(flock), farm: { ...first, ...invalid } })).toBeNull();
+    }
+  });
+  it('sells an egg or serves it at night, never both, without spending dive ingredients', () => {
+    const hen = improve(
+      improve(buyHouse({ ...initialState(), coins: 77 }), 'barn'),
+      'chicken',
+      low,
+    );
+    const ripe = { ...hen, farm: sleep({ ...hen.farm, remainingMs: 0 }, low) };
+    const closed = { ...ripe, farm: { ...ripe.farm, remainingMs: 0 } };
+    expect(useEgg(closed, 'omelette')).toBe(closed);
+    const ready = improve(improve(ripe, 'suit'), 'restaurant');
+    expect(useEgg(ready, 'omelette')).toBe(ready);
+    const sold = useEgg(ready, 'sell');
+    expect(sold).toMatchObject({ coins: 1, farm: { eggs: 0, earnings: 1 } });
+    expect(useEgg(sold, 'sell')).toBe(sold);
+    const dinner = { ...ready, farm: { ...ready.farm, remainingMs: 0, haul: ['prawn'] as const } };
+    const meal = useEgg(dinner, 'omelette');
+    expect(meal).toMatchObject({ coins: 3, farm: { earnings: 3, eggs: 0, haul: ['prawn'] } });
+    expect(useEgg(meal, 'sell')).toBe(meal);
+    expect(useEgg(meal, 'omelette')).toBe(meal);
+  });
+  it('sells each crop for its seed cost plus one without a restaurant', () => {
+    const row = improve(buyHouse({ ...initialState(), coins: 13 }), 'garden');
+    const planted = tend(tend(row, 0, 'carrot'), 1, 'melon');
+    expect(planted.coins).toBe(0);
+    expect(reef(planted)).toEqual(reef(row));
+    expect(tend(planted, 2, 'carrot')).toBe(planted);
+    const next = { ...planted, farm: sleep({ ...planted.farm, sales: 1 }, low) };
+    const picked = tend(next, 0, 'melon');
+    expect(picked.coins).toBe(2);
+    const sold = tend({ ...picked, farm: sleep({ ...picked.farm, sales: 1 }, low) }, 1, 'carrot');
+    expect(sold.coins).toBe(5);
+    expect(sold.farm).toMatchObject({ carrots: 0, melons: 0, harvested: 2, earnings: 3 });
+  });
+  it('sells one apple per pick and refills the tree only at dawn', () => {
+    const tree = improve(buyHouse({ ...initialState(), coins: 12 }), 'tree');
+    expect(pickApple(tree)).toBe(tree);
+    const ripe = { ...tree, farm: sleep({ ...tree.farm, sales: 1 }, low) };
+    const one = pickApple(ripe);
+    expect(fromSave(toSave(one))).toEqual(one);
+    const bare = pickApple(pickApple(one));
+    expect(bare.coins).toBe(3);
+    expect(bare.farm.earnings).toBe(3);
+    expect(pickApple(bare)).toBe(bare);
+    expect(sleep({ ...bare.farm, sales: 1 }, low).apples).toBe(3);
+  });
+  it('preserves an upgraded version 8 yard and its balance', () => {
+    const save = {
+      ...toSave(initialState()),
+      v: 8,
+      coins: 11,
+      farm: {
+        ...initialState().farm,
+        plots: Array(8).fill(null),
+        housePaid: true,
+        owned: ['suit'],
+        upgradeSpend: 24,
+      },
+    };
+    const restored = fromSave(save)!;
+    expect(restored.farm).toMatchObject({
+      house: true,
+      owned: ['suit', 'barn', 'tree'],
+      chickens: 2,
+      apples: 3,
+      upgradeSpend: 24,
+    });
+    expect(restored.coins).toBe(11);
+    expect(fromSave(toSave(restored))).toEqual(restored);
+  });
+  it('charges once, enforces dependencies and restores paid upgrades', () => {
+    const base = buyHouse({ ...initialState(), coins: 104 });
+    expect(capacity(base.farm)).toBe(1);
+    expect(improve(base, 'largePond')).toBe(base);
+    expect(improve(base, 'restaurant')).toBe(base);
+    expect(improve({ ...base, coins: 23 }, 'suit').coins).toBe(23);
+    const pond = improve(base, 'pond');
+    expect(pond.coins).toBe(88);
+    expect(capacity(pond.farm)).toBe(2);
+    expect(improve(pond, 'pond')).toBe(pond);
+    const full = improve(improve(improve(pond, 'largePond'), 'suit'), 'restaurant');
+    expect(full.coins).toBe(0);
+    expect(capacity(full.farm)).toBe(4);
+    expect(reef(full)).toEqual(reef(base));
+    expect(fromSave(toSave(full))).toEqual(full);
+    const old = {
+      ...toSave(base),
+      v: 7,
+      farm: { ...base.farm, plots: Array(8).fill(null), pets: ['moon', 'comet', 'queen'] },
+    };
+    expect(fromSave(old)?.farm.owned).toEqual(['pond', 'largePond', 'barn', 'tree']);
+    expect(fromSave(old)?.farm.upgradeSpend).toBe(0);
+    expect(fromSave({ ...old, v: 8 })).toBeNull();
+  });
+});
 const HOOK: ShownAction = { kind: 'hook', ready: true };
 const REEL: ShownAction = { kind: 'reel', ready: true };
 
@@ -792,7 +974,8 @@ describe('hooking', () => {
 
 describe('fish sizes and pulls', () => {
   it('sizes stay inside the range for the fish, and big ones are rare', () => {
-    for (const fish of ['minnow', 'buttonfish'] as const) {
+    expect(SIZE_CM.whiskerfin[0]).toBeGreaterThan(SIZE_CM.buttonfish[1]);
+    for (const fish of ['minnow', 'buttonfish', 'whiskerfin'] as const) {
       const [min, max] = SIZE_CM[fish];
       expect(rollSizeCm(low, fish)).toBe(min);
       expect(rollSizeCm(() => 0.999999, fish)).toBe(max);

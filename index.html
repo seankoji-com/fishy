@@ -153,6 +153,8 @@
       <div class="yard-frame">
         <div class="yard">
           <svg id="land" viewBox="0 0 640 400" aria-hidden="true"></svg>
+          <button type="button" hidden id="pick-apple"></button>
+          <button type="button" hidden id="sell-egg"></button>
           <div class="beds"></div>
           <svg id="home-cat" viewBox="0 0 640 400" aria-hidden="true">
             <g fill="none" class="ink" stroke-width="2.2"><g data-kitty></g></g>
@@ -162,20 +164,29 @@
       <header>
         <h2 id="farm-title"></h2>
         <p id="farm-goal"></p>
+        <button type="button" id="upgrades" aria-haspopup="dialog">Upgrades</button>
+        <button type="button" id="outing">Dive</button>
         <p id="produce"></p>
       </header>
       <footer>
         <p id="farm-news" role="status"></p>
         <div class="tools">
           <button id="upgrade" type="button">Upgrade house</button>
-          <button id="carrot" type="button">Carrot <small>1 night · +1</small></button>
-          <button id="melon" type="button">Melon <small>2 nights · +3</small></button>
+          <button id="carrot" type="button">Carrot</button>
+          <button id="melon" type="button">Melon</button>
           <button id="sleep" type="button">Go home</button>
           <button type="button" id="trail">Walk →</button>
           <button id="dock" type="button">Go fishing →</button>
         </div>
       </footer>
     </dialog>
+    <dialog id="market" aria-labelledby="market-title">
+      <h2 id="market-title">Home upgrades</h2>
+      <div id="wares"></div>
+      <p id="market-news" role="status"></p>
+      <button type="button" id="market-back">Back home</button>
+    </dialog>
+    <dialog id="reef-trip" aria-label="Reef dive and supper"></dialog>
     <dialog id="guide" aria-labelledby="guide-heading">
       <h2 id="guide-heading">Fishing break</h2>
       <p>

@@ -1,4 +1,4 @@
-import { petNames } from './farm';
+import { petNames, capacity } from './farm';
 /**
  * The one-line hint shown under the scene. It always names the next useful
  * thing to do, so a child can play without being coached.
@@ -119,8 +119,13 @@ export function hintFor(state: GameState, now: number, touch = false): Hint {
 
   const place = standingAt(state);
 
-  if (last?.kind === 'caught' && last.pet && now - last.at < 3500)
-    return { id: 'caught', text: `${petNames[last.pet]} joined your pond!` };
+  if (last?.kind === 'caught' && last.pet && now - last.at < 3500) {
+    const size = last.pet === 'whiskerfin' ? `${last.sizeCm} cm ` : '';
+    return {
+      id: 'caught',
+      text: `${size}${petNames[last.pet]} joined your ${capacity(state.farm) === 1 ? 'fishbowl' : 'pond'}!`,
+    };
+  }
   if (state.carrying) {
     if (place === 'bucket') return { id: 'stow', text: 'Put it in the bucket!' };
     if (servable(state, now))

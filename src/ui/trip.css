@@ -1,0 +1,212 @@
+#farm #outing,
+#reef-trip button {
+  background: var(--yellow);
+  font: inherit;
+  color: var(--ink);
+  border: 2px solid;
+  border-radius: 16px 11px 19px 10px;
+  box-shadow: 0 3px var(--ink);
+  min-height: 44px;
+  cursor: pointer;
+  padding: 0.25em 0.7em;
+  touch-action: manipulation;
+}
+#farm #outing[aria-disabled='true'],
+#reef-trip button[aria-disabled='true'] {
+  background: var(--paper);
+  border-style: dashed;
+}
+#reef-trip {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  max-width: none;
+  padding: 0;
+  margin: 0;
+  background: #fffceb;
+  color: var(--ink);
+  overflow: hidden;
+  border: none;
+  font: clamp(16px, calc(16 * var(--u)), 33px)/1.12 var(--hand);
+}
+#reef-trip[open],
+.ocean {
+  display: grid;
+  place-items: center;
+}
+.ocean {
+  position: relative;
+  width: calc(640 * var(--u));
+  height: calc(400 * var(--u));
+}
+.seascape {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.trip-paper {
+  position: relative;
+  background: var(--paper);
+  border: 3px solid;
+  box-shadow: 5px 6px var(--ink);
+  border-radius: 22px 14px 36px 16px;
+  text-align: center;
+  width: 26em;
+  max-width: 94vw;
+  padding: 1em;
+}
+.trip-paper p {
+  margin: 0.6em 0;
+}
+.trip-paper h2 {
+  font-size: 1.45em;
+  margin: 0;
+}
+.supplies,
+.order,
+.gauges,
+.return {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45em;
+}
+.supplies {
+  background: var(--mint);
+  border-radius: 28px;
+  padding: 0.15em;
+  font-size: 0.95em;
+}
+.supplies svg {
+  width: 2em;
+  height: 2em;
+}
+#reef-trip #cancel-trip,
+#reef-trip #leave-table {
+  background: var(--paper);
+}
+.gauges,
+.return {
+  position: absolute;
+  left: 3%;
+  right: 3%;
+  top: 2%;
+  justify-content: space-between;
+}
+.gauges > *,
+#trip-status {
+  padding: 0.35em 0.65em;
+  border-radius: 15px;
+  background: var(--paper);
+}
+#air {
+  background: var(--mint);
+}
+#air[data-low='true'] {
+  background: var(--pink);
+  outline: 2px dashed;
+}
+.return {
+  top: auto;
+  bottom: 2%;
+}
+#reef-trip [data-site] {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  background: var(--paper);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0.12em 0.4em;
+  font-size: max(14px, 0.92em);
+  min-width: 4.6em;
+}
+#reef-trip [data-site] svg {
+  width: 2.45em;
+  height: 2em;
+}
+#reef-trip [aria-pressed='true'] {
+  background: var(--yellow);
+  border-style: dashed;
+}
+#reef-trip button:focus-visible,
+#outing:focus-visible {
+  outline: 4px solid #6333af;
+  outline-offset: 4px;
+}
+#reef-trip:has(.supper) {
+  background: linear-gradient(#6568a0, #fea6a3 60%, #ffce86 60%);
+}
+.supper {
+  width: 31em;
+}
+.order svg {
+  width: 3.2em;
+  height: 4em;
+}
+.order p {
+  background: var(--yellow);
+  border-radius: 12px;
+  padding: 0.3em 0.75em;
+  margin: 0;
+}
+.recipes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.55em;
+  margin: 0.65em 0;
+}
+.recipes small {
+  display: block;
+  font-size: max(14px, 0.85em);
+}
+#reef-trip .recipes button {
+  background: var(--mint);
+}
+@media (max-height: 450px) {
+  .trip-paper {
+    padding: 0.5em;
+  }
+  .trip-paper p {
+    margin: 0.35em 0;
+  }
+  #farm #outing {
+    min-height: 40px;
+  }
+}
+@media (orientation: portrait) {
+  #reef-trip .supplies {
+    flex-wrap: wrap;
+  }
+  #reef-trip .recipes button {
+    padding: 0.25em;
+  }
+}
+.recipes:has(#omelette) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.recipes #omelette {
+  grid-column: span 2;
+}
+.recipes #omelette:only-child {
+  grid-column: 1/-1;
+  justify-self: center;
+  min-width: 55%;
+}
+#reef-trip #omelette {
+  background: var(--yellow);
+}
+@media (max-height: 450px) {
+  #reef-trip .recipes:has(#omelette) button {
+    padding-inline: 0;
+  }
+  .supper .supplies {
+    font-size: 14px;
+    gap: 0.25em;
+  }
+}

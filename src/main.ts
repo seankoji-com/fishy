@@ -3,7 +3,7 @@ import './styles.css';
 import './reef.css';
 import './farm.css';
 import { createFarm } from './ui/farm';
-import { petNames, DAY_SALES, sideDish, crops } from './game/farm';
+import { petNames, DAY_MS, sideDish, crops, capacity } from './game/farm';
 import { CUSTOMER_NAMES } from './ui/art';
 
 import { createGameClock } from './game/clock';
@@ -12,7 +12,6 @@ import {
   PLACE_X,
   PURCHASE_COST,
   buy,
-  buyHouse,
   canBuy,
   catX,
   initialState,
@@ -23,6 +22,8 @@ import {
   rollCrowd,
   selectSpot,
   standingAt,
+  startShift,
+  timeLeft,
   tick,
   walkEnd,
   walkStart,
@@ -33,7 +34,7 @@ import {
   type ShownAction,
   type SpotId,
 } from './game/rules';
-import { clearSave, loadGame, saveGame, toSave, type StorageLike } from './game/save';
+import { SAVE_KEY, clearSave, loadGame, saveGame, toSave, type StorageLike } from './game/save';
 import { createApp } from './ui/app';
 import { createSound } from './ui/sound';
 import { reef, reefNews } from './game/reef';
@@ -68,6 +69,18 @@ function withCrowd(next: GameState): GameState {
 
 let state: GameState = withCrowd(loadGame(storage, clock.now()) ?? initialState(clock.now()));
 let saved = JSON.stringify(toSave(state));
+function storedSnapshot() {
+  try {
+    return storage?.getItem(SAVE_KEY) ?? null;
+  } catch {
+    return null;
+  }
+}
+let stored = storedSnapshot();
+// A background clock or a departing tab must not overwrite a replacement save.
+function persist(next: GameState, snapshot: string) {
+  if (storedSnapshot() === stored && saveGame(storage, next)) stored = snapshot;
+}
 let notice: { text: string; until: number } | null = null;
 
 // Screen reader news. What happened is collected in `news` and read out with
@@ -148,9 +161,12 @@ const app = createApp(document, {
   },
   reset() {
     clearSave(storage);
+    stored = storedSnapshot();
     notice = null;
     app.letGo();
-    commit(withCrowd(initialState(clock.now())), () => news.push('Started over.'));
+    commit(startShift(withCrowd(initialState(clock.now())), clock.now()), () =>
+      news.push('Started over.'),
+    );
   },
 });
 
@@ -173,7 +189,10 @@ function report(previous: GameState, next: GameState): void {
   const outcome = next.lastOutcome;
   if (outcome?.kind === 'caught' && outcome !== previous.lastOutcome) {
     const best = outcome.newBest ? ' New best!' : '';
-    if (outcome.pet) news.push(`${petNames[outcome.pet]} joined your pond!`);
+    if (outcome.pet)
+      news.push(
+        `${petNames[outcome.pet]} joined your ${capacity(next.farm) === 1 ? 'fishbowl' : 'pond'}!`,
+      );
     else
       news.push(`You caught a ${FISH_NAME[outcome.fish]}, ${outcome.sizeCm} centimetres.${best}`);
   }
@@ -206,7 +225,7 @@ function report(previous: GameState, next: GameState): void {
         if (dish)
           news.push(
             dish === 'carrot'
-              ? 'Carrot side dish! 1 extra coin.'
+              ? `Carrot side dish! ${crops[dish].bonus} extra coins.`
               : `Melon side dish! ${crops[dish].bonus} extra coins.`,
           );
         app.showGain(pays);
@@ -237,7 +256,7 @@ function commit(next: GameState, onChange?: (next: GameState) => void): void {
   const snapshot = JSON.stringify(toSave(next));
   if (snapshot !== saved) {
     saved = snapshot;
-    saveGame(storage, next);
+    persist(next, snapshot);
   }
   render();
 }
@@ -247,18 +266,14 @@ let waterKey = '';
 
 function render(): void {
   const { day, sales } = state.farm;
-  const visitLabel = `Farm · ${day}`;
-  if (visit.textContent !== visitLabel) visit.textContent = visitLabel;
-  const progress = String(sales);
-  if (visit.dataset.sales !== progress) {
-    visit.dataset.sales = progress;
-    visit.style.setProperty('--day', (sales * 100) / DAY_SALES + '%');
-    const remaining = DAY_SALES - sales;
-    visit.setAttribute(
-      'aria-label',
-      `Farm. Day ${day}. ${remaining} sale${remaining === 1 ? '' : 's'} until night.`,
-    );
-    document.body.dataset.sunset = String(sales >= DAY_SALES - 1);
+  const seconds = Math.ceil(timeLeft(state, clock.now()) / 1000);
+  const progress = `${day}-${seconds}-${sales}`;
+  if (visit.dataset.progress !== progress) {
+    visit.dataset.progress = progress;
+    visit.textContent = `Farm · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+    visit.style.setProperty('--day', 100 - (seconds * 100000) / DAY_MS + '%');
+    visit.setAttribute('aria-label', `Farm. Day ${day}. ${seconds} seconds left. ${sales} served.`);
+    document.body.dataset.sunset = String(seconds <= 30);
   }
   const unavailable = String(state.phase.kind !== 'idle' || !!state.carrying);
   if (visit.getAttribute('aria-disabled') !== unavailable)
@@ -328,7 +343,7 @@ const yardClock = createGameClock(() => performance.now());
 const dockPage = document.querySelector<HTMLElement>('.page')!;
 let returnedAt: number | null = null;
 const yard = createFarm(
-  () => state.farm,
+  () => state,
   (farm) => {
     const morning = farm.day !== state.farm.day;
     const fresh = initialState(clock.now());
@@ -350,19 +365,26 @@ const yard = createFarm(
   },
   (walk) => {
     clock.resume();
+    commit(startShift(state, clock.now()));
     if (walk) commit(walkTo({ ...state, x: PLACE_X.stall, walk: null }, 'edge', clock.now()));
     returnedAt = clock.now();
     document.querySelector<HTMLButtonElement>('#action')!.focus({ preventScroll: true });
     startLoop();
   },
-  () => state.coins,
-  () => commit(buyHouse(state)),
+  commit,
+  yardClock.now,
 );
 function visitFarm() {
   if (guide.open || yard.dialog.open || cannotWalk()) return;
   if (state.carrying) return say('Sell or store your fish first.');
   app.letGo();
   clock.pause();
+  const current = tick(state, clock.now());
+  commit({
+    ...current,
+    dayEndsAt: null,
+    farm: { ...current.farm, remainingMs: timeLeft(current, clock.now()) },
+  });
   yard.open();
 }
 visit.addEventListener('click', visitFarm);
@@ -411,12 +433,7 @@ function frame(): void {
     }
     commit(tick(state, now));
     render();
-    if (
-      !state.carrying &&
-      state.farm.sales >= DAY_SALES &&
-      !state.crowd.left.some((d) => d.served && now - d.at < 950)
-    )
-      visitFarm();
+    if (!state.farm.remainingMs) visitFarm();
   }
   sound.frame(state, clock.now(), yard.dialog.open && yard.dialog.dataset.night === 'true');
   window.requestAnimationFrame(frame);
@@ -444,7 +461,19 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+window.addEventListener('pagehide', () => {
+  if (state.dayEndsAt !== null) {
+    const now = clock.now();
+    const current = tick(state, now);
+    const final = {
+      ...current,
+      farm: { ...current.farm, remainingMs: timeLeft(current, now) },
+    };
+    persist(final, JSON.stringify(toSave(final)));
+  }
+});
 if (document.hidden) clock.pause();
+if (state.carrying) state = startShift(state, clock.now());
 render();
 if (!state.carrying) visitFarm();
 startLoop();

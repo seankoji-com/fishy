@@ -37,7 +37,7 @@ test('the house costs four once and keeps reef progress', () => {
   const before = { ...initialState(), coins: 4 };
   const after = buyHouse(before);
   expect(after.coins).toBe(0);
-  expect(after.farm.plots).toHaveLength(8);
+  expect(after.farm.plots).toHaveLength(0);
   expect(reef(after)).toEqual(reef(before));
   const rich = { ...after, coins: 10 };
   expect(buyHouse(rich)).toBe(rich);
