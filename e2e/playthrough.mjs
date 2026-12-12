@@ -6,8 +6,8 @@
  * first, then `pnpm e2e`.
  *
  * The game is made for a wide screen: a tablet on its side or a desktop. So
- * the whole loop is played at 1280 by 800 and at 1024 by 768 with touch, a
- * phone on its side gets a shorter run, and a phone held upright is checked
+ * the whole loop is played at 1280 by 800 with the keyboard and at 1024 by
+ * 768 with a finger, a phone on its side gets a shorter run, and a phone held upright is checked
  * for the note that asks to be turned.
  *
  * It serves dist/ itself and saves screenshots to .artifacts/screenshots/.
@@ -262,7 +262,15 @@ async function openHandDriven(browser, url, { viewport, seed = null, save = null
 }
 
 /** Helpers for a hand-driven page. */
-function player(page, label) {
+/**
+ * `input` is how this player presses things:
+ *
+ * - `mouse`: the mouse, for everything.
+ * - `keys`: the keyboard. Space is the main button, the arrow keys walk, and
+ *   every other button is reached and pressed with the keyboard too.
+ * - `touch`: a finger, through Chromium's debugging channel.
+ */
+function player(page, label, { input = 'mouse' } = {}) {
   const game = (method, ...args) =>
     page.evaluate(([name, rest]) => window.game_[name](...rest), [method, args]);
   const play = (ms) => game('play', ms);
@@ -314,24 +322,76 @@ function player(page, label) {
   // Real input, sent straight to the middle of the button. Playwright's own
   // click would wait for frames that this page only draws when told to.
   // Nothing on the page scrolls, so every button is where it is drawn.
-  async function aim(selector = '#action') {
+  async function middleOf(selector) {
     const box = await page.locator(selector).boundingBox();
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
   }
+  async function aim(selector = '#action') {
+    const at = await middleOf(selector);
+    await page.mouse.move(at.x, at.y);
+  }
+
+  /** The key that does what each held button does. */
+  const KEY_FOR = { '#action': 'Space', '#walk-left': 'ArrowLeft', '#walk-right': 'ArrowRight' };
+  /** The key this player is holding, if any. */
+  let heldKey = null;
+  /** Space presses the main button when no other control has the focus. */
+  const freeTheFocus = () =>
+    page.evaluate(() => {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active.id !== 'action' && active !== document.body) {
+        active.blur();
+      }
+    });
+
+  let channel = null;
+  async function touch(type, at) {
+    channel ??= await page.context().newCDPSession(page);
+    await channel.send('Input.dispatchTouchEvent', { type, touchPoints: at ? [at] : [] });
+    // Give the page a moment to take the event in.
+    await page.waitForTimeout(30);
+  }
+
+  /** Press a held button and keep it down: the main button or an arrow. */
   async function down(selector = '#action') {
-    await aim(selector);
-    await page.mouse.down();
+    if (input === 'keys') {
+      if (selector === '#action') await freeTheFocus();
+      heldKey = KEY_FOR[selector];
+      await page.keyboard.down(heldKey);
+    } else if (input === 'touch') {
+      await touch('touchStart', await middleOf(selector));
+    } else {
+      await aim(selector);
+      await page.mouse.down();
+    }
   }
-  const up = () => page.mouse.up();
+  async function up() {
+    if (input === 'keys') {
+      if (heldKey) await page.keyboard.up(heldKey);
+      heldKey = null;
+    } else if (input === 'touch') {
+      await touch('touchEnd');
+    } else {
+      await page.mouse.up();
+    }
+  }
   async function tap() {
     await down();
     await up();
   }
-  /** Click another button on the page, with the mouse. */
+  /** Press another button on the page: a place, a spot, the shop, Start over. */
   async function click(selector) {
-    await aim(selector);
-    await page.mouse.down();
-    await page.mouse.up();
+    if (input === 'keys') {
+      await page.locator(selector).focus();
+      await page.keyboard.press('Enter');
+    } else if (input === 'touch') {
+      await touch('touchStart', await middleOf(selector));
+      await touch('touchEnd');
+    } else {
+      await aim(selector);
+      await page.mouse.down();
+      await page.mouse.up();
+    }
   }
 
   const count = (selector) => page.locator(selector).count();
@@ -887,14 +947,14 @@ async function firstSixCoins(page, p, { screenshots }) {
   );
 }
 
-async function stallFirst(browser, url, viewport, label, options = {}) {
+async function stallFirst(browser, url, viewport, label, options = {}, input = 'mouse') {
   console.log(`\n${label}, ${viewport.width} by ${viewport.height}: Fish Stall first`);
   const { context, page, errors } = await openHandDriven(browser, url, {
     viewport,
     seed: 11,
     ...options,
   });
-  const p = player(page, label);
+  const p = player(page, label, { input });
   await p.play(100);
   await fitsTheScreen(page, `${label}, first screen`);
 
@@ -1012,14 +1072,14 @@ async function stallFirst(browser, url, viewport, label, options = {}) {
   await context.close();
 }
 
-async function rodFirst(browser, url, viewport, label, options = {}) {
+async function rodFirst(browser, url, viewport, label, options = {}, input = 'mouse') {
   console.log(`\n${label}, ${viewport.width} by ${viewport.height}: Longer Rod first`);
   const { context, page, errors } = await openHandDriven(browser, url, {
     viewport,
     seed: 23,
     ...options,
   });
-  const p = player(page, label);
+  const p = player(page, label, { input });
   await p.play(100);
 
   await firstSixCoins(page, p, { screenshots: false });
@@ -1051,16 +1111,16 @@ async function rodFirst(browser, url, viewport, label, options = {}) {
  * bucket, the bucket, the queue at the stall and a sale. Then a purchase,
  * the ways to lose a fish, and the keyboard.
  */
-async function theWholeLoop(browser, url, label, viewport, options = {}) {
+async function theWholeLoop(browser, url, label, viewport, options = {}, input = 'mouse') {
   console.log(
-    `\n${label}, ${viewport.width} by ${viewport.height}: the whole loop, hook to stall to shop`,
+    `\n${label}, ${viewport.width} by ${viewport.height}, by ${input}: the whole loop, hook to stall to shop`,
   );
   const { context, page, errors } = await openHandDriven(browser, url, {
     viewport,
     save: { ...SEASONED, coins: 4 },
     ...options,
   });
-  const p = player(page, label);
+  const p = player(page, label, { input });
   await p.play(100);
   await fitsTheScreen(page, `${label}, first screen`);
   const start = await p.look();
@@ -1152,8 +1212,9 @@ async function theWholeLoop(browser, url, label, viewport, options = {}) {
   seen = await p.look();
   check(seen.line === 'released', 'after a moment the cat throws the boot back');
   check((await p.count('[data-flyer]')) === 1, 'the boot flies back to the water');
-  await p.play(100);
-  check(!(await p.look()).notReady, 'and Cast is ready again');
+  check((await p.look()).notReady, 'Cast is still not ready while the boot is in the air');
+  await p.play(300);
+  check(!(await p.look()).notReady, 'and Cast is ready again a second after the snag');
 
   // Cast 2. A tiddler darts in and nibbles. The player strikes: too small.
   await p.rolls(...castDice(['tiddler', 0]));
@@ -1206,7 +1267,7 @@ async function theWholeLoop(browser, url, label, viewport, options = {}) {
   await p.play(150);
   await letteringIsReadable(page, 'too small', ['Too small!', 'near']);
   await p.shot('5-too-small');
-  await p.play(700);
+  await p.play(900);
   check(!(await p.look()).notReady, 'Cast is ready again once the tiddler is back in the water');
 
   // Cast 3. A tiddler pulls the bobber right under, and is left alone. Then
@@ -2076,7 +2137,7 @@ async function boundaries(browser, url) {
 
   // 15. The bobber going under is not enough: with a tiddler at the bait the
   //     strike brings up the tiddler. Then Cast is not ready until the cat
-  //     has let it go, 800 ms later.
+  //     has let it go, a second later.
   await p.rolls(...castDice(['tiddler', 0.9]));
   await tap();
   await p.until({ line: 'dunk' });
@@ -2090,13 +2151,13 @@ async function boundaries(browser, url) {
   check(seen.notReady, 'straight after a tiddler Cast is drawn as not ready');
   await tap();
   check((await look()).line === 'released', 'a tap on Cast while it is not ready does not cast');
-  await play(780);
-  check((await look()).notReady, '780 ms after the tiddler Cast is still drawn as not ready');
+  await play(980);
+  check((await look()).notReady, '980 ms after the tiddler Cast is still drawn as not ready');
   await pass(40);
   await tap();
   check(
     (await look()).mode === 'cast',
-    'a tap on Cast while it is still drawn as not ready does nothing, even after 800 ms',
+    'a tap on Cast while it is still drawn as not ready does nothing, even after a second',
   );
   await draw();
   check(!(await look()).notReady, 'the next frame draws Cast as ready');
@@ -2504,7 +2565,7 @@ async function phoneOnItsSide(browser, url) {
     hasTouch: true,
     save: SEASONED,
   });
-  const p = player(page, 'phone-landscape');
+  const p = player(page, 'phone-landscape', { input: 'touch' });
   await p.play(100);
   await fitsTheScreen(page, 'phone on its side');
   await letteringIsReadable(
@@ -2856,17 +2917,14 @@ const browser = await chromium.launch({
 });
 
 try {
-  const screens = [
-    ['desktop', DESKTOP, {}],
-    ['tablet', TABLET, { hasTouch: true }],
-  ];
-  for (const [label, viewport, options] of screens) {
-    await stallFirst(browser, url, viewport, label, options);
-    await rodFirst(browser, url, viewport, label, options);
-  }
-  for (const [label, viewport, options] of screens) {
-    await theWholeLoop(browser, url, `${label}-loop`, viewport, options);
-  }
+  // The two purchase routes: by mouse on the desktop, by finger on the tablet.
+  await stallFirst(browser, url, DESKTOP, 'desktop', {}, 'mouse');
+  await rodFirst(browser, url, DESKTOP, 'desktop', {}, 'mouse');
+  await stallFirst(browser, url, TABLET, 'tablet', { hasTouch: true }, 'touch');
+  await rodFirst(browser, url, TABLET, 'tablet', { hasTouch: true }, 'touch');
+  // The whole loop: by keyboard on the desktop, by finger on the tablet.
+  await theWholeLoop(browser, url, 'desktop-loop', DESKTOP, {}, 'keys');
+  await theWholeLoop(browser, url, 'tablet-loop', TABLET, { hasTouch: true }, 'touch');
   await phoneOnItsSide(browser, url);
   await boundaries(browser, url);
   await animation(browser, url);
