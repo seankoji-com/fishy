@@ -1051,11 +1051,31 @@ async function stallFirst(browser, url, viewport, label, options = {}, input = '
   check((await p.sell('pair')) === 6, 'the two-minnow order can be filled again');
   check((await p.look()).coins === 9, 'the second order paid 6 coins');
   await p.play(2700);
+  check(!(await page.locator('#farm').isVisible()), 'six sales leave the dock open');
+  const countdown = await page.locator('#visit').textContent();
+  await p.click('#visit');
+  await p.play(5000);
+  await p.click('#dock');
+  check(
+    (await page.locator('#visit').textContent()) === countdown,
+    'visiting home preserves the remaining fishing time',
+  );
+  await page.evaluate(() => {
+    for (let i = 0; i < 900 && !document.querySelector('#farm').open; i++) {
+      window.game_.pass(200);
+      window.game_.draw();
+    }
+  });
+  await p.play(1600);
   check(
     await page.locator('#farm[data-night=true]').isVisible(),
-    'the cat goes home after six sales',
+    'the cat goes home at the fishing deadline',
   );
   await p.shot('night');
+  check(
+    (await page.locator('#farm-news').textContent()).includes('6 served · 21 coins earned'),
+    'the night report counts sales and earnings before purchases',
+  );
   await p.click('#sleep');
   await p.play(1800);
   check(
@@ -3170,7 +3190,7 @@ async function farmAndCasting(browser, url) {
     home: true,
     save: {
       ...SEASONED,
-      coins: 4,
+      coins: 0,
       hasRod: true,
       spot: 'deep',
       basket: { minnow: 2, buttonfish: 0 },
@@ -3180,7 +3200,11 @@ async function farmAndCasting(browser, url) {
   await p.play(1400);
   check(
     (await page.locator('#farm').isVisible()) && !(await p.count('.beds button')),
-    'wake at the cottage before unlocking beds',
+    'wake with no garden',
+  );
+  check(
+    (await p.count('[data-cushion]')) === 1 && !(await p.count('[data-tree]')),
+    'start with a cushion and no apple tree',
   );
   await p.shot('home');
   await page.keyboard.press('ArrowRight');
@@ -3267,7 +3291,49 @@ async function farmAndCasting(browser, url) {
     'after a tab switch while paused the farm brightens and the cat walks out',
   );
   await p.click('#upgrade');
-  check((await p.count('.beds button')) === 8, 'upgrade opens all eight beds');
+  check((await p.count('[data-cushion]')) === 1, 'the cushion stays until you can pay for a house');
+  check(errors.length === 0, 'no errors while casting from home');
+  await context.close();
+}
+
+async function paidGarden(browser, url) {
+  const { context, page, errors } = await openHandDriven(browser, url, {
+    viewport: TABLET,
+    hasTouch: true,
+    home: true,
+    save: {
+      ...SEASONED,
+      coins: 46,
+      hasRod: true,
+      spot: 'deep',
+      basket: { minnow: 2, buttonfish: 0 },
+    },
+  });
+  const p = player(page, 'farm', { input: 'touch' });
+  await p.play(1600);
+  check((await p.count('[data-barn]')) === 0, 'the cushion starts without a barn');
+  await p.click('#upgrade');
+  check(
+    !(await p.count('[data-barn]')) &&
+      !(await p.count('.beds button')) &&
+      !(await p.count('[data-cushion]')),
+    'buying a house gives no free beds or barn',
+  );
+  await p.click('#upgrades');
+  await p.shot('shop');
+  await p.click('[data-buy="garden"]');
+  check((await p.count('.beds button')) === 4, 'the first paid row adds four beds');
+  await p.click('[data-buy="garden"]');
+  await p.click('[data-buy="tree"]');
+  await p.click('[data-buy="barn"]');
+  check(!(await p.count('[data-chicken]')), 'a new barn is empty');
+  for (let i = 1; i <= 3; i++) {
+    await p.rolls((i - 1) / 3);
+    await p.click('[data-buy="chicken"]');
+    check((await p.count('[data-barn] [data-chicken]')) === i, `paid chicken ${i} appears`);
+  }
+  await p.click('#market-back');
+  check((await p.count('.beds button')) === 8, 'the second row expands to eight beds');
   await p.click('.beds button:first-child');
   await p.click('#melon');
   await p.click('.beds button:nth-child(2)');
@@ -3285,10 +3351,23 @@ async function farmAndCasting(browser, url) {
     (await p.count('.beds [data-ready=true]')) === 1,
     'one night ripens a carrot but not a melon',
   );
+  check(
+    (await page.locator('#sell-egg').textContent()).includes('Eggs · 1'),
+    'the first hen lays at dawn',
+  );
   await p.shot('morning');
+  await p.click('#pick-apple');
+  check(
+    (await page.locator('#upgrades').textContent()).includes('3 coins'),
+    'picking an apple pays one coin',
+  );
   await p.click('.beds button:first-child');
+  check(
+    (await page.locator('#upgrades').textContent()).includes('5 coins'),
+    'a ripe carrot immediately sells for two coins',
+  );
   await p.click('#dock');
-  check((await p.sell('minnow')) === 3, 'a harvested carrot adds one coin to a real sale');
+  check((await p.sell('minnow')) === 2, 'an auto-sold carrot cannot pay twice');
   await p.play(210);
   check(
     (await p.count('[data-flyer]')) >= 2,
@@ -3322,6 +3401,7 @@ async function specialCatches(browser, url) {
     save: {
       ...SEASONED,
       v: 5,
+      coins: 40,
       hasRod: true,
       spot: 'deep',
       caught: { minnow: 4, buttonfish: 2 },
@@ -3389,6 +3469,15 @@ async function specialCatches(browser, url) {
   await q.play(1500);
   check((await q.count('[data-royal] path')) > 0, 'the Queen lives at home after reload');
   await q.shot('pond');
+  check((await q.count('[data-bowl]')) === 1, 'the first Queen fits in the fishbowl');
+  await q.click('#upgrades');
+  await q.click('[data-buy="pond"]');
+  await q.click('#market-back');
+  check((await q.count('[data-pond="2"]')) === 1, 'the first pond purchase makes space for two');
+  await q.click('#upgrades');
+  await q.click('[data-buy="largePond"]');
+  await q.click('#market-back');
+  check((await q.count('[data-pond="4"]')) === 1, 'the large pond fits four');
   await q.click('#trail');
   await q.play(950);
   check(
@@ -3419,6 +3508,7 @@ async function specialCatches(browser, url) {
   await q.walkTo('edge');
   for (const [spot, id, share] of [
     ['deep', 'moon', 0.1],
+    ['deep', 'whiskerfin', 0.18],
     ['near', 'comet', 0.04],
   ]) {
     await q.click('#spot-' + spot);
@@ -3444,10 +3534,221 @@ async function specialCatches(browser, url) {
   }
   await royal.page.reload();
   await q.play(1800);
-  check((await q.count('[data-pet]')) === 3, 'all three caught pets live together after reload');
+  check((await q.count('[data-pet]')) === 4, 'all four caught pets live together after reload');
   await q.shot('pets');
   check(!royal.errors.length && !pair.errors.length, 'special catches have no page errors');
   await royal.context.close();
+}
+async function twoTabs(browser, url) {
+  const { context, page, errors } = await openHandDriven(browser, url, {
+    viewport: PHONE_SMALLEST,
+    home: true,
+    save: { ...SEASONED, coins: 14 },
+  });
+  const other = await context.newPage();
+  await other.goto(url);
+  await other.locator('#upgrade').click();
+  await page.locator('#save-changed').waitFor({ state: 'visible', timeout: 5000 });
+  await other.close();
+  await page.keyboard.press('Escape');
+  check(
+    await page.locator('#save-changed').isVisible(),
+    'a stale tab stops play instead of silently losing progress',
+  );
+  await page.screenshot({ path: join(shots, 'save-changed.png') });
+  await Promise.all([page.waitForEvent('load'), page.locator('#save-changed button').click()]);
+  await page.locator('#upgrades').click();
+  await page.locator('[data-buy="barn"]').click();
+  await page.reload();
+  check(
+    (await page.locator('[data-barn]').isVisible()) &&
+      (await page.locator('#upgrades').textContent()).includes('0 coins'),
+    'reloading restores the other tab’s house and saves new purchases',
+  );
+  check(!errors.length, 'no save conflict errors');
+  await context.close();
+}
+async function eggDinner(browser, url) {
+  const { context, page, errors } = await openHandDriven(browser, url, {
+    viewport: PHONE_SMALLEST,
+    hasTouch: true,
+    home: true,
+    save: {
+      ...SEASONED,
+      v: 10,
+      farm: {
+        house: true,
+        housePaid: true,
+        owned: ['barn', 'suit', 'restaurant'],
+        upgradeSpend: 73,
+        seedSpend: 0,
+        chickens: 1,
+        eggs: 3,
+        layIn: [2],
+        apples: 0,
+        day: 6,
+        sales: 1,
+        earnings: 0,
+        remainingMs: 0,
+        plots: [],
+        pets: [],
+        carrots: 0,
+        melons: 0,
+        harvested: 0,
+        haul: ['kelp', 'prawn', 'scallop', 'kelp'],
+      },
+      hasStall: true,
+    },
+  });
+  const p = player(page, 'eggs', { input: 'touch' });
+  await p.play(1600);
+  await p.click('#sell-egg');
+  check(
+    (await page.locator('#upgrades').textContent()).includes('1 coin'),
+    'barn sale pays one coin',
+  );
+  await p.click('#outing');
+  check(
+    await page.locator('.supper').evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= innerHeight && el.scrollWidth <= el.clientWidth;
+    }),
+    'eggs and a full bag fit at dinner on a phone',
+  );
+  await p.shot('menu');
+  await p.click('#omelette');
+  check(
+    (await page.locator('#bill').textContent()).includes('Omelette served! +3 coins'),
+    'one egg makes a three-coin omelette',
+  );
+  await p.click('[data-meal="1"]');
+  await p.click('[data-meal="0"]');
+  await p.click('#leave-table');
+  await page.reload();
+  await p.play(1600);
+  check(
+    (await page.locator('#sell-egg').textContent()).includes('Eggs · 1'),
+    'the last egg persists after serving all seafood and reloading',
+  );
+  await p.click('#outing');
+  await p.shot('only');
+  await p.click('#omelette');
+  check(
+    (await page.locator('#sell-egg').getAttribute('aria-disabled')) === 'true' &&
+      !(await page.locator('#reef-trip').isVisible()),
+    'can serve an egg with no seafood and cannot resell it',
+  );
+  check(!errors.length, 'no egg service errors');
+  await context.close();
+}
+
+async function diveAndCook(browser, url) {
+  const { context, page, errors } = await openHandDriven(browser, url, {
+    viewport: PHONE_SMALLEST,
+    hasTouch: true,
+    home: true,
+    save: {
+      ...SEASONED,
+      v: 6,
+      coins: 60,
+      farm: {
+        day: 1,
+        sales: 1,
+        pets: [],
+        plots: Array(8).fill(null),
+        carrots: 0,
+        melons: 0,
+        harvested: 0,
+      },
+    },
+  });
+  const p = player(page, 'reef', { input: 'touch' });
+  async function fits() {
+    return page.locator('#reef-trip button:visible').evaluateAll(
+      (buttons) =>
+        buttons.length > 0 &&
+        buttons.every((b) => {
+          const r = b.getBoundingClientRect();
+          return (
+            r.left >= 0 &&
+            r.right <= innerWidth &&
+            r.top >= 0 &&
+            r.bottom <= innerHeight &&
+            b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+          );
+        }),
+    );
+  }
+  await p.play(1600);
+  check(!(await page.locator('#outing').isVisible()), 'the house alone does not unlock dives');
+  await p.click('#upgrades');
+  await p.click('[data-buy="restaurant"]');
+  check(
+    (await page.locator('#market-news').textContent()).includes('suit first'),
+    'the restaurant requires the suit',
+  );
+  await p.click('[data-buy="suit"]');
+  check(
+    await page
+      .locator('#market')
+      .evaluate((el) => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth),
+    'all eight upgrades fit a landscape phone',
+  );
+  await p.shot('upgrades');
+  await p.click('[data-buy="restaurant"]');
+  await p.click('#market-back');
+  await p.click('#outing');
+  check(await fits(), 'trip preview fits a landscape phone');
+  await p.shot('plan');
+  await p.click('#start-trip');
+  await p.click('[data-site="0"]');
+  await p.play(2600);
+  await p.click('[data-site="2"]');
+  await p.play(1000);
+  check(await fits(), 'the dive controls fit a landscape phone');
+  await p.shot('swim');
+  const air = await page.locator('#air').textContent();
+  await p.game('hide', true);
+  await p.play(20000);
+  await p.game('hide', false);
+  await p.play(10);
+  check((await page.locator('#air').textContent()) === air, 'a hidden tab uses no air');
+  await p.play(1400);
+  await p.click('#surface');
+  await p.play(2400);
+  await page.reload();
+  await p.play(1800);
+  check(
+    (await page.locator('#outing').getAttribute('aria-disabled')) === 'true',
+    'reload preserves the daily dive limit',
+  );
+  await p.click('#sleep');
+  await p.play(2000);
+  await p.click('#outing');
+  check(await fits(), 'all dinner controls fit a landscape phone');
+  await p.shot('supper');
+  await p.click('[data-meal="1"]');
+  check(
+    (await page.locator('#bill').textContent()) === 'You need kelp and prawn.',
+    'a missing ingredient prevents service',
+  );
+  await p.click('[data-meal="0"]');
+  check(
+    (await page.locator('#farm-news').textContent()).includes('+5 coins'),
+    'the saved catch earns the special tip',
+  );
+  await p.click('#sleep');
+  await p.play(1800);
+  await p.click('#outing');
+  await p.click('#start-trip');
+  await p.click('[data-site="4"]');
+  await p.play(18000);
+  check(
+    (await page.locator('#farm-news').textContent()).includes('Rescued! Dinner · prawn'),
+    'tomorrow brings fresh air and rescue saves the first catch',
+  );
+  check(errors.length === 0, 'no dive or dinner errors');
+  await context.close();
 }
 async function upgradeCottage(browser, url) {
   const { context, page, errors } = await openHandDriven(browser, url, {
@@ -3475,6 +3776,7 @@ async function upgradeCottage(browser, url) {
       (await page.locator('#land').textContent()).includes('FISH'),
     'an existing garden keeps its crops and gains eight beds',
   );
+  check((await p.count('[data-barn] [data-chicken]')) === 2, 'existing gardens get both chickens');
   check(
     await page
       .locator('#farm')
@@ -3495,9 +3797,13 @@ const browser = await chromium.launch({
 });
 
 try {
+  await twoTabs(browser, url);
+  await eggDinner(browser, url);
+  await diveAndCook(browser, url);
   await specialCatches(browser, url);
   await upgradeCottage(browser, url);
   await farmAndCasting(browser, url);
+  await paidGarden(browser, url);
   await tightLineAndQueue(browser, url);
   // The two purchase routes: by mouse on the desktop, by finger on the tablet.
   await stallFirst(browser, url, DESKTOP, 'desktop', {}, 'mouse');

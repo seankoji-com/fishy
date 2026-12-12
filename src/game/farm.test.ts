@@ -1,22 +1,27 @@
 import { reef } from './reef';
 import { describe, it, expect } from 'vitest';
-import { initialState, serve, PLACE_X } from './rules';
-import { newFarm, sleep, tend, serveDish, validFarm, upgrade } from './farm';
+import { initialState, serve, PLACE_X, buyHouse, improve, tend } from './rules';
+import { newFarm, sleep, serveDish, validFarm, upgrade } from './farm';
 import { toSave, fromSave } from './save';
 
 describe('Farm days', () => {
   it('keeps a seed in its bed until it grows, and requires a sale to sleep', () => {
-    const planted = tend(tend(upgrade(newFarm(), 4), 0, 'carrot'), 1, 'melon');
-    expect(sleep(planted)).toBe(planted);
-    expect(tend(planted, 0, 'melon')).toBe(planted);
-    expect(tend(planted, 8, 'melon')).toBe(planted);
-    const morning = sleep(serveDish(planted));
+    const house = buyHouse({ ...initialState(), coins: 100 });
+    const garden = improve(
+      improve(improve(improve(house, 'garden'), 'garden'), 'suit'),
+      'restaurant',
+    );
+    const planted = tend(tend(garden, 0, 'carrot'), 1, 'melon').farm;
+    expect(sleep(planted, () => 0)).toBe(planted);
+    expect(tend({ ...garden, farm: planted }, 0, 'melon').farm).toBe(planted);
+    expect(tend({ ...garden, farm: planted }, 8, 'melon').farm).toBe(planted);
+    const morning = sleep(serveDish(planted), () => 0);
     expect(morning.day).toBe(2);
     expect(morning.sales).toBe(0);
-    expect(tend(morning, 1, 'carrot')).toBe(morning);
-    const ripe = sleep(serveDish(morning));
+    expect(tend({ ...garden, farm: morning }, 1, 'carrot').farm).toBe(morning);
+    const ripe = sleep(serveDish(morning), () => 0);
     expect(ripe.plots.map((p) => p?.nights)).toEqual([0, 0, ...Array(6).fill(undefined)]);
-    const picked = tend(tend(ripe, 0, 'melon'), 1, 'carrot');
+    const picked = tend(tend({ ...garden, farm: ripe }, 0, 'melon'), 1, 'carrot').farm;
     expect(picked).toMatchObject({
       carrots: 1,
       melons: 1,
@@ -42,23 +47,28 @@ describe('Farm days', () => {
       },
     };
     expect(serve(waiting, 3, 0)).toBe(waiting);
-    const closed = { ...waiting, farm: { ...waiting.farm, sales: 6 } };
+    const closed = { ...waiting, farm: { ...waiting.farm, remainingMs: 0 } };
     expect(serve(closed, 1, 0)).toBe(closed);
     const first = serve(waiting, 1, 0);
-    expect(first.coins).toBe(5);
+    expect(first.coins).toBe(7);
     expect(first.farm).toMatchObject({ carrots: 1, melons: 0, sales: 1 });
     const second = serve(first, 2, 1);
-    expect(second.coins).toBe(8);
+    expect(second.coins).toBe(12);
     expect(second.farm).toMatchObject({ carrots: 0, melons: 0, sales: 2 });
   });
-  it('unlocks the barn and eight beds once, and saves all eight', () => {
+  it('saves the second paid row and rejects malformed crops', () => {
     const cottage = newFarm();
-    expect(tend(cottage, 0, 'melon')).toBe(cottage);
+    const start = initialState();
+    expect(tend(start, 0, 'melon')).toBe(start);
     expect(upgrade(cottage, 3)).toBe(cottage);
     const f = upgrade(cottage, 4);
-    expect(f.plots).toHaveLength(8);
+    expect(f.plots).toHaveLength(0);
     expect(upgrade(f, 4)).toBe(f);
-    const farm = tend(f, 7, 'melon');
+    const farm = tend(
+      improve(improve({ ...start, coins: 20, farm: f }, 'garden'), 'garden'),
+      7,
+      'melon',
+    ).farm;
     const save = toSave({ ...initialState(), farm });
     expect(fromSave(save)?.farm).toEqual(farm);
     expect(fromSave({ ...save, farm: { ...farm, melons: -1 } })).toBeNull();
@@ -94,7 +104,7 @@ describe('Farm days', () => {
     const old = {
       ...toSave(initialState()),
       v: 5,
-      farm: { ...upgrade(newFarm(), 4), pets: undefined, queen: true },
+      farm: { ...upgrade(newFarm(), 4), plots: Array(8).fill(null), pets: undefined, queen: true },
     };
     expect(fromSave(old)?.farm.pets).toEqual(['queen']);
     expect(fromSave({ ...old, farm: { ...old.farm, queen: false } })?.farm.pets).toEqual([]);

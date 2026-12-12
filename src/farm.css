@@ -77,6 +77,9 @@ body[data-sunset='true'] #scene > rect:first-of-type {
   height: 100%;
   overflow: visible;
 }
+#land [data-barn] .wash {
+  stroke: none;
+}
 .yard-letter {
   stroke: var(--paper);
   stroke-width: 3px;
@@ -225,4 +228,115 @@ body[data-sunset='true'] #scene > rect:first-of-type {
 }
 #farm #trail {
   background: var(--mint);
+}
+#farm #upgrades {
+  background: var(--mint);
+  box-shadow: 0 3px var(--ink);
+}
+#farm #pick-apple {
+  position: absolute;
+  left: 0;
+  top: 16%;
+  width: 16%;
+  height: 34%;
+  background: none;
+  border: none;
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  font-size: max(14px, calc(14 * var(--u)));
+  text-shadow:
+    0 0 5px white,
+    0 0 5px white;
+}
+#market {
+  margin: auto;
+  width: min(96vw, calc(690 * var(--u)));
+  font: clamp(16px, calc(16 * var(--u)), 32px)/1.15 var(--hand);
+  color: var(--ink);
+  background: var(--paper);
+  border: 3px solid;
+  padding: 0.85em;
+  text-align: center;
+  border-radius: 14px 32px 20px 38px;
+  overflow: hidden;
+}
+#market::backdrop {
+  background: #23354c80;
+}
+#market h2 {
+  font-size: 1.4em;
+}
+#wares {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5em;
+  margin: 0.6em 0;
+}
+#market button {
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  border: 2px solid;
+  border-radius: 18px 10px 22px 12px;
+  background: var(--yellow);
+  box-shadow: 0 3px var(--ink);
+  padding: 0.4em 0.2em;
+  min-height: 44px;
+}
+#wares button {
+  display: grid;
+  gap: 0.12em;
+  justify-items: center;
+  background: var(--blue);
+}
+#wares button:nth-child(n + 3) {
+  background: var(--pink);
+}
+#wares button[aria-disabled='true'] {
+  border-style: dashed;
+  background: var(--paper);
+}
+#wares button[data-owned='true'] {
+  background: var(--mint);
+  box-shadow: none;
+}
+#wares span {
+  font-size: max(14px, 0.85em);
+}
+#wares b {
+  background: var(--yellow);
+  padding: 0 0.5em;
+  border-radius: 5px 9px;
+}
+#market #market-back {
+  padding-inline: 1em;
+}
+#market-news {
+  margin: 0.55em 0;
+}
+#pick-apple span {
+  border: 2px solid;
+  background: var(--yellow);
+  border-radius: 12px 7px;
+  padding: 0.1em 0.45em;
+}
+#pick-apple[aria-disabled='true'] span {
+  background: var(--paper);
+  border-style: dashed;
+}
+#farm #sell-egg {
+  position: absolute;
+  left: 84.7%;
+  top: 23%;
+  width: 15%;
+  padding: 0.32em 0.1em;
+  background: var(--yellow);
+  box-shadow: 0 3px var(--ink);
+  font-size: clamp(14px, calc(13 * var(--u)), 28px);
+}
+#farm #sell-egg[aria-disabled='true'] {
+  background: var(--paper);
+  border-style: dashed;
+  box-shadow: none;
 }

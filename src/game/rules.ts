@@ -25,7 +25,14 @@
 
 import {
   crops,
-  DAY_SALES,
+  ROW_SIZE,
+  type Crop,
+  type Plot,
+  capacity,
+  improvements,
+  lockedReason,
+  layingInterval,
+  type Improvement,
   HOUSE_COST,
   upgrade,
   newFarm,
@@ -274,10 +281,12 @@ export const GENTLE_FIGHT: FightTuning = {
 };
 
 /** Smallest and biggest fish of each kind, in centimetres. */
-export const SIZE_CM: Readonly<Record<FishId, readonly [min: number, max: number]>> = {
-  minnow: [5, 12],
-  buttonfish: [14, 32],
-};
+export const SIZE_CM: Readonly<Record<FishId | 'whiskerfin', readonly [min: number, max: number]>> =
+  {
+    minnow: [5, 12],
+    buttonfish: [14, 32],
+    whiskerfin: [35, 50],
+  };
 
 /* ------------------------------------------------------------------ */
 /* State                                                               */
@@ -438,6 +447,7 @@ export interface Crowd {
 
 export interface GameState {
   readonly farm: Farm;
+  readonly dayEndsAt: number | null;
   readonly coins: number;
   /** The bucket on the dock: the fish the stall has to sell. */
   readonly basket: Basket;
@@ -482,6 +492,7 @@ function startingRolls(): number[] {
 export function initialState(now = 0): GameState {
   return {
     farm: newFarm(),
+    dayEndsAt: null,
     coins: 0,
     basket: { minnow: 0, buttonfish: 0 },
     hasStall: false,
@@ -636,7 +647,7 @@ export function rollCast(rng: Rng, fish: FishId, level: CastLevel): CastRoll {
 }
 
 /** Roll the size of a fish. Small ones are common and big ones are rare. */
-export function rollSizeCm(rng: Rng, fish: FishId): number {
+export function rollSizeCm(rng: Rng, fish: keyof typeof SIZE_CM): number {
   const [min, max] = SIZE_CM[fish];
   const luck = roll(rng);
   return Math.round(min + luck * luck * (max - min));
@@ -815,16 +826,40 @@ function land(state: GameState, phase: FightingPhase, at: number): GameState {
 /* Time                                                                */
 /* ------------------------------------------------------------------ */
 
-/**
- * Advance time: the line in the water, the cat's walk and the customers.
- * The three do not depend on each other, and each returns the same state
- * object when nothing has happened to it.
- *
- * Nothing here is random: the cast, the hook and `rollCrowd` rolled
- * everything already.
- */
+/** A shift starts on entering the dock. Time at home is free. */
+export function startShift(state: GameState, now: number): GameState {
+  if (state.dayEndsAt !== null) return state;
+  return { ...state, dayEndsAt: now + state.farm.remainingMs };
+}
+
+export function timeLeft(state: GameState, now: number) {
+  return state.dayEndsAt === null
+    ? state.farm.remainingMs
+    : Math.max(0, Math.ceil(state.dayEndsAt - now));
+}
+
+/** Resolve the line, walking and customers only up to the closing bell. */
 export function tick(state: GameState, now: number): GameState {
-  return tickCrowd(tickWalk(tickLine(state, now), now), now);
+  const at = Math.min(now, state.dayEndsAt ?? now);
+  const next = tickCrowd(tickWalk(tickLine(state, at), at), at);
+  if (state.dayEndsAt === null) return next;
+  const remainingMs = timeLeft(state, now);
+  if (!remainingMs) {
+    if (!next.farm.remainingMs && !next.carrying && !next.walk && next.phase.kind === 'idle')
+      return next;
+    return {
+      ...next,
+      phase: { kind: 'idle' },
+      walk: null,
+      carrying: null,
+      basket: next.carrying ? addFish(next.basket, next.carrying.fish, 1) : next.basket,
+      farm: { ...next.farm, remainingMs: 0 },
+    };
+  }
+  // Checkpoint the countdown once per second, without writing storage every frame.
+  return Math.ceil(remainingMs / 1000) === Math.ceil(next.farm.remainingMs / 1000)
+    ? next
+    : { ...next, farm: { ...next.farm, remainingMs } };
 }
 
 /**
@@ -884,6 +919,7 @@ export function castReadyAt(state: GameState): number {
  */
 export function canCast(state: GameState, now = Number.POSITIVE_INFINITY): boolean {
   return (
+    state.farm.remainingMs > 0 &&
     state.phase.kind === 'idle' &&
     state.carrying === null &&
     standingAt(state) === 'edge' &&
@@ -893,17 +929,14 @@ export function canCast(state: GameState, now = Number.POSITIVE_INFINITY): boole
 
 // One roll per eligible bite. Collected pets leave their share to ordinary fish.
 export function visitingPet(state: GameState, fish: FishId, share: number): Pet | null {
-  if (!state.farm.plots.length || state.caught[fish] < 2) return null;
-  const guest =
-    fish === 'minnow'
-      ? share < 0.09
-        ? 'comet'
-        : null
-      : share < 0.06
-        ? 'queen'
-        : share < 0.14
-          ? 'moon'
-          : null;
+  if (!state.farm.house || state.caught[fish] < 2 || state.farm.pets.length >= capacity(state.farm))
+    return null;
+  let guest: Pet | null = null;
+  if (fish === 'minnow') {
+    if (share < 0.09) guest = 'comet';
+  } else if (share < 0.06) guest = 'queen';
+  else if (share < 0.14) guest = 'moon';
+  else if (share < 0.22) guest = 'whiskerfin';
   return guest && !state.farm.pets.includes(guest) ? guest : null;
 }
 
@@ -915,7 +948,7 @@ export function cast(state: GameState, now: number, rng: Rng): GameState {
   const rolled = rollCast(rng, fish, castLevel(current));
   const biteAt = now + rolled.biteAfter;
   const pet =
-    rolled.bites && current.farm.plots.length && current.caught[fish] >= 2
+    rolled.bites && current.farm.house && current.caught[fish] >= 2
       ? visitingPet(current, fish, roll(rng))
       : null;
   return {
@@ -970,7 +1003,7 @@ export function hook(state: GameState, now: number, rng: Rng): GameState {
       ...(phase.pet ? { pet: phase.pet } : {}),
       fish: phase.fish,
       hookedAt: now,
-      sizeCm: rollSizeCm(rng, phase.fish),
+      sizeCm: rollSizeCm(rng, phase.pet === 'whiskerfin' ? phase.pet : phase.fish),
       gentle,
       pulls: rollPulls(rng, tuning, now),
       since: now,
@@ -1353,7 +1386,7 @@ export function canFill(state: GameState, customer: Customer): boolean {
  * tie. Null when nobody can be served.
  */
 export function servable(state: GameState, now: number): Customer | null {
-  if (state.farm.sales >= DAY_SALES) return null;
+  if (!timeLeft(state, now)) return null;
   let best: Customer | null = null;
   for (const customer of state.crowd.queue) {
     if (now < customer.readyAt || !canFill(state, customer)) continue;
@@ -1369,17 +1402,18 @@ export function servable(state: GameState, now: number): Customer | null {
  */
 export function serve(state: GameState, customerId: number, now: number): GameState {
   const current = tick(state, now);
-  if (standingAt(current) !== 'stall' || current.farm.sales >= DAY_SALES) return current;
+  if (standingAt(current) !== 'stall' || !timeLeft(current, now)) return current;
   const customer = current.crowd.queue.find((each) => each.id === customerId);
   if (!customer || now < customer.readyAt || !canFill(current, customer)) return current;
   const order = ORDERS[customer.order];
   const fromPaw = current.carrying?.fish === order.fish;
   const take = order.count - Number(fromPaw);
   const dish = sideDish(current.farm);
+  const pays = order.pays + (dish ? crops[dish].bonus : 0);
   return {
     ...current,
-    farm: serveDish(current.farm),
-    coins: current.coins + order.pays + (dish ? crops[dish].bonus : 0),
+    farm: serveDish(current.farm, pays),
+    coins: current.coins + pays,
     carrying: fromPaw ? null : current.carrying,
     basket: take ? addFish(current.basket, order.fish, -take) : current.basket,
     ordersFilled: current.ordersFilled + (customer.order === 'pair' ? 1 : 0),
@@ -1390,6 +1424,63 @@ export function serve(state: GameState, customerId: number, now: number): GameSt
 /* ------------------------------------------------------------------ */
 /* Buying                                                              */
 /* ------------------------------------------------------------------ */
+
+export function improve(state: GameState, item: Exclude<Improvement, 'chicken'>): GameState;
+export function improve(state: GameState, item: Improvement, random: () => number): GameState;
+export function improve(state: GameState, item: Improvement, random?: () => number): GameState {
+  const { farm, coins } = state;
+  const cost = improvements[item].cost;
+  if (lockedReason(farm, item) || coins < cost) return state;
+  const next = { ...farm, upgradeSpend: farm.upgradeSpend + cost };
+  if (item === 'garden') next.plots = [...farm.plots, ...Array<Plot>(ROW_SIZE).fill(null)];
+  else if (item === 'chicken') {
+    next.chickens++;
+    next.layIn = [...farm.layIn, layingInterval(random!)];
+  } else next.owned = [...farm.owned, item];
+  return { ...state, coins: coins - cost, farm: next };
+}
+
+export function pickApple(state: GameState): GameState {
+  const { farm } = state;
+  if (!farm.owned.includes('tree') || !farm.apples) return state;
+  return {
+    ...state,
+    coins: state.coins + 1,
+    farm: { ...farm, apples: farm.apples - 1, earnings: farm.earnings + 1 },
+  };
+}
+
+export function tend(state: GameState, index: number, seed: Crop): GameState {
+  const { farm, coins } = state;
+  const plot = farm.plots[index];
+  if (plot === undefined || plot?.nights) return state;
+  const plots = [...farm.plots];
+  if (!plot) {
+    const { cost, nights } = crops[seed];
+    if (coins < cost) return state;
+    plots[index] = { crop: seed, nights };
+    return {
+      ...state,
+      coins: coins - cost,
+      farm: { ...farm, plots, seedSpend: farm.seedSpend + cost },
+    };
+  }
+  plots[index] = null;
+  const keep = farm.owned.includes('restaurant');
+  const pays = keep ? 0 : crops[plot.crop].cost + 1;
+  return {
+    ...state,
+    coins: coins + pays,
+    farm: {
+      ...farm,
+      plots,
+      harvested: farm.harvested + 1,
+      earnings: farm.earnings + pays,
+      carrots: farm.carrots + Number(keep && plot.crop === 'carrot'),
+      melons: farm.melons + Number(keep && plot.crop === 'melon'),
+    },
+  };
+}
 
 export function buyHouse(state: GameState): GameState {
   const farm = upgrade(state.farm, state.coins);

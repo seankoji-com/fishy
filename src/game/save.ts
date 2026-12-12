@@ -7,7 +7,7 @@
  * Storage can be missing, full or blocked (private windows, embedded views).
  * Every access is wrapped, and the game plays the same without it.
  */
-import { BED_COUNT, newFarm, validFarm, type Farm } from './farm';
+import { APPLES, BED_COUNT, DAY_MS, newFarm, validFarm, type Farm } from './farm';
 import {
   SIZE_CM,
   initialState,
@@ -24,7 +24,7 @@ export const SAVE_KEY = 'fishy.save.v1';
  * paw. Version 3 predates the farm. Version 4 gardens
  * keep their progress and receive the expanded patch.
  */
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 10;
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -76,6 +76,10 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
       raw.v !== 3 &&
       raw.v !== 4 &&
       raw.v !== 5 &&
+      raw.v !== 6 &&
+      raw.v !== 7 &&
+      raw.v !== 8 &&
+      raw.v !== 9 &&
       raw.v !== SAVE_VERSION)
   )
     return null;
@@ -94,9 +98,35 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
     if (!validFarm(raw.farm, 5)) return null;
     const { queen, ...rest } = raw.farm as Farm & { queen: boolean };
     farm = { ...rest, pets: queen ? ['queen'] : [] };
-  } else if (raw.v === SAVE_VERSION) {
-    if (!validFarm(raw.farm)) return null;
+  } else if (raw.v === 6 || raw.v === 7 || raw.v === 8 || raw.v === 9 || raw.v === SAVE_VERSION) {
+    if (!validFarm(raw.farm, raw.v)) return null;
     farm = raw.farm;
+  }
+  if (raw.v < 7) farm = { ...farm, haul: null };
+  if (raw.v < 8) {
+    farm = {
+      ...farm,
+      remainingMs: farm.sales === 6 ? 0 : DAY_MS,
+      upgradeSpend: 0,
+      earnings: 0,
+      owned: farm.pets.length > 2 ? ['pond', 'largePond'] : farm.pets.length > 1 ? ['pond'] : [],
+    };
+  }
+  if (raw.v < 9) {
+    // Earlier upgraded yards included a barn, two chickens and the tree.
+    const house = farm.plots.length > 0;
+    farm = {
+      ...farm,
+      house,
+      chickens: house ? 2 : 0,
+      apples: house ? APPLES : 0,
+      seedSpend: 0,
+      owned: house ? [...farm.owned, 'barn', 'tree'] : farm.owned,
+    };
+  }
+  if (raw.v < 10) {
+    // Stagger existing hens without rolling new dice on every reload.
+    farm = { ...farm, eggs: 0, layIn: Array.from({ length: farm.chickens }, (_, i) => i + 1) };
   }
   const basket = readBasket(raw.basket);
   const caught = readBasket(raw.caught);

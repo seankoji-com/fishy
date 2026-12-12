@@ -1,5 +1,5 @@
 import { cat, sketch, COLOUR, LETTER_SIZE } from './art';
-import { type Farm, type Plot, type Pet } from '../game/farm';
+import { capacity, ROW_SIZE, type Farm, type Plot, type Pet } from '../game/farm';
 
 function paint(d: string, colour: string) {
   return sketch(
@@ -15,16 +15,22 @@ function apple(x: number, y: number, scale: number) {
   </g>`;
 }
 
-function cottage(upgraded: boolean) {
+function cushion() {
+  return `<g data-cushion transform="translate(181 190) rotate(-4)">
+ ${paint('M-41 -9Q-50 -25 -33 -16Q-4 -23 31 -15Q49 -24 41 -7Q51 11 38 14Q-1 19 -38 12Q-52 11 -41 -9Z', COLOUR.pinkSoft)}
+ <path d="M-41 -1Q-12 9 42 0M-33 -8q31 9 64 1" stroke-dasharray="4 4"/>
+ <path d="M-6 -9q5 -8 11 0q2 5 -6 4q-8 0 -5 -4Z" fill="#fff"/>
+ <path d="M-9 -14v-1m7 -1v-1m7 3v-1" stroke-linecap="round" stroke-width="3"/>
+ </g>`;
+}
+function cottage() {
   return `<g transform="translate(110 201)">
     ${paint('M2 0L0 -74L115 -76L117 -2Z', '#ffe9b0')}
     ${
-      upgraded
-        ? paint('M0 -74L-1 -107L116 -109L115 -76Z', COLOUR.yellow) +
-          `<text class="yard-letter" x="58" y="-82" font-size="26" text-anchor="middle" letter-spacing="8">FISH</text>
+      paint('M0 -74L-1 -107L116 -109L115 -76Z', COLOUR.yellow) +
+      `<text class="yard-letter" x="58" y="-82" font-size="26" text-anchor="middle" letter-spacing="8">FISH</text>
     <path d="M111 -108 Q121 -194 154 -128 L184 -66 Q154 -135 129 -146 Q119 -123 117 -107 M184 -66v40q0 12 -9 5"/>
     ${paint('M177 -66a7 7 0 1 0 14 0a7 7 0 1 0 -14 0', COLOUR.pink)}`
-        : paint('M-9 -73 L58 -128L126 -75Z', COLOUR.pinkSoft)
     }
     ${paint('M67 -1L66 -35Q82 -60 99 -35L100 -2Z', '#ab745a')}
     <circle cx="91" cy="-20" r="2" fill="#18181b"/>
@@ -49,7 +55,32 @@ const MOON = [
   'M0 1Q-12 -5 -36 6Q-17 1 0 6Z',
   'M-10 0Q-13 -19 6 -23Q1 -12 21 -4Q26 0 21 5Q4 9 8 23Q-10 21 -10 0Z',
 ] as const;
+// Keep the lopsided dome, curved fins and two lobes of the pencil sketch.
+const WHISKERFIN = [
+  'M-5 0Q-10 -24 -4 -27Q2 -30 6 -30Q2 -24 4 -17Z',
+  'M-7 13Q-8 25 4 30Q8 28 3 21L-2 14Z',
+  'M18 5C32 -6 46 2 28 7Q37 10 37 14L19 10Z',
+  'M-30 4C-27 -13 -10 -20 1 -19C16 -18 24 -3 22 10Q19 20 1 17Q-20 14 -30 4Z',
+] as const;
+
+function whiskerfin(shadow: boolean) {
+  if (shadow)
+    return `<g data-whiskerfin-shadow transform="scale(-1.55 1.55)">${WHISKERFIN.map((d) => `<path d="${d}"/>`).join('')}</g>`;
+  return `${paint(WHISKERFIN[0], COLOUR.orange)}
+    ${paint(WHISKERFIN[1], COLOUR.orange)}
+    ${paint(WHISKERFIN[2], COLOUR.orange)}
+    ${paint(WHISKERFIN[3], COLOUR.minnow)}
+    <path class="p" d="M-15 -10C-13 -17 -2 -13 -4 -6C-5 -1 -16 -4 -15 -10Z
+      M-19 6C-19 -6 -5 -4 -6 8Q-6 13 -13 12Q-19 11 -19 6Z"/>
+    <path stroke-width="1.7" d="M-15 -10L-11 -8C-10 -12 -5 -10 -6 -7Q-10 -6 -11 -8Z
+      M-15 8C-15 1 -8 1 -9 6Q-10 10 -15 8Z
+      M-26 -1L-31 -2M-29 3L-36 -3M-29 4L-33 10M-28 2L-32 6"/>
+    <path fill="${COLOUR.yellow}" d="M-1 0L1 -1L3 2L0 5L-1 4Z
+      M8 2L11 -3Q18 -1 16 6Q15 13 9 7Z"/>`;
+}
+
 export function petArt(pet: Pet, shadow = false) {
+  if (pet === 'whiskerfin') return whiskerfin(shadow);
   const paths = pet === 'queen' ? QUEEN : pet === 'comet' ? COMET : MOON;
   if (shadow)
     return `<g data-${pet}-shadow transform="scale(1.55)">${paths.map((d) => '<path d="' + d + '"/>').join('')}</g>`;
@@ -74,17 +105,55 @@ export function petArt(pet: Pet, shadow = false) {
      <path d="M-44 -5q-7 -7 -8 1q0 3 7 6q9 -9 1 -7Z" fill="#ff8cc0"/>
 `;
 }
-function barn() {
-  return `<g transform="translate(430 180)">
-   ${paint('M0 0L-2 -72L122 -71L123 0Z', '#ffb799')}
-   ${paint('M-13 -70L12 -105L56 -119L98 -108L133 -72Z', '#ff889b')}
-   ${apple(58, -111, 1.08)}
-   ${paint('M33 0L32 -49L87 -50L89 0Z', '#ffd383')}
-   <path d="M60 -49V0M33 -47L88 -2M86 -48L34 -1M7 -59h15v16H7ZM99 -59h15v16H99Z"/>
-   </g>`;
+// The eye above the open bill and the backwards 3 on the wing follow the pencil drawing.
+function chicken(at: string, scale: number, mirror: boolean) {
+  return `<g data-chicken>${sketch(
+    {
+      ink: `<path class="p" d="M10 5Q11 0 12 3Q13 -1 14 1Q16 -1 15 5Z"/>
+        <path class="p" d="M5 8Q14 0 20 9Q31 7 31 16C31 24 21 24 18 21Q14 18 13 15L9 12Q5 15 1 16Q2 13 7 11L0 12Q1 9 5 8Z"/>
+        <path class="p" d="M5 8C3 5 9 0 10 4Q12 7 5 8Z"/>
+        <circle class="k" cx="7.6" cy="5.3" r=".55"/>
+        <path d="M20 13Q25 13 23 15Q26 15 23 17Q26 19 19 16
+          M20 22L19 27L16 31M19 27L20 32M19 27L22 30
+          M29 21L29.5 25L27 30M29.5 25L30 30M29.5 25L32 29"/>`,
+      wash: `<path fill="${COLOUR.pinkSoft}" d="M10 5Q11 0 12 3Q13 -1 14 1Q16 -1 15 5Z"/>
+        <path fill="${COLOUR.yellow}" d="M0 12L5 8L9 12L1 16L7 11Z"/>`,
+    },
+    { at, scale, mirror, stroke: 1.35, filter: '' },
+  )}</g>`;
+}
+
+function barn(count: number) {
+  // Keep the uneven roof lettering and the eight narrowing loops of the fence.
+  return `<g data-barn transform="translate(403 43)">
+    ${paint('M0 47L121 35Q125 88 134 137Q65 136 9 140Z', '#fff1cf')}
+    ${paint('M0 47Q15 26 33 9L103 0Q108 4 121 35C96 33 44 36 0 47Z', '#ff9b93')}
+    <g stroke-width="1.45">
+      <path class="p" transform="translate(0 4)" fill-rule="evenodd" d="M35 16C35 13 46 13 41 19L36 21Q45 21 36 29Z
+        M49 27Q53 12 56 9Q61 14 64 23L61 25L58 18L55 19L52 26Z M54 16L56 13L58 16Z
+        M70 22L69 7Q69 3 77 5Q81 10 76 10L81 19L78 20L75 15L74 22Z M72 7L73 10Q77 7 72 7Z
+        M88 19L87 4L94 11L95 3L97 3L97 18L95 18L91 11L91 18Z"/>
+      ${
+        count
+          ? `<text class="yard-letter" x="103" y="73" text-anchor="middle" font-size="${LETTER_SIZE}">eggs</text>
+      ${paint('M103 84L111 81L114 86L115 97L108 98L104 94Z', COLOUR.dockLight)}
+      <path class="p" d="M106 88Q104 79 109 84Q111 88 106 88Z"/>
+      <path d="M103 84L107 88L114 87M107 88L108 98"/>`
+          : ''
+      }
+      ${count ? chicken('translate(51 79)', 1, false) : ''}
+      ${count > 1 ? chicken('translate(43 86) scale(.76)', 0.76, true) : ''}
+      ${count > 2 ? chicken('translate(28 53) scale(.72)', 0.72, false) : ''}
+      <path stroke-width="2" d="M8 130C42 112 89 125 133 122M9 138Q69 126 134 128
+        M23 140Q19 86 29 139M40 138Q37 87 46 138M60 136Q54 90 64 138
+        M73 137Q69 94 77 135M87 135Q84 100 91 137M99 137Q95 101 103 136
+        M111 136Q107 99 115 137M120 135Q117 100 124 137"/>
+    </g>
+  </g>`;
 }
 
 export function landscape(farm: Farm, night: boolean) {
+  const room = capacity(farm);
   const stars = Array.from(
     { length: 19 },
     (_, i) =>
@@ -109,36 +178,47 @@ export function landscape(farm: Farm, night: boolean) {
    <path d="M-500 209Q-20 172 188 183T600 171L1150 190V455H-500Z" fill="${night ? '#b7d5c8' : '#dcf5c7'}"/>
    <path d="M195 192Q267 220 221 251T275 412" stroke="#fff0c2" stroke-width="34"/>
    <path d="M284 164H660v9H284Z" fill="#ffdc9a"/>${fence}
+   ${farm.owned.includes('barn') ? barn(farm.chickens) : ''}
+   ${farm.house ? cottage() : cushion()}
    ${
-     farm.plots.length
-       ? barn()
-       : `<g transform="translate(477 164)">
-   ${paint('M-72 0V-40H73V0Z', '#ffe09c')}
-   <text class="yard-letter" text-anchor="middle" font-size="${LETTER_SIZE}" y="-23">Barn + 8 beds</text>
-   <text class="yard-letter" text-anchor="middle" font-size="${LETTER_SIZE}" y="-6">Upgrade to unlock</text>
-   </g>`
-   }
-   ${cottage(farm.plots.length > 0)}
+     farm.owned.includes('tree')
+       ? `
    ${paint('M40 201L44 130L59 127L63 201Z', '#f1b579')}
    <g data-tree>
    ${paint('M34 151C-16 154 -13 101 17 100C7 57 62 55 72 78C109 65 127 114 100 126Q103 163 60 154Z', '#8bdeb5')}
-   ${apple(34, 102, 0.62)}${apple(73, 120, 0.69)}${apple(60, 89, 0.55)}
-   </g>
-   ${paint('M8 264Q18 227 94 232C165 220 215 274 162 295C94 319 -9 302 8 264Z', COLOUR.waterLight)}
-   <path d="M22 264h18m82 18h19m-105 6h21m69 -37h10" stroke="#368495"/>
+   ${farm.apples > 0 ? apple(34, 102, 0.62) : ''}${farm.apples > 1 ? apple(73, 120, 0.69) : ''}${farm.apples > 2 ? apple(60, 89, 0.55) : ''}
+   </g>`
+       : ''
+   }
+   ${
+     room === 1
+       ? `<g data-bowl>
+     <path class="p" d="M66 228Q37 260 67 285H117Q147 259 118 228Z"/>
+     ${paint('M58 245Q79 240 93 245T126 245Q133 268 115 284H69Q52 267 58 245Z', COLOUR.waterLight)}
+     <path class="p" d="M62 226Q92 223 122 226L121 232H62Z"/>
+     <path d="M64 251q-4 8 0 14" stroke="white" stroke-width="4"/>
+     <circle cx="109" cy="243" r="3"/><circle cx="102" cy="238" r="1.5"/>
+   </g>`
+       : `<g data-pond="${room}" transform="${room === 2 ? 'translate(19 26) scale(.8 .9)' : ''}">
+    ${paint('M8 264Q18 227 94 232C165 220 215 274 162 295C94 319 -9 302 8 264Z', COLOUR.waterLight)}
+    <path d="M22 264h18m82 18h19m-105 6h21m69 -37h10" stroke="#368495"/>
+   </g>`
+   }
    <g data-royal>
 ${farm.pets.map((id) => `<g data-pet="${id}">${petArt(id)}</g>`).join('')}   </g>
    ${grass}
    ${
      farm.plots.length
-       ? `<path data-patch d="M300 193Q470 178 631 192L638 293Q463 309 298 293Z" fill="#e1af7a"/>
+       ? farm.plots.length === ROW_SIZE
+         ? `<path data-patch d="M300 222Q470 213 631 221L636 272Q463 279 298 272Z" fill="#e1af7a"/>`
+         : `<path data-patch d="M300 193Q470 178 631 192L638 293Q463 309 298 293Z" fill="#e1af7a"/>
    <path d="M311 244H625" stroke="#b57955" stroke-dasharray="8 9"/>`
        : `<path d="M236 232Q443 213 690 246" stroke="#fff0c2" stroke-width="30"/>
    <g transform="translate(509 248)"><path d="M0 5v-57" stroke-width="6"/>${paint('M-40 -60H32L52 -45L32 -31H-40Z', '#ffe09c')}
    <text class="yard-letter" font-size="${LETTER_SIZE}" text-anchor="middle" y="-40">Dock →</text></g>`
    }
-   <text class="yard-letter" x="91" y="296" font-size="${LETTER_SIZE}" text-anchor="middle">${farm.pets.length ? 'Pets · ' + farm.pets.length + '/3' : 'Pond'}</text>
-   <text class="yard-letter" x="164" y="222" font-size="${LETTER_SIZE}" text-anchor="middle">${farm.plots.length > 0 ? 'Level 2' : 'Level 1'}</text>
+   <text class="yard-letter" x="91" y="${room === 1 ? 302 : 296}" font-size="${LETTER_SIZE}" text-anchor="middle">${room === 1 ? 'Fishbowl' : 'Pond'} · ${farm.pets.length}/${room}</text>
+   <text class="yard-letter" x="164" y="222" font-size="${LETTER_SIZE}" text-anchor="middle">${farm.house ? 'House' : 'Cushion'}</text>
  </g>`;
 }
 
@@ -188,16 +268,20 @@ export function animateYard(
   );
   const wave = calm ? 0 : Math.sin(t * 1.5);
   const residents = svg.querySelectorAll('[data-pet]');
+  const bowl = !!svg.querySelector('[data-bowl]');
+  // Leave room between tails even when neighbours swim towards one another.
+  const spacing = residents.length === 2 ? 65 : residents.length === 3 ? 49 : 39;
+  const drift = bowl ? 6 : residents.length === 1 ? 25 : residents.length === 2 ? 5 : 2;
   residents.forEach((pet, i) => {
-    const solo = residents.length === 1;
-    const size = solo ? 1 : 0.67;
-    const x = solo ? 95 : residents.length === 2 ? 63 + i * 65 : 45 + i * 46;
+    const size = bowl ? 0.52 : residents.length === 1 ? 1 : residents.length === 4 ? 0.45 : 0.67;
+    const large = pet.getAttribute('data-pet') === 'whiskerfin';
+    const x = 93 + (i - (residents.length - 1) / 2) * spacing;
     const swim = calm ? 0 : Math.sin(t * 1.3 + i * 2);
     pet.setAttribute(
       'transform',
-      `translate(${x + swim * (solo ? 31 : 8)} ${265 + swim * 5}) scale(${size})`,
+      `translate(${x + swim * drift} ${(large ? 261 : 265) + swim * 5}) scale(${large ? Math.min(size, 0.76) : size})`,
     );
   });
-  svg.querySelector('[data-tree]')!.setAttribute('transform', `rotate(${wave * 1.6} 50 150)`);
+  svg.querySelector('[data-tree]')?.setAttribute('transform', `rotate(${wave * 1.6} 50 150)`);
   svg.querySelector('[data-stars]')?.setAttribute('opacity', String(0.85 + wave * 0.15));
 }

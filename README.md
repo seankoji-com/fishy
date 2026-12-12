@@ -48,9 +48,19 @@ Progress is saved in the browser, a fish in the cat's paw included. The customer
 
 ## A night at home
 
-Wake up at home. Press **→** or tap **Walk** to follow the path to the dock. **Go fishing** skips the walk. Tap **Farm** between shifts at the dock and spend 4 coins to upgrade the cottage. The barn and eight growing beds come with the house. Existing gardens expand for free. The customers wait while you plant. Choose a seed and tap an empty bed. After your first sale you can go home early. At six sales the cat goes home on its own.
+Wake up at home. Press **→** or tap **Walk** to follow the path to the dock. **Go fishing** skips the walk. You have three minutes at the dock to serve as many customers as you can. The clock pauses at home and while the tab is hidden. After your first sale you can end the day early. When time runs out, the cat puts any fish in its paws into the bucket and heads home. The night report shows how many customers you served and how much you earned.
 
-Sleep till dawn to grow your crops. Pick a carrot after one night or a melon after two. Each fish sale uses one piece of produce, starting with melons. A carrot adds one coin and a melon adds three. Upgrade the house and catch two ordinary fish at a spot to attract rare visitors there. Look for the forked tail of a Cometfin near the dock. In deep water, watch for the wide wings of a Moonray or the crown of the legendary Queen Fish. Hook a visitor and reel it all the way in to bring it to your pond. If it escapes, it can visit again.
+You start with a cushion and a fishbowl. Tap **Farm** and buy a house for 4 coins to open **Upgrades**. A barn costs 10 coins and starts empty. Buy up to three chickens for 3 coins each. Each chicken lays one egg every one to three days. Tap the button beside the barn to sell one egg for 1 coin. Eggs keep overnight. If you own the restaurant, tap **Serve dinner** at night to make a 3-coin omelette from one egg, even if you skipped the dive. An apple tree costs 8 coins. At dawn it fills up with three apples. Tap the tree to pick and sell one apple for 1 coin.
+
+Buy a row of four garden beds for 6 coins. A second row costs another 6. Select a seed and tap an empty bed to pay for it. A carrot seed costs 1 coin and grows overnight. A melon seed costs 2 coins and takes two nights. Until you own a restaurant, picking a crop sells it immediately for 1 coin more than the seed cost. With a restaurant, picked crops become side dishes. Each fish sale uses one side, starting with melons. A carrot adds 3 coins to the sale and a melon adds 5.
+
+Open **Upgrades** to buy more space for rare fish. The bowl holds one fish, the garden pond holds two (12 coins), and the large pond holds four (28 more coins). Older saves get enough room for every fish you already have.
+
+Buy the diving suit for 24 coins to **Dive the reef** once a day. Tap ingredients to swim to them. Save air for the return trip. If you run out or reload underwater, you keep only the first catch. The Longer Rod adds six seconds of air and the Fish Stall adds a fourth bag slot.
+
+At night, sell your haul for one coin per catch. Once you own the suit, you can buy the restaurant for 36 coins. Check the special before diving, then tap **Serve dinner** at night to cook your haul. The special pays a two-coin tip. Make broth with leftover ingredients, then sleep to refill your tank.
+
+Buy the house and catch two ordinary fish at a spot to attract rare visitors there. Look for the forked tail of a Cometfin near the dock. In deep water, watch for the tall fins of a Whiskerfin, the wide wings of a Moonray or the crown of the legendary Queen Fish. Hook a visitor and reel it all the way in to bring it home. If it escapes, it can visit again.
 
 ## Grow the reef
 
@@ -87,7 +97,7 @@ CI runs the same checks on every pull request.
 
 ## How the code is laid out
 
-- `src/game/` holds the rules. They are pure functions of the state, the time and a random source, so the tests can play whole games without a browser. `rules.ts` covers casting, the visitors to the bait, the bite, hooking, the fight, walking the dock, the bucket, the customers, selling and buying, and holds every number that sets the difficulty. `hints.ts` picks the hint under the scene. `clock.ts` is a game clock that stops while the tab is hidden. `farm.ts` handles planting, harvests and side dishes. `save.ts` reads older saves and writes farm and pond progress in version 6. `test-helpers.ts` is shared by the tests.
+- `src/game/` holds the rules. They are pure functions of the state, the time and a random source, so the tests can play whole games without a browser. `rules.ts` covers casting, the visitors to the bait, the bite, hooking, the fight, walking the dock, the bucket, the customers, selling and buying, and holds every number that sets the difficulty. `hints.ts` picks the hint under the scene. `clock.ts` is a game clock that stops while the tab is hidden. `farm.ts` tracks home upgrades, crop growth and side dishes. `rules.ts` charges for seeds and pays for harvests. `dive.ts` handles swimming, air and dinner. `save.ts` reads older saves and writes time left, earnings, upgrades, farm and dive progress, eggs and laying schedules in version 10. `test-helpers.ts` is shared by the tests.
 - `src/ui/` draws the game. `art.ts` has the cat, the customers, the fish, the things that are not fish and the other drawings as SVG. `scene.ts` builds the dock scene and moves everything in it: the cat, the customers, the line, the fish and the weather. `view.ts` works out what to draw from the state. `presses.ts` keeps track of which mouse button, finger or key is holding the main button or an arrow. `app.ts` updates the rest of the page. `src/styles.css` lays the page out round the drawing and sizes everything from the size of the drawing.
 - `src/main.ts` connects the rules to the page.
 

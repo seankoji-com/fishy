@@ -25,6 +25,7 @@ import {
   cast,
   catX,
   hook,
+  improve,
   initialState,
   press,
   rollCrowd,
@@ -43,7 +44,16 @@ import {
   type OrderId,
   type ShownAction,
 } from './rules';
-import { fightWell, fresh, goTo, low, seasoned, seeded, withCustomers } from './test-helpers';
+import {
+  fightWell,
+  fresh,
+  goTo,
+  low,
+  rolls,
+  seasoned,
+  seeded,
+  withCustomers,
+} from './test-helpers';
 
 /** How long the cat takes to walk `distance` along the dock. */
 function msFor(distance: number): number {
@@ -285,6 +295,27 @@ describe('customers', () => {
     expect(
       visitingPet({ ...start, farm: { ...start.farm, pets: ['moon'] } }, 'buttonfish', 0.1),
     ).toBeNull();
+  });
+  it('a large Whiskerfin joins the pond once and leaves Buttonfish records alone', () => {
+    const start = buyHouse(
+      seasoned({ coins: 4, hasRod: true, spot: 'deep', caught: { minnow: 3, buttonfish: 2 } }),
+    );
+    expect(visitingPet(start, 'minnow', 0.18)).toBeNull();
+    expect(visitingPet(start, 'buttonfish', 0.14)).toBe('whiskerfin');
+    expect(visitingPet(start, 'buttonfish', 0.22)).toBeNull();
+    const castOut = cast(start, 0, rolls(0, 0, 0, 0.18));
+    if (castOut.phase.kind !== 'waiting') throw new Error('unable to cast');
+    const at = castOut.phase.biteAt + 100;
+    const hooked = hook(castOut, at, rolls(0.999, 0));
+    expect(hooked.phase).toMatchObject({ kind: 'fighting', pet: 'whiskerfin', sizeCm: 50 });
+    const { state } = fightWell(hooked, at);
+    expect(state.farm.pets).toEqual(['whiskerfin']);
+    expect(state.best).toEqual(start.best);
+    expect(state.caught).toEqual(start.caught);
+    expect(visitingPet(state, 'buttonfish', 0.18)).toBeNull();
+    expect(visitingPet(state, 'buttonfish', 0.1)).toBeNull();
+    const pond = improve({ ...state, coins: 12 }, 'pond');
+    expect(visitingPet(pond, 'buttonfish', 0.1)).toBe('moon');
   });
   it('a crowned bite only becomes a pet after a successful fight', () => {
     const start = buyHouse(

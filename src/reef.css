@@ -55,6 +55,15 @@
   min-height: 44px;
 }
 
+#save-changed button {
+  background: var(--mint);
+  border: 2px solid;
+  border-radius: 12px;
+  padding: 0.5em 1em;
+  font: inherit;
+  cursor: pointer;
+}
+#save-changed,
 #guide {
   font: 20px/1.22 var(--hand);
   width: min(92vw, 480px);
@@ -77,6 +86,7 @@
     column-gap: 2px;
   }
 }
+#save-changed::backdrop,
 #guide::backdrop {
   background: rgb(20 42 59 / 48%);
 }
@@ -84,6 +94,7 @@
   width: fit-content;
   background: linear-gradient(transparent 54%, var(--pink) 54% 94%, transparent 94%);
 }
+#save-changed p,
 #guide p {
   margin-block: 14px;
 }

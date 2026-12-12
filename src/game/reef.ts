@@ -20,6 +20,8 @@ export function reefNews(previous: GameState, next: GameState): string[] {
 export function reef(state: GameState) {
   const total =
     state.coins +
+    state.farm.upgradeSpend +
+    state.farm.seedSpend +
     (state.farm.housePaid ? HOUSE_COST : 0) +
     (state.hasRod ? PURCHASE_COST.rod : 0) +
     (state.hasStall ? PURCHASE_COST.stall : 0);
