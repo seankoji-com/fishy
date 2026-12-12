@@ -72,6 +72,7 @@ export const RELEASE_SHOW_MS = 1100;
 export type LineState =
   | 'none'
   | 'casting'
+  | 'returning'
   | 'waiting'
   | 'bump'
   | 'nibble'
@@ -116,6 +117,7 @@ export interface CustomerView {
 }
 
 export interface SceneView {
+  readonly miss: Extract<GameState['lastOutcome'], { kind: 'missed' }> | null;
   readonly reefLevel: number;
   readonly pose: CatPose;
   /** The fish in the cat's raised paw, in the `caught` pose only. */
@@ -129,6 +131,7 @@ export interface SceneView {
   readonly newBest: boolean;
   /** True while the catch pops up out of the water. */
   readonly lift: boolean;
+  readonly liftProgress: number;
   readonly spot: SpotId;
   readonly hasRod: boolean;
   readonly hasStall: boolean;
@@ -259,6 +262,9 @@ export function sceneView(state: GameState, now: number): SceneView {
   } else if (tossed || letGo) {
     pose = 'fish';
     line = 'released';
+  } else if (place === 'edge' && since >= 0 && since < 600 && !small && !snagged) {
+    pose = 'fish';
+    line = 'returning';
   } else if (serving) {
     pose = 'serve';
   }
@@ -277,6 +283,10 @@ export function sceneView(state: GameState, now: number): SceneView {
   const [smallest, biggest] = carrying ? SIZE_CM[carrying.fish] : [0, 1];
   const catchShown = fresh !== null && now - fresh.at < CAUGHT_SHOW_MS;
   return {
+    miss:
+      last?.kind === 'missed' && idle && since >= 0 && since < 900 && !small && !snagged
+        ? last
+        : null,
     pose,
     held: carrying?.fish ?? null,
     heldCm: carrying?.sizeCm ?? 0,
@@ -284,6 +294,7 @@ export function sceneView(state: GameState, now: number): SceneView {
     catchShown,
     newBest: catchShown && (fresh?.newBest ?? false),
     lift: fresh !== null && now - fresh.at < LIFT_MS,
+    liftProgress: fresh ? Math.min(1, (now - fresh.at) / LIFT_MS) : 1,
     spot: state.spot,
     hasRod: state.hasRod,
     hasStall: state.hasStall,
@@ -521,15 +532,15 @@ export function countCoins(count: number): string {
 }
 
 /** "2 minnows for 6 coins". */
-export function describeOrder(order: OrderId): string {
+export function describeOrder(order: OrderId, bonus = 0): string {
   const { fish, count, pays } = ORDERS[order];
-  return `${countFish(fish, count)} for ${countCoins(pays)}`;
+  return `${countFish(fish, count)} for ${countCoins(pays + bonus)}`;
 }
 
 /** The queue in words: "1 customer: 2 minnows for 6 coins." */
-export function describeQueue(customers: readonly CustomerView[]): string {
+export function describeQueue(customers: readonly CustomerView[], bonus = 0): string {
   const waiting = customers.filter((each) => each.slot !== null);
   if (waiting.length === 0) return 'No customers.';
-  const orders = waiting.map((each) => describeOrder(each.order)).join('; ');
+  const orders = waiting.map((each) => describeOrder(each.order, bonus)).join('; ');
   return `${waiting.length} ${waiting.length === 1 ? 'customer' : 'customers'}: ${orders}.`;
 }

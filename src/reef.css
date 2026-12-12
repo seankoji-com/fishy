@@ -43,7 +43,8 @@
 
 #pause,
 #resume,
-#sound {
+#sound,
+#music {
   background: var(--paper);
   color: var(--ink);
   border: 2px solid currentColor;
@@ -98,6 +99,7 @@
 }
 #guide form {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 12px;
 }
@@ -108,9 +110,11 @@
 body:has(#guide[open]) .page * {
   animation-play-state: paused;
 }
-#sound[aria-pressed='true'] {
+#sound[aria-pressed='true'],
+#music[aria-pressed='true'] {
   background: var(--yellow);
 }
-#sound:active {
+#sound:active,
+#music:active {
   transform: translateY(2px);
 }

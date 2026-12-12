@@ -85,7 +85,7 @@ export function missText(outcome: Extract<Outcome, { kind: 'missed' }>): string 
   return MISS_TEXT[outcome.why];
 }
 
-export function hintFor(state: GameState, now: number): Hint {
+export function hintFor(state: GameState, now: number, touch = false): Hint {
   const last = state.lastOutcome;
   const missed = last?.kind === 'missed' && now - last.at < MISS_NOTICE_MS ? last : null;
   const level = castLevel(state);
@@ -149,9 +149,12 @@ export function hintFor(state: GameState, now: number): Hint {
   if (customer) return { id: 'customer', text: 'A customer! Walk to the stall.' };
 
   if (state.hasRod && state.caught.buttonfish === 0 && state.spot === 'near') {
-    return { id: 'deep', text: 'Tap the deep spot!' };
+    return { id: 'deep', text: 'Hold Space or tap deep!' };
   }
 
-  if (place === 'edge') return { id: 'cast', text: 'Tap Cast' };
+  if (place === 'edge') {
+    if (state.hasRod && touch) return { id: 'cast', text: 'Tap a ring, then Cast' };
+    return { id: 'cast', text: state.hasRod ? 'Space · tap near, hold far' : 'Tap Cast' };
+  }
   return { id: 'walk', text: 'Walk to the edge to fish' };
 }

@@ -1,0 +1,194 @@
+.yard-frame {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+}
+.corner {
+  grid-template-columns: auto auto auto;
+}
+#visit,
+#farm button {
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper);
+  cursor: pointer;
+  border: 2px solid;
+  border-radius: 14px 10px 17px 9px;
+  touch-action: manipulation;
+  min-height: 44px;
+}
+#visit {
+  grid-row: 1;
+  grid-column: 3;
+  font-size: clamp(15px, 1.5vw, 22px);
+  background: linear-gradient(to right, var(--orange) var(--day), var(--mint) var(--day));
+  white-space: nowrap;
+}
+#action[data-aim]:not([data-aim=''])::before {
+  background: linear-gradient(to right, var(--yellow) var(--aim), var(--paper) var(--aim));
+}
+#action[data-aim='Far']::before {
+  background: var(--mint);
+}
+#scene[data-aim='Far'] ~ #spot-deep,
+#scene[data-aim='Near'] ~ #spot-near {
+  outline: 3px dashed var(--ink);
+  outline-offset: 2px;
+  border-radius: 50%;
+}
+body[data-sunset='true'] .stage {
+  background: linear-gradient(#ffbc99, #fff2ce 50%, transparent 63%);
+}
+body[data-sunset='true'] #scene > rect:first-of-type {
+  fill: transparent;
+}
+#farm {
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  max-width: none;
+  max-height: none;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(#bdeafa, #fff9ea 46%, #dcf5c7 46%);
+  color: var(--ink);
+  font-size: clamp(16px, calc(var(--u) * 14), 28px);
+}
+#farm[data-night='true'] {
+  background: linear-gradient(#454e91, #9c98ca 46%, #b7d5c8 46%);
+}
+#farm .yard {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: calc(640 * var(--u));
+  height: calc(400 * var(--u));
+}
+#land {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.yard-letter {
+  stroke: var(--paper);
+  stroke-width: 3px;
+  fill: var(--ink);
+  paint-order: stroke;
+  font-family: var(--hand);
+}
+#farm header,
+#farm footer,
+.tools,
+.beds {
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+}
+#farm header,
+#farm footer {
+  position: absolute;
+  inset: 2% 2% auto;
+  gap: 1vw;
+  text-align: center;
+  justify-content: space-between;
+}
+#farm header > *,
+#farm-news {
+  background: var(--paper);
+  padding: 0.15em 0.6em;
+  border-radius: 12px 20px 10px 18px;
+}
+#farm h2 {
+  font-size: 1.34em;
+  transform: rotate(-2deg);
+}
+#farm footer {
+  inset: auto 1% 2%;
+  flex-direction: column;
+  gap: calc(3 * var(--u));
+}
+.tools {
+  gap: 2vw;
+}
+#farm .tools button {
+  min-width: clamp(90px, 17vw, 230px);
+  padding: 0 0.5em;
+  line-height: 1.05;
+  box-shadow: 0 3px var(--ink);
+  min-height: clamp(44px, calc(34 * var(--u)), 72px);
+}
+#farm small {
+  display: block;
+  font-size: max(14px, 0.85em);
+}
+#farm button[aria-pressed='true'] {
+  background: var(--yellow);
+  transform: rotate(-3deg);
+  border-style: dashed;
+}
+#farm #dock {
+  background: var(--blue);
+}
+#farm #sleep {
+  background: var(--pink);
+}
+#farm #sleep[aria-disabled='true'] {
+  background: #eee;
+  border-style: dashed;
+}
+.beds {
+  position: absolute;
+  left: 47%;
+  top: 49%;
+  width: 52%;
+  height: 23%;
+}
+#farm .beds button {
+  background: none;
+  border: 0;
+  width: 24%;
+  padding: 0;
+  display: grid;
+  justify-items: center;
+}
+.beds svg {
+  width: 100%;
+  height: calc(60 * var(--u));
+  overflow: visible;
+}
+.beds span {
+  background: var(--paper);
+  border-radius: 6px;
+  padding: 0 0.3em;
+  white-space: nowrap;
+}
+.beds [data-ready='true'] span {
+  background: var(--yellow);
+}
+#farm button:active {
+  transform: translateY(2px);
+}
+@media (orientation: portrait) {
+  #farm header,
+  .tools {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  #farm footer {
+    bottom: 5%;
+  }
+  #farm .tools button {
+    width: 42vw;
+  }
+  .beds span {
+    font-size: 14px;
+  }
+}
+@media (max-width: 900px) {
+  #visit {
+    padding: 0 4px;
+  }
+}

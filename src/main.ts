@@ -1,11 +1,14 @@
 import '@fontsource/gochi-hand/latin-400.css';
 import './styles.css';
 import './reef.css';
+import './farm.css';
+import { createFarm } from './ui/farm';
+import { DAY_SALES, sideDish, crops } from './game/farm';
+import { CUSTOMER_NAMES } from './ui/art';
 
 import { createGameClock } from './game/clock';
 import { hintFor, type Hint } from './game/hints';
 import {
-  ORDERS,
   PLACE_X,
   PURCHASE_COST,
   buy,
@@ -47,7 +50,10 @@ function findStorage(): StorageLike | null {
 }
 
 const storage = findStorage();
-const sound = createSound(document.querySelector<HTMLButtonElement>('#sound')!);
+const sound = createSound(
+  document.querySelector<HTMLButtonElement>('#sound')!,
+  document.querySelector<HTMLButtonElement>('#music')!,
+);
 const goal = document.querySelector<HTMLElement>('#reef-goal')!;
 const clock = createGameClock(() => performance.now());
 
@@ -66,7 +72,8 @@ let notice: { text: string; until: number } | null = null;
 // Screen reader news. What happened is collected in `news` and read out with
 // the next hint, in one message, so nothing is said twice.
 let news: string[] = [];
-let spoken: Hint = hintFor(state, clock.now());
+const touch = matchMedia('(pointer: coarse)');
+let spoken: Hint = hintFor(state, clock.now(), touch.matches);
 
 /** Why the cat cannot walk just now, said once per try. */
 function cannotWalk(): boolean {
@@ -78,6 +85,7 @@ function cannotWalk(): boolean {
 const PLACES: readonly PlaceId[] = ['stall', 'bucket', 'edge'];
 
 const app = createApp(document, {
+  now: clock.now,
   action(shown: ShownAction) {
     commit(press(state, shown, clock.now(), Math.random));
     state = withCrowd(state);
@@ -160,7 +168,7 @@ const ARRIVAL: Readonly<Record<PlaceId, string>> = {
 
 /** Collect the news of what changed between two states, for screen readers. */
 function report(previous: GameState, next: GameState): void {
-  sound(previous, next);
+  sound.change(previous, next);
   const outcome = next.lastOutcome;
   if (outcome?.kind === 'caught' && outcome !== previous.lastOutcome) {
     const best = outcome.newBest ? ' New best!' : '';
@@ -179,16 +187,22 @@ function report(previous: GameState, next: GameState): void {
   if (next.crowd !== previous.crowd) {
     const before = new Set(previous.crowd.queue.map((each) => each.id));
     for (const each of next.crowd.queue) {
-      if (!before.has(each.id)) news.push(`A customer wants ${describeOrder(each.order)}.`);
+      const side = sideDish(next.farm);
+      if (!before.has(each.id))
+        news.push(
+          `The ${CUSTOMER_NAMES[each.look]} wants ${describeOrder(each.order, side ? crops[side].bonus : 0)}.`,
+        );
     }
     const gone = new Set(previous.crowd.left);
     for (const each of next.crowd.left) {
       if (gone.has(each)) continue;
       if (each.served) {
-        const pays = ORDERS[each.customer.order].pays;
+        const pays = next.coins - previous.coins;
+        const dish = sideDish(previous.farm);
+        if (dish) news.push(`${dish} side dish! ${crops[dish].bonus} extra coins.`);
         app.showGain(pays);
         news.push(
-          `Sold ${describeOrder(each.customer.order)}. You have ${countCoins(next.coins)}.`,
+          `Sold ${describeOrder(each.customer.order, dish ? crops[dish].bonus : 0)}. You have ${countCoins(next.coins)}.`,
         );
       } else {
         news.push('A customer gave up and left.');
@@ -225,6 +239,19 @@ function commit(next: GameState, onChange?: (next: GameState) => void): void {
 let waterKey = '';
 
 function render(): void {
+  const { day, sales } = state.farm;
+  const visitLabel = `Farm · ${day}`;
+  if (visit.textContent !== visitLabel) visit.textContent = visitLabel;
+  const progress = String(sales);
+  if (visit.dataset.sales !== progress) {
+    visit.dataset.sales = progress;
+    visit.style.setProperty('--day', (sales * 100) / DAY_SALES + '%');
+    visit.setAttribute('aria-label', `Farm. Day ${day}. ${DAY_SALES - sales} sales until night.`);
+    document.body.dataset.sunset = String(sales >= DAY_SALES - 1);
+  }
+  const unavailable = String(state.phase.kind !== 'idle' || !!state.carrying);
+  if (visit.getAttribute('aria-disabled') !== unavailable)
+    visit.setAttribute('aria-disabled', unavailable);
   const target = reef(state).goal;
   if (goal.textContent !== target) goal.textContent = target;
   const now = clock.now();
@@ -235,7 +262,7 @@ function render(): void {
     waterKey = water.key;
     news.push(water.text);
   }
-  const hint = hintFor(state, now);
+  const hint = hintFor(state, now, touch.matches);
   app.update(state, now, hint, notice?.text ?? null);
   speak(hint);
 }
@@ -263,7 +290,7 @@ function speak(hint: Hint): void {
       (spoken.id === 'missed-wait' && hint.id === 'wait');
     if (spoken.id === 'missed' && hint.id === 'missed-wait') {
       // The miss has been said. A cast straight after it is only a new wait.
-      parts.push(hintFor({ ...state, lastOutcome: null }, clock.now()).text);
+      parts.push(hintFor({ ...state, lastOutcome: null }, clock.now(), touch.matches).text);
     } else if ((spoken.id === 'pull' || spoken.id === 'tight') && hint.id === 'fight') {
       // The pull is over. One word, not the whole lesson again.
       parts.push('Calm. Reel!');
@@ -284,11 +311,51 @@ function speak(hint: Hint): void {
 // One loop draws everything. It stops while nobody can see the page.
 let looping = false;
 const guide = document.querySelector<HTMLDialogElement>('#guide')!;
+const visit = document.querySelector<HTMLButtonElement>('#visit')!;
+const yardClock = createGameClock(() => performance.now());
+const dockPage = document.querySelector<HTMLElement>('.page')!;
+let returnedAt: number | null = null;
+const yard = createFarm(
+  () => state.farm,
+  (farm) => {
+    const morning = farm.day !== state.farm.day;
+    const fresh = initialState(clock.now());
+    commit({
+      ...state,
+      farm,
+      ...(morning
+        ? {
+            crowd: withCrowd(fresh).crowd,
+            x: PLACE_X.edge,
+            walk: null,
+            facing: 1 as const,
+            lastOutcome: null,
+            lastStow: null,
+          }
+        : {}),
+    });
+  },
+  () => {
+    clock.resume();
+    returnedAt = clock.now();
+    document.querySelector<HTMLButtonElement>('#action')!.focus({ preventScroll: true });
+    startLoop();
+  },
+);
+function visitFarm() {
+  if (guide.open || yard.dialog.open || cannotWalk()) return;
+  if (state.carrying) return say('Put your fish in the bucket first.');
+  app.letGo();
+  clock.pause();
+  yard.open();
+}
+visit.addEventListener('click', visitFarm);
 function pause() {
-  if (guide.open) return;
+  if (guide.open || yard.dialog.open) return;
   app.letGo();
   clock.pause();
   guide.showModal();
+  sound.pause(true);
 }
 document.querySelector('#pause')!.addEventListener('click', pause);
 document.addEventListener('keydown', (event) => {
@@ -305,6 +372,7 @@ document.addEventListener('keydown', (event) => {
 });
 guide.addEventListener('close', () => {
   if (guide.open || document.hidden) return;
+  sound.pause(false);
   document.querySelector<HTMLButtonElement>('#action')!.focus({ preventScroll: true });
   clock.resume();
   startLoop();
@@ -315,8 +383,25 @@ function frame(): void {
     looping = false;
     return;
   }
-  commit(tick(state, clock.now()));
-  render();
+  if (yard.dialog.open) yard.frame(yardClock.now());
+  else {
+    const now = clock.now();
+    if (returnedAt !== null) {
+      const progress = (now - returnedAt) / 280;
+      if (progress >= 1 || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        dockPage.style.filter = '';
+        returnedAt = null;
+      } else dockPage.style.filter = `brightness(${0.65 + 0.35 * progress})`;
+    }
+    commit(tick(state, now));
+    render();
+    if (
+      state.farm.sales >= DAY_SALES &&
+      !state.crowd.left.some((d) => d.served && now - d.at < 950)
+    )
+      visitFarm();
+  }
+  sound.frame(state, clock.now(), yard.dialog.open && yard.dialog.dataset.night === 'true');
   window.requestAnimationFrame(frame);
 }
 
@@ -331,8 +416,12 @@ document.addEventListener('visibilitychange', () => {
     // Nobody is holding a button on a page nobody can see.
     app.letGo();
     clock.pause();
+    yardClock.pause();
+    sound.pause(true);
   } else if (!guide.open) {
-    clock.resume();
+    sound.pause(false);
+    yardClock.resume();
+    if (!yard.dialog.open) clock.resume();
     startLoop();
   }
 });

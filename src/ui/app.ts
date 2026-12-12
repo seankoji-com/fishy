@@ -6,8 +6,10 @@
  * touches the DOM where something has changed.
  */
 import { THING_NAME, TENSION_WARNING, type Hint } from '../game/hints';
+import { crops, sideDish } from '../game/farm';
 import {
   FIGHT_START,
+  FAR_CAST_MS,
   ORDERS,
   PURCHASE_COST,
   canBuy,
@@ -43,6 +45,7 @@ import {
 export interface AppHandlers {
   /** A press on the main button began while it showed `shown`. */
   action(shown: ShownAction): void;
+  now(): number;
   /** The last press that began on "Hold to reel" ended. */
   release(): void;
   /** An arrow is held: walk that way. Null: the last arrow came up, so stop. */
@@ -113,6 +116,8 @@ function describeScene(view: SceneView, visitor: VisitorView | null): string {
     ? ` ${describeQueue(view.customers)}`
     : '';
   switch (view.line) {
+    case 'returning':
+      return 'The empty bobber flies back to the cat.';
     case 'casting':
     case 'waiting':
     case 'bump':
@@ -287,7 +292,11 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     action.dataset.down = String(pressing.size > 0);
   }
 
+  let charging: number | null = null;
+  let longRod = false;
+
   function down(source: string): void {
+    charging = null;
     const began = shown;
     const wasReeling = presses.reeling();
     const reels = presses.begin(source, began);
@@ -305,6 +314,7 @@ export function createApp(root: Document, handlers: AppHandlers): App {
   }
 
   function letGo(matches: (source: string) => boolean = () => true): void {
+    if (matches('key:Space')) charging = null;
     for (const source of [...pressing]) if (matches(source)) pressing.delete(source);
     showPressed();
     if (presses.endWhere(matches)) handlers.release();
@@ -466,6 +476,10 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     keyStamp = event.timeStamp;
     // A key held down repeats. The press began once.
     if (event.repeat) return;
+    if (event.code === 'Space' && longRod && shown.kind === 'cast' && shown.ready) {
+      charging = handlers.now();
+      return;
+    }
     down(`key:${event.code}`);
   });
   root.addEventListener('keyup', (event) => {
@@ -485,6 +499,14 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     if (ownsKey(event)) {
       event.preventDefault();
       keyStamp = event.timeStamp;
+    }
+    if (event.code === 'Space' && charging !== null) {
+      const elapsed = handlers.now() - charging;
+      charging = null;
+      if (ownsKey(event) && shown.kind === 'cast' && shown.ready) {
+        handlers.spot(elapsed >= FAR_CAST_MS ? 'deep' : 'near');
+        down('key:Space');
+      }
     }
     // Wherever the focus is by now, the key is up: its press is over.
     up(`key:${event.code}`);
@@ -594,7 +616,7 @@ export function createApp(root: Document, handlers: AppHandlers): App {
   }
 
   /** Who is waiting at the stall, what they want and what they pay. */
-  function updateQueue(customers: readonly CustomerView[]): void {
+  function updateQueue(customers: readonly CustomerView[], bonus: number): void {
     const waiting = customers.filter((each) => each.slot !== null);
     const parts = waiting.map((each) => {
       const order = ORDERS[each.order];
@@ -602,7 +624,7 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       return (
         `<span class="queue__order" aria-hidden="true">` +
         `${fishIcon(order.fish, `icon icon--${order.fish}`)}${count}` +
-        `<span class="queue__pays">= ${order.pays}</span>${icon(coin(), '-12 -12 26 26')}` +
+        `<span class="queue__pays">= ${order.pays + bonus}</span>${icon(coin(), '-12 -12 26 26')}` +
         `</span>`
       );
     });
@@ -611,7 +633,7 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     setHtml(
       'queue',
       queue,
-      `<span aria-hidden="true">Customers:</span> ${visible}<span class="sr-only">${describeQueue(customers)}</span>`,
+      `<span aria-hidden="true">Customers:</span> ${visible}<span class="sr-only">${describeQueue(customers, bonus)}</span>`,
     );
   }
 
@@ -665,6 +687,16 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       if (!fight) presses.clear();
 
       shown = shownAction(state, now);
+      longRod = state.hasRod;
+      if (shown.kind !== 'cast' || !shown.ready || !longRod) charging = null;
+      const aim = charging === null ? null : now - charging >= FAR_CAST_MS ? 'Far' : 'Near';
+      setAttr('scene', sceneArt, 'data-aim', aim ?? '');
+      setAttr('action', action, 'data-aim', aim ?? '');
+      if (charging !== null)
+        action.style.setProperty(
+          '--aim',
+          Math.min(100, ((now - charging) * 100) / FAR_CAST_MS) + '%',
+        );
       setAttr('action', action, 'data-mode', shown.kind);
       setText(
         'action',
@@ -673,7 +705,9 @@ export function createApp(root: Document, handlers: AppHandlers): App {
           ? fight.holding
             ? 'Let go!'
             : 'Wait…'
-          : actionLabel(shown),
+          : aim
+            ? `${aim} · release`
+            : actionLabel(shown),
       );
       setDisabled('action', action, !shown.ready);
       setAttr('action', action, 'data-held', String(fight?.holding ?? false));
@@ -734,7 +768,8 @@ export function createApp(root: Document, handlers: AppHandlers): App {
 
       updateBests(state);
       updateBasket(state);
-      updateQueue(view.customers);
+      const side = sideDish(state.farm);
+      updateQueue(view.customers, side ? crops[side].bonus : 0);
 
       updateShop(state, 'stall');
       updateShop(state, 'rod');
