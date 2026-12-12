@@ -117,7 +117,6 @@ const app = createApp(document, {
       );
     });
     state = withCrowd(state);
-    app.showScene();
   },
   spot(id: SpotId) {
     if (!isSpotOpen(state, id)) return say('The Longer Rod opens the deep spot.');

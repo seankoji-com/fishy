@@ -604,6 +604,25 @@ export function rodIcon(): Drawing {
   };
 }
 
+/**
+ * A phone held upright, and the same phone on its side, with an arrow from
+ * one to the other: turn it. Fits a -48..48 by -34..34 box.
+ */
+export function turnIcon(): Drawing {
+  return {
+    ink:
+      `<rect class="p" x="-42" y="-24" width="24" height="46" rx="4"/>` +
+      `<path d="M-33,17 h6"/>` +
+      `<path d="M-26,-30 q22,-10 40,10"/>` +
+      `<path d="M14,-20 l-10,-2 M14,-20 l2,-10"/>` +
+      `<rect class="p" x="0" y="-6" width="46" height="24" rx="4"/>` +
+      `<path d="M41,3 v6"/>`,
+    wash:
+      `<rect x="3" y="-3" width="34" height="18" fill="${COLOUR.waterLight}"/>` +
+      `<rect x="-39" y="-21" width="18" height="34" fill="${COLOUR.pinkSoft}"/>`,
+  };
+}
+
 /** A stand-alone icon for use in the page, outside the scene. */
 export function icon(
   drawing: Drawing,

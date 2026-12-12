@@ -1,7 +1,8 @@
 /**
- * The page around the scene: coins, hint, tension meter, the one main button
- * (Cast, Hook, Hold to reel, Put in bucket, Sell), the arrows that walk the
- * cat, the dock and the shop. `update` is safe to call every frame; it only
+ * The page round the scene, laid over its edges: coins, hint and shop along
+ * the top, and along the bottom the arrows that walk the cat, the notes about
+ * the dock, the tension meter and the one main button (Cast, Hook, Hold to
+ * reel, Put in bucket, Sell). `update` is safe to call every frame; it only
  * touches the DOM where something has changed.
  */
 import { THING_NAME, type Hint } from '../game/hints';
@@ -19,7 +20,7 @@ import {
   type ShownAction,
   type SpotId,
 } from '../game/rules';
-import { arrow, buttonfish, coin, icon, minnow, rodIcon, stallIcon } from './art';
+import { arrow, buttonfish, coin, icon, minnow, rodIcon, stallIcon, turnIcon } from './art';
 import { createPresses, createWalkHolds, type Direction } from './presses';
 import { createScene } from './scene';
 import {
@@ -69,8 +70,6 @@ export interface App {
    * An empty message clears it, so the same words can be said again later.
    */
   alert(message: string): void;
-  /** Bring the dock back into view, for when the player was down in the shop. */
-  showScene(): void;
 }
 
 const NBSP = String.fromCharCode(160);
@@ -239,6 +238,14 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     true,
   );
   need<HTMLElement>(root, '#walk-right-icon').innerHTML = icon(arrow(), '-13 -13 26 26');
+  need<HTMLElement>(root, '#rotate-icon').innerHTML = icon(turnIcon(), '-50 -36 100 72');
+
+  // A phone held upright is asked to turn. The player can put the note away
+  // and play as it is: hand the focus to the main button when they do.
+  need<HTMLButtonElement>(root, '#rotate-dismiss').addEventListener('click', () => {
+    root.body.classList.add('plays-upright');
+    need<HTMLButtonElement>(root, '#action').focus({ preventScroll: true });
+  });
 
   // Remember what was last written, so a frame that changes nothing costs
   // nothing.
@@ -506,11 +513,6 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     places[place].button.addEventListener('click', () => handlers.go(place));
   }
 
-  function showScene(): void {
-    if (sceneArt.getBoundingClientRect().top >= 0) return;
-    window.scrollTo({ top: 0, behavior: reducedMotion.matches ? 'auto' : 'smooth' });
-  }
-
   function closeConfirm(): void {
     confirm.hidden = true;
     reset.hidden = false;
@@ -526,9 +528,8 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     handlers.reset();
     confirm.hidden = true;
     reset.hidden = false;
-    // A new game starts at the dock: hand the focus to Cast and show the cat.
+    // A new game starts at the edge of the dock: hand the focus to Cast.
     action.focus({ preventScroll: true });
-    showScene();
   });
 
   let gainTimer: number | undefined;
@@ -755,7 +756,5 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     alert(message) {
       if (urgent.textContent !== message) urgent.textContent = message;
     },
-
-    showScene,
   };
 }

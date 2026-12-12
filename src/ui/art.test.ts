@@ -52,14 +52,17 @@ import {
 } from './art';
 import {
   BUCKET_X,
+  DECK_END,
   FISH_SIZE,
   LETTER_SIZE,
   QUEUE_X,
   SCENE,
   SPOTS,
   TIDDLER_SIZE,
+  WATER_Y,
   dockX,
   fishPoint,
+  sceneScale,
 } from './scene';
 import {
   BAIT_SPOT,
@@ -809,18 +812,49 @@ describe('what the scene shows', () => {
       expect(fishPoint(spot, FIGHT_ESCAPE * 3)).toEqual(away);
       for (const point of [hooked, halfway, landedAt, away]) {
         // Past the end of the planks: the fish stays in the water.
-        expect(point.x).toBeGreaterThan(dockX(DOCK_LENGTH) + 62);
+        expect(point.x).toBeGreaterThan(DECK_END);
         expect(point.x).toBeLessThan(SCENE.width - 20);
-        expect(point.y).toBeGreaterThan(178);
+        expect(point.y).toBeGreaterThan(WATER_Y);
         expect(point.y).toBeLessThan(SCENE.height - 20);
       }
     }
   });
 
-  it('letters every word at the one size', () => {
-    expect(LETTER_SIZE).toBe(20.5);
-    // On a phone 360px wide the scene is 336px across.
-    expect((LETTER_SIZE * 336) / SCENE.width).toBeGreaterThanOrEqual(14);
+  it('letters every word at the one size: 16px or more on a tablet, never under 14px', () => {
+    expect(LETTER_SIZE).toBe(15.5);
+    // The drawing is as big as fits: all the width or all the height.
+    expect(sceneScale(1280, 800)).toBe(2);
+    expect(sceneScale(1024, 768)).toBe(1.6);
+    expect(sceneScale(1920, 1080)).toBe(2.7);
+    // The screens the game is made for: a tablet on its side, and a desktop.
+    for (const [width, height] of [
+      [1024, 768],
+      [1180, 820],
+      [1366, 1024],
+      [1280, 800],
+      [1440, 900],
+      [1920, 1080],
+    ] as const) {
+      expect(LETTER_SIZE * sceneScale(width, height)).toBeGreaterThanOrEqual(16);
+    }
+    // The smallest screens it supports: a phone on its side.
+    for (const [width, height] of [
+      [844, 390],
+      [667, 375],
+    ] as const) {
+      expect(LETTER_SIZE * sceneScale(width, height)).toBeGreaterThanOrEqual(14);
+    }
+  });
+
+  it('is drawn wide, for a screen on its side', () => {
+    expect(SCENE).toEqual({ width: 640, height: 400 });
+    expect(SCENE.width / SCENE.height).toBe(1.6);
+    // The dock takes two thirds of the width and the water the rest.
+    expect(DECK_END / SCENE.width).toBeGreaterThan(0.6);
+    expect(DECK_END / SCENE.width).toBeLessThan(0.72);
+    // Sky above the dock for the hint and the shop, water below for the controls.
+    expect(WATER_Y).toBeGreaterThan(SCENE.height / 2);
+    expect(SCENE.height - (SPOTS.deep.y + SPOTS.deep.ry)).toBeGreaterThan(90);
   });
 
   it('lays the dock out left to right: queue, stall, bucket, edge, water', () => {

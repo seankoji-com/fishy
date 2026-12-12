@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light" />
     <meta name="theme-color" content="#FCFCFA" />
     <meta
@@ -13,18 +13,11 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   </head>
   <body>
+    <!-- The game fills the screen: the drawing as big as it fits, with the
+         coins, the hint and the shop along the top of it and the controls
+         along the bottom. Nothing scrolls. -->
     <div class="page">
-      <header class="top">
-        <h1 class="title">Fishy</h1>
-        <p class="purse">
-          <span class="purse__icon" id="purse-icon"></span>
-          <span class="purse__count" id="coins">0</span>
-          <span class="purse__unit" id="coins-unit">coins</span>
-          <span class="purse__gain" id="gain" aria-hidden="true"></span>
-        </p>
-      </header>
-
-      <main class="layout">
+      <main class="game">
         <section class="stage" aria-label="Fishing">
           <div class="scene">
             <svg
@@ -50,23 +43,47 @@
               <span class="sr-only" id="spot-deep-label">Deep spot</span>
             </button>
           </div>
+        </section>
+
+        <div class="hud hud--top">
+          <header class="corner">
+            <h1 class="title">Fishy</h1>
+            <p class="purse">
+              <span class="purse__icon" id="purse-icon"></span>
+              <span class="purse__count" id="coins">0</span>
+              <span class="purse__unit" id="coins-unit">coins</span>
+              <span class="purse__gain" id="gain" aria-hidden="true"></span>
+            </p>
+          </header>
 
           <p class="hint-box"><span class="hint" id="hint">Tap Cast</span></p>
 
-          <!-- The load on the line during a fight. Screen readers hear the same
-               news as words: pulling, calm, snapped. -->
-          <div class="meter" id="meter" aria-hidden="true" data-line="none" data-level="low">
-            <div class="meter__fill" id="meter-fill"></div>
-            <div class="meter__zone"><span>Snap!</span></div>
-            <div class="meter__marker" id="meter-marker"></div>
-          </div>
+          <section class="shop" aria-labelledby="shop-heading">
+            <h2 class="sr-only" id="shop-heading">Shop</h2>
+            <article class="item" id="item-stall">
+              <span class="item__icon" id="icon-stall"></span>
+              <h3>Fish Stall</h3>
+              <p class="item__about">More customers. Some pay 6 coins for 2 minnows.</p>
+              <button type="button" class="btn buy" id="buy-stall"></button>
+              <p class="item__owned" id="owned-stall" hidden>Yours!</p>
+            </article>
+            <article class="item" id="item-rod">
+              <span class="item__icon" id="icon-rod"></span>
+              <h3>Longer Rod</h3>
+              <p class="item__about">Reach the deep spot. Buttonfish sell for 3 coins!</p>
+              <button type="button" class="btn buy" id="buy-rod"></button>
+              <p class="item__owned" id="owned-rod" hidden>Yours!</p>
+            </article>
+          </section>
+        </div>
 
-          <!-- The arrows walk the cat while they are held. The arrow keys do the same. -->
-          <div class="controls">
+        <div class="hud hud--bottom">
+          <!-- The arrows walk the cat while they are held, under the left
+               thumb. The arrow keys do the same. -->
+          <div class="pad">
             <button type="button" class="btn walk walk--left" id="walk-left" aria-label="Walk left">
               <span class="walk__icon" id="walk-left-icon"></span>
             </button>
-            <button type="button" class="btn action" id="action" data-mode="cast">Cast</button>
             <button
               type="button"
               class="btn walk walk--right"
@@ -76,49 +93,44 @@
               <span class="walk__icon" id="walk-right-icon"></span>
             </button>
           </div>
-        </section>
 
-        <div class="side">
-          <section class="panel" aria-labelledby="dock-heading">
-            <div class="panel__head">
-              <h2 id="dock-heading">At the dock</h2>
-              <p class="basket" id="basket">Bucket: empty</p>
-            </div>
+          <section class="notes" aria-labelledby="dock-heading">
+            <h2 class="sr-only" id="dock-heading">At the dock</h2>
+            <p class="basket" id="basket">Bucket: empty</p>
             <p class="queue" id="queue">Customers: nobody yet</p>
-            <p class="how">Stand at the stall to sell them fish from the bucket.</p>
             <p class="bests" id="bests" hidden></p>
-          </section>
-
-          <section class="panel" aria-labelledby="shop-heading">
-            <h2 id="shop-heading">Shop</h2>
-            <div class="shop">
-              <article class="item" id="item-stall">
-                <span class="item__icon" id="icon-stall"></span>
-                <h3>Fish Stall</h3>
-                <p class="item__about">More customers. Some pay 6 coins for 2 minnows.</p>
-                <button type="button" class="btn buy" id="buy-stall"></button>
-                <p class="item__owned" id="owned-stall" hidden>Yours!</p>
-              </article>
-              <article class="item" id="item-rod">
-                <span class="item__icon" id="icon-rod"></span>
-                <h3>Longer Rod</h3>
-                <p class="item__about">Reach the deep spot. Buttonfish sell for 3 coins!</p>
-                <button type="button" class="btn buy" id="buy-rod"></button>
-                <p class="item__owned" id="owned-rod" hidden>Yours!</p>
-              </article>
+            <div class="foot">
+              <button type="button" class="plain" id="reset">Start over</button>
             </div>
           </section>
-        </div>
-      </main>
 
-      <footer class="foot">
-        <button type="button" class="plain" id="reset">Start over</button>
+          <!-- The load on the line during a fight. Screen readers hear the same
+               news as words: pulling, calm, snapped. -->
+          <div class="meter" id="meter" aria-hidden="true" data-line="none" data-level="low">
+            <div class="meter__fill" id="meter-fill"></div>
+            <div class="meter__zone"><span>Snap!</span></div>
+            <div class="meter__marker" id="meter-marker"></div>
+          </div>
+
+          <!-- The main button, under the right thumb. -->
+          <button type="button" class="btn action" id="action" data-mode="cast">Cast</button>
+        </div>
+
         <div class="confirm" id="reset-confirm" hidden>
           <p id="reset-question">Erase your coins, fish and shops?</p>
           <button type="button" class="plain" id="reset-yes">Yes, start over</button>
           <button type="button" class="plain" id="reset-no">No, keep playing</button>
         </div>
-      </footer>
+      </main>
+
+      <!-- A phone held upright: the dock is drawn for a wide screen. The game
+           still plays behind this if the player would rather not turn it. -->
+      <section class="rotate" id="rotate" aria-labelledby="rotate-heading">
+        <span class="rotate__icon" id="rotate-icon"></span>
+        <h2 id="rotate-heading">Turn sideways to play</h2>
+        <p>The dock is long. It fits a wide screen best.</p>
+        <button type="button" class="btn rotate__dismiss" id="rotate-dismiss">Play this way</button>
+      </section>
 
       <!-- Screen reader news. A bite and a pull cannot wait, so they have their own region. -->
       <p class="sr-only" id="status" role="status"></p>
