@@ -977,12 +977,14 @@ export function createScene(svg: SVGSVGElement): Scene {
     // turning to go. Until then the queue behind keeps its distance.
     const catching = (each: CustomerView): boolean =>
       each.slot === null && each.served && !each.holding;
-    const held = view.customers.some(catching) ? 1 : 0;
+    // IDs increase on arrival. A handover behind a customer never displaces them.
+    const handovers = view.customers.filter(catching);
     const last = QUEUE_X.length - 1;
     for (const each of view.customers) {
       const drawing = walkers.get(each.id);
       if (!drawing) continue;
       const staying = catching(each);
+      const held = handovers.filter((buyer) => buyer.id < each.id).length;
       const target = staying
         ? drawing.x
         : each.slot === null

@@ -85,6 +85,7 @@ const app = createApp(document, {
   release() {
     commit(release(state, clock.now()));
   },
+  explainBlockedWalk: cannotWalk,
   walk(direction) {
     const now = clock.now();
     if (direction === null) return commit(walkEnd(state, now));
@@ -208,7 +209,8 @@ function commit(next: GameState, onChange?: (next: GameState) => void): void {
 
   report(previous, next);
   // A miss needs no news of its own: the hint says what went wrong.
-  if (next.phase.kind !== previous.phase.kind) notice = null;
+  // A real bite must not clear a notice earlier than a tiddler's dunk.
+  if (next.phase.kind !== previous.phase.kind && next.phase.kind !== 'biting') notice = null;
   onChange?.(next);
 
   const snapshot = JSON.stringify(toSave(next));
@@ -238,10 +240,11 @@ function render(): void {
   speak(hint);
 }
 
-/** What cannot wait for a polite moment: the bite, and each pull. */
+/** A bite, pull or tight line needs an immediate response. */
 function urgentNews(hint: Hint): string {
   if (state.phase.kind === 'biting') return 'A bite! Hook it!';
   if (hint.id === 'pull') return 'Pulling! Let go!';
+  if (hint.id === 'tight') return hint.text;
   return '';
 }
 
@@ -261,7 +264,7 @@ function speak(hint: Hint): void {
     if (spoken.id === 'missed' && hint.id === 'missed-wait') {
       // The miss has been said. A cast straight after it is only a new wait.
       parts.push(hintFor({ ...state, lastOutcome: null }, clock.now()).text);
-    } else if (spoken.id === 'pull' && hint.id === 'fight') {
+    } else if ((spoken.id === 'pull' || spoken.id === 'tight') && hint.id === 'fight') {
       // The pull is over. One word, not the whole lesson again.
       parts.push('Calm. Reel!');
     } else if (hint.id === 'carry' && spoken.id === 'caught') {
@@ -269,7 +272,7 @@ function speak(hint: Hint): void {
     } else if (hint.id === 'caught') {
       // The catch is already in the news. Say only where it goes.
       parts.push('Take it to the bucket.');
-    } else if (hint.id !== 'hook' && hint.id !== 'pull' && !settling) {
+    } else if (hint.id !== 'hook' && hint.id !== 'pull' && hint.id !== 'tight' && !settling) {
       // The bite and the pull were alerts.
       parts.push(hint.text);
     }

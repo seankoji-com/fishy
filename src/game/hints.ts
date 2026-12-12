@@ -3,6 +3,7 @@
  * thing to do, so a child can play without being coached.
  */
 import {
+  HOOK_SETTLE_MS,
   basketCount,
   canBuy,
   castLevel,
@@ -21,6 +22,7 @@ export type HintId =
   | 'wait'
   | 'missed-wait'
   | 'fight'
+  | 'tight'
   | 'pull'
   | 'missed'
   | 'buy'
@@ -41,6 +43,8 @@ export interface Hint {
 
 /** How long the news of a miss stays up before the next instruction replaces it. */
 export const MISS_NOTICE_MS = 2500;
+/** Give the same warning as the pink zone of the tension meter. */
+export const TENSION_WARNING = 0.7;
 /** How long "Got one!" leads the hint after a catch. */
 export const CATCH_NOTICE_MS = 2600;
 
@@ -89,7 +93,9 @@ export function hintFor(state: GameState, now: number): Hint {
   const phase = state.phase;
 
   if (phase.kind === 'fighting') {
-    if (fightAt(phase, now).pulling) return PULLING;
+    const fight = fightAt(phase, now);
+    if (fight.pulling) return PULLING;
+    if (fight.tension >= TENSION_WARNING) return { id: 'tight', text: 'Line tight! Let go!' };
     return beginner ? FIRST_FIGHT : FIGHT_ON;
   }
   if (phase.kind === 'biting') {
@@ -98,7 +104,8 @@ export function hintFor(state: GameState, now: number): Hint {
   }
   if (phase.kind === 'waiting') {
     // A cast straight after a miss keeps the news on screen for a moment.
-    if (missed) return { id: 'missed-wait', text: missText(missed) };
+    if (missed && now - phase.castAt < HOOK_SETTLE_MS)
+      return { id: 'missed-wait', text: missText(missed) };
     if (beginner) return FIRST_WAIT;
     // For the first few casts the hint names what is in the circle. After
     // that the player tells a boot from a fish without being told.

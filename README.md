@@ -24,7 +24,7 @@ The dock has three places. The cat fishes from the edge, over the water on the r
 
    About one cast in sixteen ends with no bite at all ("Nothing's biting. Cast again.").
 
-4. Fight the fish. Hold **Hold to reel** to pull it towards the dock. Holding loads the line, and the tension meter under the scene shows how much. Every second or two the fish pulls. The cat strains, the water says "Pulling!" and the button turns pink. Let go until it stops, then hold again. If the meter fills, the line snaps. If you leave the fish alone too long, it swims away.
+4. Hold the reel button to pull the fish towards the dock. Let go when the fish pulls or you see "Line tight!" A heavy Buttonfish can strain the line even in calm water. Wait for "Hold to reel" before you pull again. If the tension meter fills, the line snaps. If you wait too long, the fish swims away.
 5. Reel the fish all the way in and the cat holds it up, with its length lettered beside it, such as "Minnow" and "7 cm!". The dock keeps your biggest minnow and your biggest Buttonfish, and a bigger one gets a "New best!".
 6. Carry the fish to the bucket. Hold the left arrow, on the page or on the keyboard, or tap the bucket. The cat carries one fish at a time and cannot cast with a fish in its paw. At the bucket the main button says **Put in bucket**.
 7. Customers walk in from the shore and queue at the stall, two at most. The bubble over each one shows the fish they want, and the bar under the fish is their patience. Walk to the stall, and when the bucket holds what a customer wants the main button says **Sell**. A minnow sells for 2 coins and a Buttonfish for 3, whatever their size. A customer nobody serves gives up after about 25 seconds and walks off. That costs nothing, and another one comes.

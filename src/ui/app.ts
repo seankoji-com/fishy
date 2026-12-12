@@ -5,7 +5,7 @@
  * reel, Put in bucket, Sell). `update` is safe to call every frame; it only
  * touches the DOM where something has changed.
  */
-import { THING_NAME, type Hint } from '../game/hints';
+import { THING_NAME, TENSION_WARNING, type Hint } from '../game/hints';
 import {
   FIGHT_START,
   ORDERS,
@@ -27,7 +27,6 @@ import { createScene } from './scene';
 import {
   FISH_NAME,
   PLACE_NAME,
-  TENSION_WARNING,
   castProgress,
   countCoins,
   describeBasket,
@@ -48,6 +47,7 @@ export interface AppHandlers {
   release(): void;
   /** An arrow is held: walk that way. Null: the last arrow came up, so stop. */
   walk(direction: Direction | null): void;
+  explainBlockedWalk(): void;
   /** An arrow button was clicked with no press behind it: walk to the next place that way. */
   stride(direction: Direction): void;
   /** A place on the dock was tapped: walk there. */
@@ -336,6 +336,11 @@ export function createApp(root: Document, handlers: AppHandlers): App {
   const walkHolds = createWalkHolds();
 
   function walkDown(source: string, direction: Direction): void {
+    const arrow = walkButtons.find((each) => each.direction === direction);
+    if (arrow?.button.getAttribute('aria-disabled') === 'true') {
+      handlers.explainBlockedWalk();
+      return;
+    }
     walkHolds.begin(source, direction);
     handlers.walk(direction);
   }
@@ -647,7 +652,7 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       setAttr('scene', sceneArt, 'data-pose', view.pose);
 
       // A bite or a pull is not hidden behind a notice.
-      const urgentHint = current.id === 'hook' || current.id === 'pull';
+      const urgentHint = current.id === 'hook' || current.id === 'pull' || current.id === 'tight';
       const showNotice = notice !== null && !urgentHint;
       setText('hint', hint, showNotice ? notice : current.text);
       setAttr('hint', hint, 'data-hint', showNotice ? 'notice' : current.id);
@@ -660,7 +665,11 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       setText(
         'action',
         action,
-        fight?.pulling ? (fight.holding ? 'Let go!' : 'Wait…') : actionLabel(shown),
+        fight && (fight.pulling || current.id === 'tight')
+          ? fight.holding
+            ? 'Let go!'
+            : 'Wait…'
+          : actionLabel(shown),
       );
       setDisabled('action', action, !shown.ready);
       setAttr('action', action, 'data-held', String(fight?.holding ?? false));

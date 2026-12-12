@@ -1979,8 +1979,12 @@ async function boundaries(browser, url) {
   );
 
   // 11. The cat reaches the bucket between two frames.
+  await page.keyboard.down('ArrowRight');
   await p.click('#go-bucket'); // 1200 ms away
-  await play(1150);
+  await play(640);
+  await page.keyboard.up('ArrowRight');
+  check((await look()).walking, 'releasing an unavailable arrow preserves the tapped destination');
+  await play(510);
   seen = await look();
   check(
     seen.walking && seen.mode === 'go' && seen.notReady,
@@ -2934,6 +2938,67 @@ async function extras(browser, url) {
   await blocked.close();
 }
 
+async function tightLineAndQueue(browser, url) {
+  const save = { ...SEASONED, hasRod: true, spot: 'deep', basket: { minnow: 1, buttonfish: 1 } };
+  const { page, context, errors } = await openHandDriven(browser, url, {
+    viewport: TABLET,
+    save,
+    seed: 3,
+  });
+  const p = player(page, 'handover');
+  await p.play(100);
+  await p.walkTo('stall');
+  await p.until({ waiting: 2 });
+  const positions = () =>
+    page
+      .locator('[data-customer]')
+      .evaluateAll((nodes) =>
+        Object.fromEntries(
+          nodes.map((node) => [node.dataset.order, node.transform.baseVal.getItem(0).matrix.e]),
+        ),
+      );
+  const before = await positions();
+  check(before.minnow > before.buttonfish, 'the Buttonfish buyer is second in line');
+  await p.tap();
+  await p.play(430);
+  const after = await positions();
+  await p.shot('second-buyer');
+  check(
+    (await p.look()).coins === 3 &&
+      after.minnow === before.minnow &&
+      after.buttonfish === before.buttonfish,
+    'both buyers keep their places during a handover to the second customer',
+  );
+  await p.walkTo('edge');
+  await p.rolls(0, 0, 0, 0);
+  await p.tap();
+  await p.play(800);
+  await page.keyboard.press('ArrowLeft');
+  await p.until({ line: 'biting' });
+  check(
+    (await p.look()).hint === 'Finish this cast first.',
+    'a real bite cannot give itself away by clearing a walk notice',
+  );
+  await p.rolls(0, 0.999);
+  await p.tap();
+  await p.down();
+  await p.play(1280);
+  const tight = await p.look();
+  await p.shot('tight-line');
+  check(
+    !tight.pull &&
+      tight.tension >= 0.7 &&
+      tight.alert === 'Line tight! Let go!' &&
+      tight.hint === tight.alert,
+    'high tension warns visually and by live alert before a pull',
+  );
+  await p.up();
+  await p.play(90);
+  check((await p.look()).alert === '', 'the tension alert clears after easing off');
+  check(errors.length === 0, 'no errors during handover or tension warning');
+  await context.close();
+}
+
 await mkdir(shots, { recursive: true });
 const server = await serve();
 const address = server.address();
@@ -2943,6 +3008,7 @@ const browser = await chromium.launch({
 });
 
 try {
+  await tightLineAndQueue(browser, url);
   // The two purchase routes: by mouse on the desktop, by finger on the tablet.
   await stallFirst(browser, url, DESKTOP, 'desktop', {}, 'mouse');
   await rodFirst(browser, url, DESKTOP, 'desktop', {}, 'mouse');

@@ -34,8 +34,6 @@ import type { CatPose, Mood } from './art';
 export const CAUGHT_SHOW_MS = 2600;
 /** How long the broken line and "Snap!" stay up after the line breaks. */
 export const SNAP_SHOW_MS = 1400;
-/** From this much tension the meter and the button warn the player. */
-export const TENSION_WARNING = 0.7;
 /** How long the catch takes to pop up into the cat's paw. */
 export const LIFT_MS = 350;
 /** One step of the cat's walk. */

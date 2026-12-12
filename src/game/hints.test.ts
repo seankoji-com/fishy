@@ -176,6 +176,23 @@ describe('hints', () => {
     expect(hintFor(again, missedAt + MISS_NOTICE_MS)).toBe(WATCHING);
   });
 
+  it('clears retry feedback before either a real bite or a false dunk', () => {
+    const missed = hook(cast(seasoned(), 0, low), 500, low);
+    const real = cast(missed, 500, low);
+    const fake = cast(missed, 500, castDice('minnow', [['tiddler', 0.9]]));
+    const bite = waitingPhase(real).biteAt;
+    const dunk = waitingPhase(fake).visitors[0]?.dip?.from ?? 0;
+    expect(dunk).toBeGreaterThan(500);
+    for (const [castState, at] of [
+      [real, bite],
+      [fake, dunk],
+    ] as const) {
+      expect(at - 500).toBeLessThan(MISS_NOTICE_MS);
+      expect(hintFor(tick(castState, at - 1), at - 1)).toBe(WATCHING);
+      expect(hintFor(tick(castState, at), at)).toBe(WATCHING);
+    }
+  });
+
   it('calls the cat to the stall when a customer can be served', () => {
     const stocked = fresh({ basket: { minnow: 1, buttonfish: 0 } });
     // Fish in the bucket and nobody to sell to: keep fishing.
