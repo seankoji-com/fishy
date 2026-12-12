@@ -77,9 +77,24 @@ function storedSnapshot() {
   }
 }
 let stored = storedSnapshot();
-// A background clock or a departing tab must not overwrite a replacement save.
+const changed = document.querySelector<HTMLDialogElement>('#save-changed')!;
+changed.oncancel = (event) => event.preventDefault();
+changed.querySelector('button')!.onclick = () => window.location.reload();
+// Keep a stale tab from overwriting newer progress or continuing without saving.
+function saveChanged() {
+  if (changed.open || storedSnapshot() === stored) return;
+  changed.showModal();
+  clock.pause();
+  yardClock.pause();
+  sound.pause(true);
+}
+window.addEventListener('storage', (event) => {
+  if (event.key === SAVE_KEY || event.key === null) saveChanged();
+});
+window.addEventListener('pageshow', saveChanged);
 function persist(next: GameState, snapshot: string) {
-  if (storedSnapshot() === stored && saveGame(storage, next)) stored = snapshot;
+  saveChanged();
+  if (!changed.open && saveGame(storage, next)) stored = snapshot;
 }
 let notice: { text: string; until: number } | null = null;
 
@@ -242,7 +257,7 @@ function report(previous: GameState, next: GameState): void {
  * only if the state really changed, before the redraw.
  */
 function commit(next: GameState, onChange?: (next: GameState) => void): void {
-  if (next === state) return;
+  if (changed.open || next === state) return;
   const previous = state;
   state = next;
 
@@ -398,6 +413,7 @@ function pause() {
 document.querySelector('#pause')!.addEventListener('click', pause);
 document.addEventListener('keydown', (event) => {
   if (
+    changed.open ||
     event.repeat ||
     event.ctrlKey ||
     event.metaKey ||
@@ -417,7 +433,7 @@ guide.addEventListener('close', () => {
 });
 
 function frame(): void {
-  if (document.hidden || guide.open) {
+  if (document.hidden || guide.open || changed.open) {
     looping = false;
     return;
   }
@@ -446,6 +462,7 @@ function startLoop(): void {
 }
 
 document.addEventListener('visibilitychange', () => {
+  if (changed.open) return;
   if (document.hidden) {
     // Nobody is holding a button on a page nobody can see.
     app.letGo();
@@ -462,7 +479,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 window.addEventListener('pagehide', () => {
-  if (state.dayEndsAt !== null) {
+  if (!changed.open && state.dayEndsAt !== null && storedSnapshot() === stored) {
     const now = clock.now();
     const current = tick(state, now);
     const final = {

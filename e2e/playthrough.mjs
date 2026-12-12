@@ -3539,6 +3539,35 @@ async function specialCatches(browser, url) {
   check(!royal.errors.length && !pair.errors.length, 'special catches have no page errors');
   await royal.context.close();
 }
+async function twoTabs(browser, url) {
+  const { context, page, errors } = await openHandDriven(browser, url, {
+    viewport: PHONE_SMALLEST,
+    home: true,
+    save: { ...SEASONED, coins: 14 },
+  });
+  const other = await context.newPage();
+  await other.goto(url);
+  await other.locator('#upgrade').click();
+  await page.locator('#save-changed').waitFor({ state: 'visible', timeout: 5000 });
+  await other.close();
+  await page.keyboard.press('Escape');
+  check(
+    await page.locator('#save-changed').isVisible(),
+    'a stale tab stops play instead of silently losing progress',
+  );
+  await page.screenshot({ path: join(shots, 'save-changed.png') });
+  await Promise.all([page.waitForEvent('load'), page.locator('#save-changed button').click()]);
+  await page.locator('#upgrades').click();
+  await page.locator('[data-buy="barn"]').click();
+  await page.reload();
+  check(
+    (await page.locator('[data-barn]').isVisible()) &&
+      (await page.locator('#upgrades').textContent()).includes('0 coins'),
+    'reloading restores the other tab’s house and saves new purchases',
+  );
+  check(!errors.length, 'no save conflict errors');
+  await context.close();
+}
 async function eggDinner(browser, url) {
   const { context, page, errors } = await openHandDriven(browser, url, {
     viewport: PHONE_SMALLEST,
@@ -3768,6 +3797,7 @@ const browser = await chromium.launch({
 });
 
 try {
+  await twoTabs(browser, url);
   await eggDinner(browser, url);
   await diveAndCook(browser, url);
   await specialCatches(browser, url);
