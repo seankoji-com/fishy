@@ -517,7 +517,11 @@ export function createApp(root: Document, handlers: AppHandlers): App {
   spots.near.button.addEventListener('click', () => handlers.spot('near'));
   spots.deep.button.addEventListener('click', () => handlers.spot('deep'));
   for (const place of PLACES) {
-    places[place].button.addEventListener('click', () => handlers.go(place));
+    places[place].button.addEventListener('click', () => {
+      // A destination takes over from held arrows, even after reaching the dock end.
+      if (walkHolds.endWhere(() => true)) showWalkHeld();
+      handlers.go(place);
+    });
   }
 
   function closeConfirm(): void {

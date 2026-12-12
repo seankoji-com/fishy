@@ -2140,6 +2140,31 @@ async function boundaries(browser, url) {
   await page.evaluate(() => document.querySelector('#walk-left').click());
   await p.until({ place: 'stall' }, 3000);
   check(true, 'and on the left arrow, one place at a time');
+  await p.walkTo('bucket');
+  await page.keyboard.down('ArrowRight');
+  await p.until({ place: 'edge' }, 3000);
+  await p.click('#go-bucket');
+  await play(640);
+  await page.keyboard.up('ArrowRight');
+  await play(700);
+  check(
+    (await look()).place === 'bucket',
+    'a hold that reached the edge cannot cancel a later tap',
+  );
+
+  await page.keyboard.down('ArrowLeft');
+  await play(400);
+  await p.click('#go-edge');
+  await play(100);
+  await page.keyboard.up('ArrowLeft');
+  await play(700);
+  seen = await look();
+  check(seen.walking && seen.x > 46, 'a destination also takes over from an active walk');
+  await page.keyboard.down('ArrowLeft');
+  await play(200);
+  check((await look()).x < seen.x, 'a fresh arrow press can turn the cat around');
+  await page.keyboard.up('ArrowLeft');
+  await p.walkTo('stall');
   await page.evaluate(() => document.querySelector('#go-edge').click());
   await p.until({ place: 'edge' }, 4000);
   check(
