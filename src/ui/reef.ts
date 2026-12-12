@@ -18,7 +18,7 @@ export function reefArt() {
     'M-5 0 Q-4 -15 -12 -15 Q-26 -18 -23 -31 Q-21 -35 -18 -31 Q-17 -21 -7 -22 L-8 -43 Q-4 -48 -2 -43 L0 -33 Q7 -34 6 -46 Q10 -51 12 -46 Q15 -30 1 -27 L3 -16 Q14 -17 16 -31 Q22 -36 22 -28 Q21 -14 7 -10 L6 0Z';
   const horse =
     'M-7 -10 Q-12 -19 -4 -23 L-6 -30 L1 -26 L6 -30 L7 -24 Q14 -22 12 -15 L21 -14 L20 -9 L9 -10 Q2 -8 7 0 Q14 13 0 17 Q-11 20 -10 11 Q-9 5 -3 9 Q-7 15 1 12 Q5 9 -2 4 Q-8 1 -7 -5 L-14 -2 L-13 -12Z';
-  const sand = 'M-12 -9 Q30 -26 84 -12 T180 -15 Q235 -31 289 -6 L290 35 H-12Z';
+  const sand = 'M-26 6 Q30 -26 84 -12 T180 -15 Q235 -31 289 6 Q305 30 116 28 Q-15 29 -26 6Z';
   return `<g data-reef>
  ${[12, 78, 218].map((x, i) => `<g transform="translate(${x} -10) scale(${[1.15, 0.55, 0.76][i]})"><g data-current>${paint(kelp, COLOUR.minnow, '<path d="M0 -3 Q2 -17 1 -31"/>')}</g></g>`).join('')}
  <g data-unlock="1">${paint(coral, COLOUR.pinkSoft, '', 'translate(47 -12)')}${paint(coral, COLOUR.orange, '', 'translate(246 -11) scale(.65)')}</g>
@@ -41,7 +41,10 @@ export function reefArt() {
 
 export function animateReef(svg: SVGSVGElement, base: number, depth: number) {
   const root = svg.querySelector('[data-reef]')!;
-  root.setAttribute('transform', `translate(0 ${base}) scale(${Math.min(1, depth / 124)})`);
+  root.setAttribute(
+    'transform',
+    `translate(219 ${base - 49}) scale(${Math.min(0.76, depth / 190)})`,
+  );
   const unlocks = root.querySelectorAll('[data-unlock]');
   const kelp = root.querySelectorAll('[data-current]');
   const bubbles = root.querySelectorAll('[data-bubble]');

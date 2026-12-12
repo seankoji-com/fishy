@@ -1,10 +1,11 @@
 /**
- * The page around the scene: coins, hint, tension meter, the one main button
- * (Cast, Hook, Hold to reel, Put in bucket, Sell), the arrows that walk the
- * cat, the dock and the shop. `update` is safe to call every frame; it only
+ * The page round the scene, laid over its edges: coins, hint and shop along
+ * the top, and along the bottom the arrows that walk the cat, the notes about
+ * the dock, the tension meter and the one main button (Cast, Hook, Hold to
+ * reel, Put in bucket, Sell). `update` is safe to call every frame; it only
  * touches the DOM where something has changed.
  */
-import type { Hint } from '../game/hints';
+import { THING_NAME, type Hint } from '../game/hints';
 import {
   FIGHT_START,
   ORDERS,
@@ -20,14 +21,13 @@ import {
   type ShownAction,
   type SpotId,
 } from '../game/rules';
-import { arrow, buttonfish, coin, icon, minnow, rodIcon, stallIcon } from './art';
+import { arrow, buttonfish, coin, icon, minnow, rodIcon, stallIcon, turnIcon } from './art';
 import { createPresses, createWalkHolds, type Direction } from './presses';
 import { createScene } from './scene';
 import {
   FISH_NAME,
   PLACE_NAME,
   TENSION_WARNING,
-  approachProgress,
   castProgress,
   countCoins,
   describeBasket,
@@ -35,8 +35,10 @@ import {
   describeQueue,
   fightView,
   sceneView,
+  visitorView,
   type CustomerView,
   type SceneView,
+  type VisitorView,
 } from './view';
 
 export interface AppHandlers {
@@ -69,8 +71,6 @@ export interface App {
    * An empty message clears it, so the same words can be said again later.
    */
   alert(message: string): void;
-  /** Bring the dock back into view, for when the player was down in the shop. */
-  showScene(): void;
 }
 
 const NBSP = String.fromCharCode(160);
@@ -100,15 +100,32 @@ function whereabouts(view: SceneView): string {
   return 'on the dock';
 }
 
-function describeScene(view: SceneView): string {
+/** What is in the circle round the bobber, in words. */
+function describeVisitor(visitor: VisitorView | null): string {
+  if (!visitor) return '';
+  if (visitor.kind === 'fish') return ' A fish is in the circle.';
+  if (visitor.kind === 'tiddler') return ' A tiny fish is in the circle.';
+  return ` A ${THING_NAME[visitor.kind]} is in the circle. It is not a fish.`;
+}
+
+function describeScene(view: SceneView, visitor: VisitorView | null): string {
   const queue = view.customers.some((each) => each.slot !== null)
     ? ` ${describeQueue(view.customers)}`
     : '';
   switch (view.line) {
     case 'casting':
     case 'waiting':
+    case 'bump':
     case 'nibble':
-      return `The cat is fishing at the ${view.spot} spot.${queue}`;
+      return `The cat is fishing at the ${view.spot} spot.${describeVisitor(visitor)}${queue}`;
+    case 'dunk':
+      return 'A tiny fish pulls the bobber under. It is too small to keep.';
+    case 'snagged':
+      return `The cat has hooked a ${THING_NAME[view.snag ?? 'leaf']}, not a fish.`;
+    case 'released':
+      return view.thrownBack?.what === 'tiddler'
+        ? 'The cat lets a tiny fish go.'
+        : 'The cat throws it back.';
     case 'biting':
       return 'The bobber goes right under. A fish is biting!';
     case 'fighting':
@@ -222,6 +239,14 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     true,
   );
   need<HTMLElement>(root, '#walk-right-icon').innerHTML = icon(arrow(), '-13 -13 26 26');
+  need<HTMLElement>(root, '#rotate-icon').innerHTML = icon(turnIcon(), '-50 -36 100 72');
+
+  // A phone held upright is asked to turn. The player can put the note away
+  // and play as it is: hand the focus to the main button when they do.
+  need<HTMLButtonElement>(root, '#rotate-dismiss').addEventListener('click', () => {
+    root.body.classList.add('plays-upright');
+    need<HTMLButtonElement>(root, '#action').focus({ preventScroll: true });
+  });
 
   // Remember what was last written, so a frame that changes nothing costs
   // nothing.
@@ -490,11 +515,6 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     places[place].button.addEventListener('click', () => handlers.go(place));
   }
 
-  function showScene(): void {
-    if (sceneArt.getBoundingClientRect().top >= 0) return;
-    window.scrollTo({ top: 0, behavior: reducedMotion.matches ? 'auto' : 'smooth' });
-  }
-
   function closeConfirm(): void {
     confirm.hidden = true;
     reset.hidden = false;
@@ -510,9 +530,8 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     handlers.reset();
     confirm.hidden = true;
     reset.hidden = false;
-    // A new game starts at the dock: hand the focus to Cast and show the cat.
+    // A new game starts at the edge of the dock: hand the focus to Cast.
     action.focus({ preventScroll: true });
-    showScene();
   });
 
   let gainTimer: number | undefined;
@@ -616,16 +635,12 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       const calm = reducedMotion.matches;
       const view = sceneView(state, now);
       const fight = fightView(state, now, calm);
+      const visitor = visitorView(state, now, calm);
       scene.update(view);
-      scene.frame(view, {
-        approach: approachProgress(state, now, calm),
-        cast: castProgress(state, now, calm),
-        fight,
-        now,
-        calm,
-      });
-      setAttr('scene', sceneArt, 'aria-label', describeScene(view));
+      scene.frame(view, { visitor, cast: castProgress(state, now, calm), fight, now, calm });
+      setAttr('scene', sceneArt, 'aria-label', describeScene(view, visitor));
       setAttr('scene', sceneArt, 'data-line', view.line);
+      setAttr('scene', sceneArt, 'data-visitor', visitor?.kind ?? 'none');
       setAttr('scene', sceneArt, 'data-place', view.place ?? 'between');
       setAttr('scene', sceneArt, 'data-walking', String(view.walking));
       setAttr('scene', sceneArt, 'data-carrying', view.held ?? 'none');
@@ -752,7 +767,5 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     alert(message) {
       if (urgent.textContent !== message) urgent.textContent = message;
     },
-
-    showScene,
   };
 }

@@ -3,6 +3,7 @@
  */
 import {
   PATIENCE_MS,
+  MAX_VISITORS,
   PLACE_X,
   WALK_SPEED,
   catX,
@@ -16,10 +17,12 @@ import {
   tick,
   walkTo,
   type Customer,
+  type FishId,
   type GameState,
   type OrderId,
   type PlaceId,
   type Rng,
+  type VisitorKind,
 } from './rules';
 
 /** A fixed random source: no nibbles, the shortest waits, the smallest fish. */
@@ -31,6 +34,30 @@ export const half: Rng = () => 0.5;
 export function rolls(...values: number[]): Rng {
   let next = 0;
   return () => values[Math.min(next++, values.length - 1)] ?? 0;
+}
+
+/** Where each kind of visitor falls in `VISITOR_MIX`. */
+const KIND_ROLL: Readonly<Record<VisitorKind, number>> = { fish: 0.1, tiddler: 0.4, thing: 0.8 };
+
+/**
+ * Dice for one cast by a player past the first few catches, that bring the
+ * given visitors and then a bite, or no bite at all. `variety` picks which
+ * thing drifts in, whether a tiddler pulls the bobber under (0.6 and up) and
+ * whether a fish sniffs the bait (0.5 and up). Every visit and every gap is
+ * the shortest there is. The rolls after the cast (the size of the fish and
+ * its pulls) are all 0.
+ */
+export function castDice(
+  fish: FishId,
+  visitors: ReadonlyArray<readonly [kind: VisitorKind, variety?: number]>,
+  bites = true,
+): Rng {
+  const most = MAX_VISITORS[fish];
+  if (visitors.length > most) throw new Error(`a ${fish} cast has ${most} visitors at most`);
+  const values = [(visitors.length + 0.5) / (most + 1), 0];
+  for (const [kind, variety = 0] of visitors) values.push(KIND_ROLL[kind], variety, 0, 0);
+  values.push(bites ? 0 : 0.99, 0);
+  return rolls(...values);
 }
 
 /** A seeded random source (mulberry32), for tests that play many games. */

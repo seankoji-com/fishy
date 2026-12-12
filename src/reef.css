@@ -1,3 +1,27 @@
+.corner {
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 8px;
+  align-items: center;
+}
+.purse {
+  grid-column: 1/-1;
+  justify-self: start;
+  background: var(--paper);
+  box-shadow: 0 0 0 3px var(--paper);
+  border-radius: 8px;
+}
+#pause {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 44px;
+  font-size: 16px;
+}
+.hint-box {
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
 #action[data-mode='reel']::before {
   background:
     linear-gradient(to right, var(--wash) var(--landed, 0%), transparent 0),
@@ -10,6 +34,11 @@
   background: linear-gradient(transparent 54%, var(--mint) 54% 94%, transparent 94%);
   transform: rotate(-1deg);
   margin-inline: auto;
+  text-shadow:
+    0 2px var(--paper),
+    2px 0 var(--paper),
+    -2px 0 var(--paper),
+    0 -2px var(--paper);
 }
 
 #pause,
@@ -33,6 +62,19 @@
   border-radius: 12px 22px 15px 24px;
   background: var(--paper);
   padding: 22px;
+}
+@media (max-width: 900px) {
+  #pause {
+    font-size: 0;
+    min-width: 44px;
+  }
+  #pause::before {
+    content: 'Ⅱ';
+    font-size: 18px;
+  }
+  .corner {
+    column-gap: 2px;
+  }
 }
 #guide::backdrop {
   background: rgb(20 42 59 / 48%);
@@ -61,15 +103,4 @@ body:has(#guide[open]) .page * {
 }
 #sound:active {
   transform: translateY(2px);
-}
-@media (max-width: 660px) {
-  .top {
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-  #reef-goal {
-    order: 5;
-    flex-basis: 100%;
-    background: none;
-  }
 }

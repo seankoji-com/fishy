@@ -10,7 +10,23 @@
   --orange: #ffc772;
   --hand: 'Gochi Hand', 'Comic Sans MS', 'Chalkboard SE', 'Comic Neue', cursive;
   --line: 2.6px;
+  /* The height of the screen, without the part a phone's address bar hides. */
+  --vh: 100vh;
+  /* How many pixels one unit of the drawing takes. The drawing is 640 by 400
+     units and is as big as fits the screen. Everything round it is sized
+     from this too, so the page keeps its proportions from a phone on its
+     side to a big monitor. */
+  --u: min(calc(100vw / 640), calc(var(--vh) / 400));
+  --gap: clamp(6px, calc(var(--u) * 6), 14px);
+  /* Lettering round the drawing: never under 14px. */
+  --text: clamp(14px, calc(var(--u) * 11), 23px);
   color-scheme: light;
+}
+
+@supports (height: 100dvh) {
+  :root {
+    --vh: 100dvh;
+  }
 }
 
 *,
@@ -28,8 +44,16 @@ html {
   text-size-adjust: 100%;
 }
 
+html,
+body {
+  height: 100%;
+}
+
 body {
   margin: 0;
+  /* The game is one screen. Nothing scrolls. */
+  overflow: hidden;
+  overscroll-behavior: none;
   background: var(--paper);
   color: var(--ink);
   font-family: var(--hand);
@@ -58,14 +82,13 @@ p {
 }
 
 .page {
-  max-width: 1400px;
-  margin: 0 auto;
-  padding: 6px 12px 20px;
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
 }
 
 /* A swipe of highlighter under a line of lettering. */
 .title,
-.panel h2,
 .hint {
   background-image: linear-gradient(
     transparent 52%,
@@ -78,19 +101,19 @@ p {
 }
 
 /* ------------------------------------------------------------------ */
-/* Top bar                                                             */
+/* Top: title and coins, the hint, the shop                            */
 /* ------------------------------------------------------------------ */
 
-.top {
+.corner {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 2px 2px 6px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  flex: none;
 }
 
 .title {
-  font-size: 32px;
+  font-size: clamp(20px, calc(var(--u) * 19), 40px);
   line-height: 1.1;
   padding: 0 8px 0 2px;
   --swipe: var(--pink);
@@ -101,13 +124,14 @@ p {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 26px;
+  font-size: clamp(18px, calc(var(--u) * 15), 32px);
   line-height: 1.1;
+  white-space: nowrap;
 }
 
 .purse__icon {
   display: inline-flex;
-  font-size: 22px;
+  font-size: 0.85em;
 }
 
 .purse__count {
@@ -117,10 +141,9 @@ p {
 
 .purse__gain {
   position: absolute;
-  right: 100%;
+  left: 100%;
   top: 0;
-  margin-right: 12px;
-  font-size: 26px;
+  margin-left: 12px;
   opacity: 0;
   pointer-events: none;
   white-space: nowrap;
@@ -150,42 +173,53 @@ p {
 }
 
 /* ------------------------------------------------------------------ */
-/* Layout                                                              */
+/* Layout: the drawing fills the screen, and the rest sits round its   */
+/* edges. Along the top: the coins, the hint and the shop, over the    */
+/* sky. Along the bottom: the arrows under the left thumb and the main */
+/* button under the right, over open water.                            */
 /* ------------------------------------------------------------------ */
 
-.layout {
-  display: grid;
-  gap: 14px;
+.game {
+  position: absolute;
+  inset: 0;
 }
 
+/* The drawing keeps its shape and is as big as fits. On a screen of another
+   shape the dock, the sky and the water carry on past its edges. */
 .stage {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.side {
+  position: absolute;
+  inset: 0;
   display: grid;
-  gap: 14px;
-  min-width: 0;
+  place-items: center;
 }
 
-@media (min-width: 900px) {
-  .page {
-    padding: 14px 24px 28px;
-  }
+.hud {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  gap: var(--gap);
+  padding: var(--gap) calc(var(--gap) * 1.5);
+  padding-left: max(calc(var(--gap) * 1.5), env(safe-area-inset-left));
+  padding-right: max(calc(var(--gap) * 1.5), env(safe-area-inset-right));
+  /* Only the things in it take a tap. The dock shows, and works, between them. */
+  pointer-events: none;
+}
 
-  .layout {
-    grid-template-columns: minmax(0, 1fr) 360px;
-    align-items: start;
-    gap: 32px;
-  }
+.hud > * {
+  pointer-events: auto;
+}
 
-  .side {
-    padding-top: 6px;
-  }
+.hud--top {
+  top: 0;
+  align-items: flex-start;
+}
+
+.hud--bottom {
+  bottom: 0;
+  align-items: flex-end;
+  padding-bottom: max(var(--gap), env(safe-area-inset-bottom));
 }
 
 /* ------------------------------------------------------------------ */
@@ -194,16 +228,17 @@ p {
 
 .scene {
   position: relative;
-  width: 100%;
-  /* Leave room under the scene for the hint and the Cast button. */
-  max-width: max(300px, calc((100vh - 300px) * 480 / 310));
-  aspect-ratio: 480 / 310;
+  flex: none;
+  width: calc(var(--u) * 640);
+  height: calc(var(--u) * 400);
 }
 
 .scene__art {
   display: block;
   width: 100%;
   height: 100%;
+  /* The dock and the water are drawn past the edges of the picture. */
+  overflow: visible;
 }
 
 .ink {
@@ -258,7 +293,7 @@ p {
 
 /* The fish by the line is the one to watch, so it shows a little more. */
 .shadow--line {
-  opacity: 0.3;
+  opacity: 0.45;
 }
 
 .drift {
@@ -290,6 +325,35 @@ p {
 .bob--nibble {
   transform: translateY(3px);
   animation: twitch 0.2s ease-in-out infinite alternate;
+}
+
+/* Something drifting past knocks the bobber: a big slow wobble, still afloat. */
+.bob--bump {
+  transform: rotate(16deg);
+  animation: wobble 0.26s ease-in-out infinite alternate;
+}
+
+@keyframes wobble {
+  from {
+    transform: rotate(-20deg);
+  }
+  to {
+    transform: rotate(20deg);
+  }
+}
+
+/* A snag swings from the tip of the rod. */
+.swing {
+  animation: swing 0.42s ease-in-out infinite alternate;
+}
+
+@keyframes swing {
+  from {
+    transform: rotate(-16deg);
+  }
+  to {
+    transform: rotate(16deg);
+  }
 }
 
 /* The bite: pulled down under the water, where it is only a pale shape. */
@@ -410,40 +474,40 @@ p {
 /* Each button covers its ring and the words under it, so a tap on "deep"
    counts as a tap on the deep spot. */
 .spot--near {
-  left: 72%;
-  top: 66%;
-  width: 14.5%;
-  height: 17.5%;
+  left: 71%;
+  top: 65.5%;
+  width: 11.5%;
+  height: 11%;
 }
 
 .spot--deep {
-  left: 82.5%;
-  top: 75.5%;
-  width: 17.5%;
-  height: 24%;
+  left: 83%;
+  top: 69%;
+  width: 13%;
+  height: 16.5%;
 }
 
 /* The places on the dock: the stall, the bucket and the edge. A tap on one
    walks the cat there. */
 .place--stall {
-  left: 17.5%;
-  top: 2%;
-  width: 25.5%;
-  height: 51%;
+  left: 15.5%;
+  top: 19%;
+  width: 21%;
+  height: 40%;
 }
 
 .place--bucket {
-  left: 43.5%;
-  top: 22%;
-  width: 10.5%;
-  height: 31%;
+  left: 40.5%;
+  top: 36%;
+  width: 10%;
+  height: 23%;
 }
 
 .place--edge {
-  left: 54.5%;
-  top: 8%;
-  width: 16.5%;
-  height: 45%;
+  left: 51.5%;
+  top: 24%;
+  width: 15.5%;
+  height: 35%;
 }
 
 .spot[aria-disabled='true'] {
@@ -466,33 +530,23 @@ p {
 /* ------------------------------------------------------------------ */
 
 .hint-box {
+  flex: 1;
+  min-width: 0;
   display: flex;
-  align-items: center;
   justify-content: center;
-  min-height: 34px;
   padding: 0 6px;
   text-align: center;
+  /* Words only: a tap on them goes through to the dock. */
+  pointer-events: none;
 }
 
 /* Each line of a hint that wraps gets its own swipe of highlighter. */
 .hint {
   padding: 0 8px;
-  font-size: 27px;
-  line-height: 34px;
+  font-size: clamp(16px, calc(var(--u) * 15), 34px);
+  line-height: 1.25;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
-}
-
-/* On a narrow screen the longer hints take two lines. Keep room for both, so
-   the button under the hint does not move while a finger is on it. */
-@media (max-width: 520px) {
-  .hint-box {
-    min-height: 68px;
-  }
-
-  .scene {
-    max-width: max(300px, calc((100vh - 334px) * 480 / 310));
-  }
 }
 
 .hint[data-hint='hook'],
@@ -512,9 +566,14 @@ p {
 
 .meter {
   position: relative;
-  width: min(100%, 320px);
-  height: 30px;
+  flex: none;
+  width: clamp(110px, calc(var(--u) * 105), 320px);
+  height: clamp(26px, calc(var(--u) * 19), 40px);
+  margin-bottom: clamp(4px, calc(var(--u) * 6), 14px);
   isolation: isolate;
+  /* It sits on the water, so it carries its own paper. */
+  background: var(--paper);
+  border-radius: 14px 18px 13px 17px / 16px 13px 17px 14px;
 }
 
 /* The meter shows the load on the line in a fight: the fish on it slides
@@ -577,11 +636,12 @@ p {
   top: 0;
   bottom: 0;
   right: 0;
-  width: 30%;
+  /* Wide enough for the word on the smallest meter. */
+  width: max(30%, 3.4em);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 18px;
+  font-size: clamp(14px, calc(var(--u) * 10), 20px);
   border-left: 2px dashed var(--ink);
 }
 
@@ -626,15 +686,16 @@ p {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: 52px;
+  min-height: 44px;
   margin: 0;
-  padding: 8px 18px;
+  padding: 6px 14px;
   border: 0;
   border-radius: var(--shape);
-  background: none;
+  /* Buttons sit on the drawing, so each carries its own paper. */
+  background: var(--paper);
   color: var(--ink);
   font: inherit;
-  font-size: 22px;
+  font-size: var(--text);
   line-height: 1.1;
   text-align: center;
   cursor: pointer;
@@ -693,22 +754,21 @@ p {
 }
 
 .btn__sub {
-  font-size: 17px;
+  font-size: clamp(12px, calc(var(--u) * 8.5), 17px);
 }
 
-/* The main button with an arrow on each side of it. */
-.controls {
+/* The arrows sit together in the bottom left corner, under the left thumb. */
+.pad {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  width: 100%;
+  gap: var(--gap);
+  flex: none;
 }
 
-/* The arrows: orange, round on the outside and square towards the button. */
+/* The arrows: orange, round on the outside and square towards each other. */
 .walk {
-  flex: 0 0 60px;
-  height: 68px;
+  flex: none;
+  width: clamp(52px, calc(var(--u) * 42), 92px);
+  height: clamp(48px, calc(var(--u) * 40), 86px);
   padding: 0;
   --wash: var(--orange);
   touch-action: none;
@@ -724,16 +784,16 @@ p {
 }
 
 .walk__icon .icon {
-  width: 30px;
-  height: 30px;
+  width: clamp(24px, calc(var(--u) * 19), 40px);
+  height: clamp(24px, calc(var(--u) * 19), 40px);
 }
 
 /* Cast: a blue rounded rectangle. */
 .action {
-  flex: 0 1 300px;
-  min-width: 0;
-  height: 68px;
-  font-size: 32px;
+  flex: none;
+  width: clamp(150px, calc(var(--u) * 125), 330px);
+  height: clamp(48px, calc(var(--u) * 40), 86px);
+  font-size: clamp(22px, calc(var(--u) * 20), 40px);
   --shape: 12px 20px 10px 18px / 16px 10px 20px 12px;
   --wash: var(--blue);
   /* The button is held down to reel, so a finger resting on it must not
@@ -800,7 +860,7 @@ p {
 
 /* Put in bucket: an orange bucket shape, wide at the top. */
 .action[data-mode='stow'] {
-  font-size: 27px;
+  font-size: clamp(18px, calc(var(--u) * 15), 32px);
   --shape: 6px 6px 26px 26px;
   --wash: var(--orange);
 }
@@ -818,14 +878,16 @@ p {
 /* Nothing to do here: the button names the place to walk to. It is a plain
    square-cornered sign, and it is never ready. */
 .action[data-mode='go'] {
-  font-size: 22px;
+  font-size: clamp(14px, calc(var(--u) * 12), 25px);
   --shape: 6px;
 }
 
 /* Buy: an orange leaf, round on two corners. */
 .buy {
-  width: 100%;
-  --shape: 6px 26px 6px 26px;
+  flex: none;
+  padding: 4px 12px;
+  white-space: nowrap;
+  --shape: 6px 20px 6px 20px;
   --wash: var(--orange);
 }
 
@@ -838,7 +900,7 @@ p {
   background: none;
   color: var(--ink);
   font: inherit;
-  font-size: 18px;
+  font-size: var(--text);
   text-decoration: underline;
   text-decoration-thickness: 2px;
   text-underline-offset: 4px;
@@ -847,16 +909,33 @@ p {
 }
 
 /* ------------------------------------------------------------------ */
-/* Dock and shop                                                       */
+/* The shop, the notes about the dock, and the two prompts             */
 /* ------------------------------------------------------------------ */
 
-.panel {
-  position: relative;
-  isolation: isolate;
-  padding: 8px 14px 14px;
+/* The shop: two tickets side by side in the top right corner. */
+.shop {
+  display: flex;
+  gap: var(--gap);
+  flex: none;
 }
 
-.panel::after {
+.item {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: auto auto;
+  grid-template-areas:
+    'icon name'
+    'buy buy';
+  align-items: center;
+  justify-items: center;
+  gap: 2px 6px;
+  padding: 4px 8px 6px;
+  background: var(--paper);
+  border-radius: 10px;
+}
+
+.item::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -867,34 +946,120 @@ p {
   pointer-events: none;
 }
 
-.panel h2 {
-  display: inline-block;
-  padding: 0 8px 0 2px;
-  font-size: 24px;
+.item__icon {
+  grid-area: icon;
 }
 
-.panel__head {
+.item__icon .icon {
+  width: clamp(26px, calc(var(--u) * 20), 46px);
+  height: clamp(24px, calc(var(--u) * 18), 42px);
+}
+
+.item h3 {
+  grid-area: name;
+  font-size: clamp(15px, calc(var(--u) * 12), 25px);
+  line-height: 1.05;
+  white-space: nowrap;
+}
+
+/* What each thing does is said in full on a big screen. A small one has no
+   room, and the Buy button says it aloud either way. */
+.item__about {
+  display: none;
+  grid-area: about;
+  max-width: 13em;
+  font-size: clamp(13px, calc(var(--u) * 8.5), 17px);
+  line-height: 1.15;
+  text-align: center;
+}
+
+@media (min-width: 1100px) and (min-height: 700px) {
+  .item {
+    grid-template-areas:
+      'icon name'
+      'about about'
+      'buy buy';
+  }
+
+  .item__about {
+    display: block;
+  }
+}
+
+.item .buy,
+.item__owned {
+  grid-area: buy;
+}
+
+/* Bought: a hand-lettered note, not a button. */
+.item__owned {
+  min-height: 44px;
+  padding: 4px 10px 0;
+  font-size: clamp(18px, calc(var(--u) * 15), 30px);
+  rotate: -4deg;
+  background-image: linear-gradient(
+    transparent 50%,
+    var(--mint) 50%,
+    var(--mint) 82%,
+    transparent 82%
+  );
+}
+
+/* Notes about the dock, on a slip of paper between the arrows and the main
+   button: what is in the bucket, who is waiting and the biggest fish so far. */
+.notes {
+  position: relative;
+  isolation: isolate;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-right: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 3px 10px;
+  background: var(--paper);
+  border-radius: 10px;
+  font-size: var(--text);
+  line-height: 1.15;
+}
+
+.notes::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border: 2px solid var(--ink);
+  border-radius: 10px 14px 9px 13px / 13px 9px 14px 10px;
+  filter: url(#wob-ui);
+  pointer-events: none;
+}
+
+.basket,
+.queue,
+.bests {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 2px 16px;
-  margin-bottom: 10px;
+  gap: 0 10px;
+  min-height: 1.4em;
 }
 
-.basket {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 12px;
-  min-height: 32px;
-  font-size: 22px;
-}
-
-.basket__fish {
+.basket__fish,
+.queue__order,
+.bests__fish {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  white-space: nowrap;
+}
+
+.queue__pays {
+  margin-left: 2px;
+}
+
+.queue__order > .icon:last-child {
+  width: 1.1em;
+  height: 1.1em;
 }
 
 .icon {
@@ -905,136 +1070,150 @@ p {
 }
 
 .icon--minnow {
-  width: 40px;
-  height: 20px;
+  width: 1.9em;
+  height: 0.95em;
 }
 
 .icon--buttonfish {
-  width: 40px;
-  height: 32px;
-}
-
-/* Who is waiting at the stall, and what each will pay. Two customers take two
-   lines, so the room for both is always there and the shop below stays put. */
-.queue {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  align-content: flex-start;
-  gap: 4px 14px;
-  min-height: 72px;
-  font-size: 22px;
-}
-
-.queue > * {
-  min-height: 32px;
-}
-
-.queue__order {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.queue__pays {
-  margin-left: 2px;
-}
-
-.queue__order > .icon:last-child {
-  width: 22px;
-  height: 22px;
-}
-
-.how {
-  margin-top: 6px;
-  font-size: 18px;
-}
-
-/* The biggest fish of each kind so far. */
-.bests {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 14px;
-  margin-top: 10px;
-  font-size: 20px;
-}
-
-.bests__fish {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.shop {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-  margin-top: 8px;
-}
-
-.item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  text-align: center;
-}
-
-.item__icon .icon {
-  width: 62px;
-  height: 56px;
-}
-
-.item h3 {
-  font-size: 23px;
-  line-height: 1.05;
-}
-
-.item__about {
-  flex: 1;
-  font-size: 17px;
-  line-height: 1.15;
-  margin-bottom: 6px;
-}
-
-/* Bought: a hand-lettered note, not a button. */
-.item__owned {
-  min-height: 52px;
-  padding: 8px 10px 0;
-  font-size: 28px;
-  rotate: -4deg;
-  background-image: linear-gradient(
-    transparent 50%,
-    var(--mint) 50%,
-    var(--mint) 82%,
-    transparent 82%
-  );
+  width: 1.9em;
+  height: 1.5em;
 }
 
 .foot {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 4px 12px;
-  margin-top: 14px;
 }
 
+.foot .plain {
+  min-height: 0;
+  padding: 0;
+  font-size: clamp(13px, calc(var(--u) * 9), 18px);
+}
+
+/* "Erase everything?" comes up in the middle of the screen. */
 .confirm {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 5;
+  translate: -50% -50%;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 0 8px;
-  font-size: 19px;
+  max-width: min(92vw, 26em);
+  padding: 12px 16px;
+  background: var(--paper);
+  border: var(--line) solid var(--ink);
+  border-radius: 10px 14px 9px 13px / 13px 9px 14px 10px;
+  font-size: var(--text);
+  text-align: center;
 }
 
 .noscript {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 20;
   padding: 16px;
+  background: var(--paper);
   font-size: 22px;
   text-align: center;
+}
+
+/* On a small screen on its side there is no room for everything along the
+   bottom. The biggest fish so far and Start over wait for a bigger screen;
+   screen readers still get them. */
+@media (max-height: 520px), (max-width: 760px) {
+  .bests,
+  .foot {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* A screen that is taller than it is wide: the drawing is small in the
+   middle, and what goes along its top and bottom stacks up instead. The game
+   still plays like this. */
+@media (max-aspect-ratio: 1 / 1) {
+  .hud {
+    flex-wrap: wrap;
+  }
+
+  .hud--top .hint-box {
+    order: 3;
+    flex: 1 0 100%;
+  }
+
+  .hud--top .shop {
+    margin-left: auto;
+  }
+
+  .hud--bottom .notes {
+    order: -2;
+    flex: 1 0 100%;
+  }
+
+  .hud--bottom .meter {
+    order: -1;
+    flex: 1 0 100%;
+    width: auto;
+    margin-bottom: 0;
+  }
+
+  .hud--bottom .action {
+    margin-left: auto;
+  }
+}
+
+/* A phone held upright gets a note asking to be turned. It can be put away,
+   and the game plays behind it all the same. */
+.rotate {
+  display: none;
+}
+
+@media (orientation: portrait) and (max-width: 600px) {
+  body:not(.plays-upright) .rotate {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 24px;
+    background: var(--paper);
+    font-size: 20px;
+    text-align: center;
+  }
+}
+
+.rotate h2 {
+  padding: 0 8px;
+  font-size: 30px;
+  background-image: linear-gradient(
+    transparent 52%,
+    var(--yellow) 52%,
+    var(--yellow) 94%,
+    transparent 94%
+  );
+}
+
+.rotate__icon .icon {
+  width: 180px;
+  height: 130px;
+}
+
+.rotate__dismiss {
+  min-width: 200px;
+  min-height: 52px;
+  font-size: 24px;
+  --shape: 999px;
+  --wash: var(--blue);
 }
 
 /* ------------------------------------------------------------------ */

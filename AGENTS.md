@@ -21,7 +21,9 @@ Run lint, typecheck, format:check, test and build before you hand work back. CI 
 
 - Game rules live in `src/game/` and stay pure. They take the state, the time and a random source as arguments. Do not call `Date.now`, `Math.random`, timers, the DOM or storage from there.
 - Every acceptance criterion in issue #1 has a unit test in `src/game/rules.test.ts`. A change to prices, the hook window, the fight or the purchases needs those tests updated in the same change.
-- Roll every random number when the player acts: `cast()` rolls the nibbles and the bite, `hook()` rolls the size of the fish and its pulls. `tick()` takes no random source, so the same cast replays the same way at any frame rate. Customers read the rolls kept in `state.crowd.rolls`. `src/main.ts` refills them with `rollCrowd()` when a game starts and after each press and purchase.
+- Roll every random number when the player acts: `cast()` rolls the visitors to the circle and the bite, `hook()` rolls the size of the fish and its pulls. `tick()` takes no random source, so the same cast replays the same way at any frame rate. Customers read the rolls kept in `state.crowd.rolls`. `src/main.ts` refills them with `rollCrowd()` when a game starts and after each press and purchase.
+- A cast keeps its visitors in `WaitingPhase.visitors`: fish that only look, tiddlers and things that are not fish, one at a time, then the bite. `hook()` decides what a strike does from who is in the circle at that moment: a fight, `small`, `snag` or `spooked`. A tiddler pulls the bobber under just as a bite does, and the cat reacts the same way, so the size of the shadow is the only thing that tells them apart on screen. Keep it that way: do not add a cue to the button, the hint or the cat that gives the tiddler away. Screen readers get the difference in words, from `waterNews()` in `src/ui/view.ts` and the "A bite!" alert.
+- `rollCast()` takes the same four rolls for every visitor. `castDice()` in `src/game/test-helpers.ts` lines the dice up for a test, and `e2e/playthrough.mjs` has its own copy.
 - The dock is a line from 0 at the stall to `DOCK_LENGTH` at the edge, with the places in `PLACE_X`. A walk is stored as where and when it began (`Walk`), and `catX()` works out where the cat is from the time, as `fightAt()` does for a fight. Customers come and go inside `tick()` in the order it happens, so a late frame gives the same queue as an early one. `src/game/world.test.ts` covers walking, the bucket and the customers.
 - A change to the customers (how often they come, their patience, what they ask for) needs the two route tests in `src/game/rules.test.ts` to pass: a player who serves customers as they come still earns both purchases with five catches. Run `pnpm exec vitest run src/game/rules.test.ts --silent=false` to read how long each route takes.
 - The numbers that set the difficulty are the exported constants at the top of `src/game/rules.ts`. `src/game/difficulty.test.ts` plays a thousand casts with each of several scripted players and holds their catch rates inside a range. When you change a number, run `pnpm exec vitest run src/game/difficulty.test.ts --silent=false` to read the new rates. Move a range only when the owner asked for a different difficulty.
@@ -37,11 +39,22 @@ Run lint, typecheck, format:check, test and build before you hand work back. CI 
 
 The look is felt-tip and highlighter: black marker outlines on white paper, with highlighter fills drawn 3px right and 2px down of the outline. Text stays black. Buttons differ by shape as well as colour.
 
-Words inside the drawing all use `LETTER_SIZE` in `src/ui/scene.ts`, which comes out at 14px on a phone 360px wide. Do not letter anything smaller; make the sign bigger. Words on the water get the paper-coloured halo. `pnpm e2e` measures both. Order bubbles show pictures of fish and no words.
+Words inside the drawing all use `LETTER_SIZE` in `src/ui/scene.ts`. It comes out at 16px or more on every screen the game is made for, starting with a tablet at 1024 by 768, and at 14px or more on the smallest screen it supports, a phone on its side at 667 by 375. Do not letter anything smaller; make the sign bigger. Words on the water get the paper-coloured halo. `pnpm e2e` measures both at those sizes, and `src/ui/art.test.ts` checks the sum with `sceneScale()`. Order bubbles show pictures of fish and no words.
+
+Fish in the water are shadows with no outline. Things that are not fish (`thing()` in `src/ui/art.ts`) are outlined drawings afloat on the water, so shape tells them from fish and colour does not have to. A tiddler is the minnow's shadow at `TIDDLER_SIZE`, well under half the size of either proper fish. A fish at the bait sits to one side of the bobber (`BAIT_SPOT`), clear of the splash.
 
 The cat's two chest "u" marks are its paws. Standing or walking with free paws, both are on the chest. When an arm holds the rod, fights a fish, carries a catch or serves a customer, draw only the other paw. `src/ui/art.test.ts` checks this for every pose and every step of the walk.
 
 A drawing that faces the other way is mirrored with `mirror` in `sketch()`, which keeps the highlighter right and down of the outline.
+
+## Layout
+
+The game is made for a wide screen: a tablet on its side (1024 by 768, 1180 by 820, 1366 by 1024) or a desktop (1280 by 800, 1440 by 900, 1920 by 1080). A phone on its side (844 by 390, down to 667 by 375) must stay playable. A phone held upright gets the "Turn sideways to play" note, and the game still plays behind it.
+
+- The drawing is 640 by 400 units and is as big as fits the screen. `--u` in `src/styles.css` is the size of one unit in pixels. Size everything round the drawing from `--u` with a `clamp()`, so the page keeps its proportions, and keep text there at 14px or more.
+- Nothing scrolls. The coins, the hint and the shop go along the top over the sky. The arrows go in the bottom left corner and the main button in the bottom right, over open water. Keep the sky above y 75 and the water below y 348 free of play for them.
+- On a screen of another shape the dock and the water carry on past the edges of the drawing (`BLEED` in `src/ui/scene.ts`). Draw anything that crosses an edge with the `wob-wide` filter.
+- `fitsTheScreen()` in `e2e/playthrough.mjs` checks every one of those screens: nothing scrolls, the controls are on the screen, and nothing laid over the drawing covers the cat, the stall, the bucket, the rod or the spots. Run it for a new control.
 
 ## Animation
 

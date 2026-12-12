@@ -8,10 +8,13 @@
  *
  * A cast goes through three parts:
  *
- * 1. The wait. The bobber twitches at each nibble and goes right under at the
- *    real bite. Everything is rolled when the line is cast.
+ * 1. The wait. Visitors come to the circle round the bobber one at a time:
+ *    fish that only look, fish too small to keep, and things that are not
+ *    fish at all. Then, most times, a proper fish bites and the bobber goes
+ *    right under. Everything is rolled when the line is cast.
  * 2. The hook. A press during the bite hooks the fish. A press at any other
- *    time scares it off.
+ *    time scares it off, hooks a tiddler that has to go back, or snags
+ *    whatever is drifting by.
  * 3. The fight. Holding the button reels the fish in and loads the line.
  *    The fish pulls in bursts; holding through a pull snaps the line.
  *
@@ -123,19 +126,63 @@ export const CROWD_ROLLS = 24;
 /* Tuning: the wait and the hook                                       */
 /* ------------------------------------------------------------------ */
 
-/** From the cast to the first time the bobber moves at all. */
+/** From the cast to the first visitor, or to the bite if nothing else comes. */
 export const FIRST_MOVE_MS: Span = [1500, 2500];
-/** How long one nibble twitches the bobber. */
+/**
+ * What can come to the circle before the bite:
+ * - `fish`: a proper fish that looks at the bait and swims off again.
+ * - `tiddler`: a fish too small to keep. It nibbles, and may pull the bobber under.
+ * - `thing`: not a fish. It drifts through and bumps the bobber.
+ */
+export type VisitorKind = 'fish' | 'tiddler' | 'thing';
+/** The things that are not fish. */
+export type ThingId = 'leaf' | 'boot' | 'bottle' | 'crab';
+export const THINGS: readonly ThingId[] = ['leaf', 'boot', 'bottle', 'crab'];
+/** The most visitors before the bite. Each count from 0 up is as likely. */
+export const MAX_VISITORS: Readonly<Record<FishId, number>> = { minnow: 2, buttonfish: 3 };
+/** What the visitors are, as shares. */
+export const VISITOR_MIX: ReadonlyArray<readonly [VisitorKind, number]> = [
+  ['fish', 0.3],
+  ['tiddler', 0.35],
+  ['thing', 0.35],
+];
+/** How long each kind of visitor stays in the circle. */
+export const VISIT_MS: Readonly<Record<VisitorKind, Span>> = {
+  fish: [1500, 2100],
+  tiddler: [1200, 1700],
+  thing: [1800, 2500],
+};
+/** Empty water after a visitor, before the next one or the bite. */
+export const BETWEEN_VISITS_MS: Span = [600, 1100];
+/** How long before the bite the fish that will bite swims in. */
+export const APPROACH_MS = 500;
+/** How long a nibble twitches the bobber, and how long a drifting thing bumps it. */
 export const NIBBLE_MS = 400;
-/** Still water after a nibble, before the next nibble or the bite. */
-export const AFTER_NIBBLE_MS: Span = [500, 1000];
-/** The most nibbles before the bite. Each count from 0 up is as likely. */
-export const MAX_NIBBLES: Readonly<Record<FishId, number>> = { minnow: 2, buttonfish: 3 };
+/** Where in its visit a tiddler goes for the bait, as a share of the visit. */
+export const TIDDLER_DIP_AT = 0.4;
+/** How many tiddlers pull the bobber right under, and for how long. */
+export const TIDDLER_UNDER_CHANCE = 0.4;
+export const TIDDLER_UNDER_MS = 500;
+/** How many of the fish that only look give the bait a nibble on the way. */
+export const FISH_SNIFF_CHANCE = 0.5;
+/** How many casts end with no bite at all. Not all fish bite. */
+export const NO_BITE_CHANCE = 0.06;
 /** How long the bobber stays under: the time the player has to hook. */
 export const HOOK_WINDOW_MS: Readonly<Record<FishId, number>> = { minnow: 1000, buttonfish: 750 };
-/** Until the first catch the player gets fewer nibbles and a longer bite. */
-export const BEGINNER_MAX_NIBBLES = 1;
+/** Until the first catch nothing but the fish comes, and it bites for longer. */
 export const BEGINNER_HOOK_WINDOW_MS = 1500;
+/**
+ * The next few casts are still gentle: one visitor at most, a bite every
+ * time, and no tiddler pulls the bobber under. From this many catches on a
+ * cast gets everything.
+ */
+export const FULL_CASTS_FROM = 3;
+export const EARLY_MAX_VISITORS = 1;
+/**
+ * After a tiddler or a snag the cat takes this long to let it go. Cast is
+ * not ready until it has.
+ */
+export const RELEASE_MS = 1000;
 /**
  * The bobber takes this long to land. Hook is not ready until it has, so a
  * double tap on Cast does not scare the fish.
@@ -187,13 +234,16 @@ export const FIGHT: Readonly<Record<FishId, FightTuning>> = {
     pullMs: [450, 750],
     calmMs: [1000, 1700],
   },
+  // A heavy fish. The line loads all the while it is reeled, so even a quick
+  // hand loses one now and then: after a long calm stretch there is not
+  // much left for the pull. Easing off for a moment in the calm saves it.
   buttonfish: {
     reelPerS: 46,
     driftPerS: 6,
     pullPerS: 18,
     pullHeldPerS: 8,
-    strainPerS: 0.28,
-    pullStrainPerS: 1.9,
+    strainPerS: 0.57,
+    pullStrainPerS: 1.2,
     easePerS: 1.4,
     firstPullMs: [800, 1400],
     pullMs: [600, 1000],
@@ -231,12 +281,29 @@ export interface Pull {
   readonly to: number;
 }
 
+/** What a visitor does to the bobber: bump it, twitch it, or pull it right under. */
+export type Dip = 'bump' | 'nibble' | 'under';
+
+/** Something that comes to the circle round the bobber, in game time. */
+export interface Visitor {
+  readonly kind: VisitorKind;
+  /** For a thing: which one. Null for a fish. */
+  readonly thing: ThingId | null;
+  /** When it comes into the circle and when it has left. */
+  readonly from: number;
+  readonly to: number;
+  /** When it moves the bobber and how. Null if it only passes. */
+  readonly dip: { readonly how: Dip; readonly from: number; readonly to: number } | null;
+}
+
 export interface WaitingPhase {
   readonly kind: 'waiting';
   readonly castAt: number;
   readonly fish: FishId;
-  /** When each nibble starts. Each lasts `NIBBLE_MS`. */
-  readonly nibbles: readonly number[];
+  /** Who comes to the circle before the bite, one after another. */
+  readonly visitors: readonly Visitor[];
+  /** False for a cast where nothing bites. It ends at `biteAt`. */
+  readonly bites: boolean;
   readonly biteAt: number;
   readonly biteEndsAt: number;
 }
@@ -278,8 +345,11 @@ export type Phase = { readonly kind: 'idle' } | WaitingPhase | BitingPhase | Fig
  * - `away`: nobody hooked the bite in time.
  * - `snapped`: the line broke under too much tension.
  * - `escaped`: the fish swam too far out.
+ * - `small`: the player hooked a tiddler, and the cat let it go.
+ * - `snag`: the player hooked something that is not a fish.
+ * - `nothing`: no fish bit on this cast.
  */
-export type MissReason = 'spooked' | 'away' | 'snapped' | 'escaped';
+export type MissReason = 'spooked' | 'away' | 'snapped' | 'escaped' | 'small' | 'snag' | 'nothing';
 
 export type Outcome =
   | {
@@ -290,7 +360,13 @@ export type Outcome =
       /** True when this fish beat an earlier personal best. */
       readonly newBest: boolean;
     }
-  | { readonly kind: 'missed'; readonly at: number; readonly why: MissReason };
+  | {
+      readonly kind: 'missed';
+      readonly at: number;
+      readonly why: MissReason;
+      /** For a snag: what came up on the hook. */
+      readonly thing?: ThingId;
+    };
 
 export interface Basket {
   readonly minnow: number;
@@ -425,6 +501,19 @@ export function isBeginner(state: GameState): boolean {
   return state.caught.minnow + state.caught.buttonfish === 0;
 }
 
+/**
+ * How much a cast throws at the player:
+ * - `first`: until the first catch. Only the fish comes, and it bites.
+ * - `early`: the next few casts. One visitor at most, and a bite every time.
+ * - `full`: everything.
+ */
+export type CastLevel = 'first' | 'early' | 'full';
+
+export function castLevel(state: GameState): CastLevel {
+  const catches = state.caught.minnow + state.caught.buttonfish;
+  return catches === 0 ? 'first' : catches < FULL_CASTS_FROM ? 'early' : 'full';
+}
+
 /* ------------------------------------------------------------------ */
 /* Rolling                                                             */
 /* ------------------------------------------------------------------ */
@@ -440,28 +529,97 @@ function rollSpan(rng: Rng, [min, max]: Span): number {
 }
 
 export interface CastRoll {
-  /** When each nibble starts, in milliseconds after the cast. */
-  readonly nibbles: readonly number[];
-  /** When the bobber goes under, in milliseconds after the cast. */
+  /** Who comes to the circle, with times in milliseconds after the cast. */
+  readonly visitors: readonly Visitor[];
+  /** False if no fish bites on this cast. */
+  readonly bites: boolean;
+  /**
+   * When the bobber goes under, in milliseconds after the cast. On a cast
+   * with no bite, when the cast runs out.
+   */
   readonly biteAfter: number;
   /** How long it stays under. */
   readonly hookWindow: number;
 }
 
-/** Roll the whole wait for one cast: the nibbles, then the bite. */
-export function rollCast(rng: Rng, fish: FishId, beginner: boolean): CastRoll {
-  const most = beginner ? BEGINNER_MAX_NIBBLES : MAX_NIBBLES[fish];
+function pickKind(share: number): VisitorKind {
+  const total = VISITOR_MIX.reduce((sum, [, weight]) => sum + weight, 0);
+  let left = share * total;
+  for (const [kind, weight] of VISITOR_MIX) {
+    if (left < weight) return kind;
+    left -= weight;
+  }
+  return 'thing';
+}
+
+/** One visitor who comes into the circle at `from` and stays `lasts`. */
+function visitor(
+  kind: VisitorKind,
+  variety: number,
+  from: number,
+  lasts: number,
+  level: CastLevel,
+): Visitor {
+  const to = from + lasts;
+  const middle = from + Math.round(lasts / 2 - NIBBLE_MS / 2);
+  if (kind === 'thing') {
+    // It bumps the bobber as it drifts past the middle of the circle.
+    const thing =
+      THINGS[Math.min(Math.floor(variety * THINGS.length), THINGS.length - 1)] ?? 'leaf';
+    return { kind, thing, from, to, dip: { how: 'bump', from: middle, to: middle + NIBBLE_MS } };
+  }
+  if (kind === 'tiddler') {
+    const under = level === 'full' && variety >= 1 - TIDDLER_UNDER_CHANCE;
+    const dipAt = from + Math.round(lasts * TIDDLER_DIP_AT);
+    return {
+      kind,
+      thing: null,
+      from,
+      to,
+      dip: under
+        ? { how: 'under', from: dipAt, to: dipAt + TIDDLER_UNDER_MS }
+        : { how: 'nibble', from: dipAt, to: dipAt + NIBBLE_MS },
+    };
+  }
+  const sniffs = variety >= 1 - FISH_SNIFF_CHANCE;
+  return {
+    kind,
+    thing: null,
+    from,
+    to,
+    dip: sniffs ? { how: 'nibble', from: middle, to: middle + NIBBLE_MS } : null,
+  };
+}
+
+/**
+ * Roll the whole wait for one cast: the visitors, then the bite. Every
+ * visitor takes the same four rolls (what it is, which one, how long it
+ * stays and the gap after it), so a test can line the dice up.
+ */
+export function rollCast(rng: Rng, fish: FishId, level: CastLevel): CastRoll {
+  const most = level === 'first' ? 0 : level === 'early' ? EARLY_MAX_VISITORS : MAX_VISITORS[fish];
   const count = Math.min(Math.floor(roll(rng) * (most + 1)), most);
-  const nibbles: number[] = [];
+  const visitors: Visitor[] = [];
   let at = rollSpan(rng, FIRST_MOVE_MS);
   for (let i = 0; i < count; i += 1) {
-    nibbles.push(at);
-    at += NIBBLE_MS + rollSpan(rng, AFTER_NIBBLE_MS);
+    const kind = pickKind(roll(rng));
+    const variety = roll(rng);
+    const lasts = rollSpan(rng, VISIT_MS[kind]);
+    visitors.push(visitor(kind, variety, at, lasts, level));
+    at += lasts + rollSpan(rng, BETWEEN_VISITS_MS);
+  }
+  const bites = level !== 'full' || roll(rng) < 1 - NO_BITE_CHANCE;
+  if (!bites) {
+    // The last fish looks, and leaves. The cast runs out when it has gone.
+    const lasts = VISIT_MS.fish[0];
+    visitors.push(visitor('fish', 0, at, lasts, level));
+    at += lasts + BETWEEN_VISITS_MS[0];
   }
   return {
-    nibbles,
+    visitors,
+    bites,
     biteAfter: at,
-    hookWindow: beginner ? BEGINNER_HOOK_WINDOW_MS : HOOK_WINDOW_MS[fish],
+    hookWindow: level === 'first' ? BEGINNER_HOOK_WINDOW_MS : HOOK_WINDOW_MS[fish],
   };
 }
 
@@ -488,14 +646,30 @@ export function rollPulls(rng: Rng, tuning: FightTuning, hookedAt: number): Pull
 /* The wait                                                            */
 /* ------------------------------------------------------------------ */
 
-/** True while a nibble is twitching the bobber. */
-export function isNibbling(phase: Phase, now: number): boolean {
-  if (phase.kind !== 'waiting') return false;
-  return phase.nibbles.some((at) => now >= at && now < at + NIBBLE_MS);
+/** The visitor in the circle at `now`, or null while the water is empty. */
+export function visitorAt(phase: Phase, now: number): Visitor | null {
+  if (phase.kind !== 'waiting') return null;
+  return phase.visitors.find((each) => now >= each.from && now < each.to) ?? null;
 }
 
-function miss(state: GameState, at: number, why: MissReason): GameState {
-  return { ...state, phase: { kind: 'idle' }, lastOutcome: { kind: 'missed', at, why } };
+/**
+ * What the bobber is doing at `now`: bumped by something drifting past,
+ * twitched by a nibble, or right under. Null while it sits still. A real
+ * bite and a tiddler's tug both pull it under: the bobber alone does not say
+ * which, the fish in the circle does.
+ */
+export function dipAt(phase: Phase, now: number): Dip | null {
+  if (phase.kind === 'biting') return 'under';
+  const dip = visitorAt(phase, now)?.dip;
+  return dip && now >= dip.from && now < dip.to ? dip.how : null;
+}
+
+function miss(state: GameState, at: number, why: MissReason, thing?: ThingId): GameState {
+  return {
+    ...state,
+    phase: { kind: 'idle' },
+    lastOutcome: thing ? { kind: 'missed', at, why, thing } : { kind: 'missed', at, why },
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -629,7 +803,7 @@ export function tick(state: GameState, now: number): GameState {
 
 /**
  * A waiting line starts biting at `biteAt`; a bite nobody hooks is a miss.
- * A fight ends when the fish is landed, the line snaps or the fish gets
+ * A cast where no fish bites ends there instead. A fight ends when the fish is landed, the line snaps or the fish gets
  * away. A miss changes nothing but the phase and `lastOutcome`: the bucket
  * and the coins stay as they were.
  */
@@ -637,6 +811,7 @@ function tickLine(state: GameState, now: number): GameState {
   const phase = state.phase;
   if (phase.kind === 'waiting') {
     if (now < phase.biteAt) return state;
+    if (!phase.bites) return miss(state, phase.biteAt, 'nothing');
     if (now >= phase.biteEndsAt) return miss(state, phase.biteEndsAt, 'away');
     return {
       ...state,
@@ -666,19 +841,35 @@ function tickLine(state: GameState, now: number): GameState {
 /* ------------------------------------------------------------------ */
 
 /**
- * The cat can cast when no line is in the water, its paws are free and it
- * stands at the edge of the dock.
+ * When the cat has finished letting go of a tiddler or a snag. Before that
+ * it cannot cast. Any other time it is free at once.
  */
-export function canCast(state: GameState): boolean {
-  return state.phase.kind === 'idle' && state.carrying === null && standingAt(state) === 'edge';
+export function castReadyAt(state: GameState): number {
+  const last = state.lastOutcome;
+  const letting = last?.kind === 'missed' && (last.why === 'small' || last.why === 'snag');
+  return letting ? last.at + RELEASE_MS : Number.NEGATIVE_INFINITY;
+}
+
+/**
+ * The cat can cast when no line is in the water, its paws are free and it
+ * stands at the edge of the dock. With `now`, it must also have finished
+ * letting go of whatever the last cast brought up.
+ */
+export function canCast(state: GameState, now = Number.POSITIVE_INFINITY): boolean {
+  return (
+    state.phase.kind === 'idle' &&
+    state.carrying === null &&
+    standingAt(state) === 'edge' &&
+    now >= castReadyAt(state)
+  );
 }
 
 /** Cast at the selected spot, from the edge of the dock. */
 export function cast(state: GameState, now: number, rng: Rng): GameState {
   const current = tick(state, now);
-  if (!canCast(current)) return current;
+  if (!canCast(current, now)) return current;
   const fish = SPOT_FISH[current.spot];
-  const rolled = rollCast(rng, fish, isBeginner(current));
+  const rolled = rollCast(rng, fish, castLevel(current));
   const biteAt = now + rolled.biteAfter;
   return {
     ...current,
@@ -686,7 +877,13 @@ export function cast(state: GameState, now: number, rng: Rng): GameState {
       kind: 'waiting',
       castAt: now,
       fish,
-      nibbles: rolled.nibbles.map((after) => now + after),
+      visitors: rolled.visitors.map((each) => ({
+        ...each,
+        from: now + each.from,
+        to: now + each.to,
+        dip: each.dip && { ...each.dip, from: now + each.dip.from, to: now + each.dip.to },
+      })),
+      bites: rolled.bites,
       biteAt,
       biteEndsAt: biteAt + rolled.hookWindow,
     },
@@ -694,15 +891,25 @@ export function cast(state: GameState, now: number, rng: Rng): GameState {
 }
 
 /**
- * Strike. While the bobber is right under, this hooks the fish and the fight
- * begins. During the wait, nibbles included, it scares the fish off. Before
- * the bobber has landed, and when no line is in the water, it does nothing.
+ * Strike. While a proper fish has the bobber right under, this hooks it and
+ * the fight begins. At any other time during the wait the cast is lost:
+ *
+ * - with something that is not a fish in the circle, the hook snags it;
+ * - while a tiddler is at the bait, the hook brings it up and the cat lets
+ *   it go;
+ * - otherwise the strike scares off whatever fish was about.
+ *
+ * Before the bobber has landed, and when no line is in the water, it does
+ * nothing.
  */
 export function hook(state: GameState, now: number, rng: Rng): GameState {
   const current = tick(state, now);
   const phase = current.phase;
   if (phase.kind === 'waiting') {
     if (now - phase.castAt < HOOK_SETTLE_MS) return current;
+    const here = visitorAt(phase, now);
+    if (here?.kind === 'thing') return miss(current, now, 'snag', here.thing ?? 'leaf');
+    if (here?.kind === 'tiddler' && dipAt(phase, now)) return miss(current, now, 'small');
     return miss(current, now, 'spooked');
   }
   if (phase.kind !== 'biting') return current;
@@ -768,7 +975,8 @@ export interface ShownAction {
   readonly kind: ActionKind;
   /**
    * False while a press does nothing: while the bobber is still landing,
-   * while nobody at the stall can be served, and for every `go`. The page
+   * while the cat lets go of a tiddler or a snag, while nobody at the stall
+   * can be served, and for every `go`. The page
    * draws the button as unavailable then.
    */
   readonly ready: boolean;
@@ -807,7 +1015,7 @@ export function shownAction(state: GameState, now: number): ShownAction {
       ? { kind: 'sell', ready: true, customer: customer.id }
       : { kind: 'sell', ready: false };
   }
-  if (place === 'edge') return { kind: 'cast', ready: canCast(state) };
+  if (place === 'edge') return { kind: 'cast', ready: canCast(state, now) };
   return { kind: 'go', ready: false, to: wanted };
 }
 
@@ -816,7 +1024,8 @@ export function shownAction(state: GameState, now: number): ShownAction {
  * moment. The game may have moved on since the button was last drawn, which
  * happens once a frame. The press does what was shown and nothing else:
  *
- * - "Cast" casts.
+ * - "Cast" casts. It is not ready while the cat lets go of a tiddler or a
+ *   snag.
  * - "Hook!" strikes at `now`: a fish if the bobber is under, a scared fish
  *   if it is not. If the bite has just run out it is a miss, and it does not
  *   also start a new cast.

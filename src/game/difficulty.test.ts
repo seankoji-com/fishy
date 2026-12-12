@@ -3,7 +3,8 @@
  * a random source that the test owns, so the rates below are the same on
  * every run. They pin the tuning in `rules.ts`: a careful player lands most
  * fish, a player who never lets go loses the Buttonfish, and a player who
- * strikes at the first twitch scares a good share of fish off.
+ * strikes whenever the bobber moves, without looking at what moved it, mostly
+ * brings up tiddlers and old boots.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -70,9 +71,33 @@ const holdsOn: Bot = {
   plan: (fight) => (time) => time >= fight.hookedAt + 250,
 };
 
-/** Strikes 250 ms after the bobber first moves, nibble or bite. */
+/** When the bobber first moves at all: a bump, a nibble, a tug or the bite. */
+function firstMove(wait: WaitingPhase): number {
+  const dips = wait.visitors.flatMap((each) => (each.dip ? [each.dip.from] : []));
+  return Math.min(...dips, wait.biteAt);
+}
+
+/**
+ * Watches the bobber and nothing else: strikes 250 ms after it first moves,
+ * whatever moved it.
+ */
 const jumpy: Bot = {
-  hookAt: (wait) => (wait.nibbles[0] ?? wait.biteAt) + 250,
+  hookAt: (wait) => firstMove(wait) + 250,
+  plan: holdWhenCalm(() => 250),
+};
+
+/** When the bobber first goes right under: a tiddler's tug or the bite. */
+function firstUnder(wait: WaitingPhase): number {
+  const tugs = wait.visitors.flatMap((each) => (each.dip?.how === 'under' ? [each.dip.from] : []));
+  return Math.min(...tugs, wait.biteAt);
+}
+
+/**
+ * Has learnt to wait for the bobber to go under, but does not look at the
+ * size of the fish: strikes 250 ms after the first time it goes right under.
+ */
+const underOnly: Bot = {
+  hookAt: (wait) => firstUnder(wait) + 250,
   plan: holdWhenCalm(() => 250),
 };
 
@@ -143,7 +168,16 @@ function experienced(fish: FishId): GameState {
 }
 
 function play(start: GameState, bot: Bot, seed: number): Tally {
-  const counts: Record<Result, number> = { caught: 0, spooked: 0, away: 0, snapped: 0, escaped: 0 };
+  const counts: Record<Result, number> = {
+    caught: 0,
+    spooked: 0,
+    away: 0,
+    snapped: 0,
+    escaped: 0,
+    small: 0,
+    snag: 0,
+    nothing: 0,
+  };
   let fightMs = 0;
   for (let i = 0; i < CASTS; i += 1) {
     const { result, fightMs: took } = playCast(
@@ -171,7 +205,8 @@ function report(name: string, tally: Tally): void {
   const { counts } = tally;
   console.info(
     `${name}: landed ${percent(tally.rate('caught'))}, mean fight ${tally.meanFightS.toFixed(1)} s ` +
-      `(spooked ${counts.spooked}, away ${counts.away}, snapped ${counts.snapped}, escaped ${counts.escaped} of ${tally.casts})`,
+      `(too small ${counts.small}, snagged ${counts.snag}, spooked ${counts.spooked}, no bite ${counts.nothing}, ` +
+      `away ${counts.away}, snapped ${counts.snapped}, escaped ${counts.escaped} of ${tally.casts})`,
   );
 }
 
@@ -183,12 +218,22 @@ describe('difficulty, measured with bots', () => {
     // A decent fight with a minnow takes three to five seconds.
     expect(tally.meanFightS).toBeGreaterThanOrEqual(3);
     expect(tally.meanFightS).toBeLessThanOrEqual(5);
+    // The only casts this player loses are the ones where nothing bites.
+    expect(tally.counts.small + tally.counts.snag + tally.counts.spooked).toBe(0);
+    expect(tally.rate('nothing')).toBeGreaterThan(0);
+    expect(tally.rate('nothing')).toBeLessThanOrEqual(0.1);
   });
 
-  it('a skilled player lands at least 75% of Buttonfish, in a longer fight', () => {
+  it('a skilled player lands 75% to 95% of Buttonfish, in a longer fight, and loses some', () => {
     const tally = play(experienced('buttonfish'), skilled, 2);
     report('skilled, Buttonfish', tally);
     expect(tally.rate('caught')).toBeGreaterThanOrEqual(0.75);
+    expect(tally.rate('caught')).toBeLessThanOrEqual(0.95);
+    // Even this player feels the strain: a few fights in a hundred end in a
+    // snapped line, on top of the casts where nothing bit.
+    const fights = tally.casts - tally.counts.nothing;
+    expect(tally.counts.snapped / fights).toBeGreaterThanOrEqual(0.02);
+    expect(tally.counts.snapped / fights).toBeLessThanOrEqual(0.12);
     expect(tally.meanFightS).toBeGreaterThanOrEqual(5);
     expect(tally.meanFightS).toBeLessThanOrEqual(8);
   });
@@ -206,19 +251,33 @@ describe('difficulty, measured with bots', () => {
     expect(tally.rate('caught')).toBeLessThanOrEqual(0.5);
   });
 
-  it('striking at the first bobber movement scares off at least 40% of fish', () => {
+  it('striking at any movement of the bobber lands at most 40% of fish', () => {
     for (const fish of ['minnow', 'buttonfish'] as const) {
       const tally = play(experienced(fish), jumpy, 5);
-      report(`first movement, ${fish}`, tally);
-      expect(tally.rate('spooked')).toBeGreaterThanOrEqual(0.4);
+      report(`any bobber movement, ${fish}`, tally);
+      expect(tally.rate('caught')).toBeLessThanOrEqual(0.4);
+      // What comes up instead is mostly tiddlers and things that are not fish.
+      const junk = tally.counts.small + tally.counts.snag;
+      expect(junk).toBeGreaterThan(tally.counts.spooked);
+      expect(junk / tally.casts).toBeGreaterThanOrEqual(0.4);
     }
+  });
+
+  it('waiting for the bobber to go under, without looking at the fish, still loses casts to tiddlers', () => {
+    const careful = play(experienced('buttonfish'), skilled, 12);
+    const blind = play(experienced('buttonfish'), underOnly, 12);
+    report('bobber under only, Buttonfish', blind);
+    expect(blind.counts.small).toBeGreaterThan(100);
+    expect(blind.rate('caught')).toBeLessThan(careful.rate('caught') - 0.1);
   });
 
   it('a player who never reels loses the fish', () => {
     const idle: Bot = { hookAt: (wait) => wait.biteAt + 250, plan: () => () => false };
     const tally = play(experienced('buttonfish'), idle, 6);
     report('never reels, Buttonfish', tally);
-    expect(tally.rate('escaped')).toBe(1);
+    // Every fish that bit got away.
+    expect(tally.counts.escaped + tally.counts.nothing).toBe(tally.casts);
+    expect(tally.counts.caught).toBe(0);
   });
 
   it('the first fight is gentle: a slow hand lands at least 90%', () => {
@@ -238,9 +297,11 @@ describe('difficulty, measured with bots', () => {
     const buttonfish = play(experienced('buttonfish'), sloppy, 10);
     report('slow hand, minnow', minnows);
     report('slow hand, Buttonfish', buttonfish);
-    // A slow hand still lands most minnows, and finds the Buttonfish harder.
+    // A slow hand still lands most minnows, and finds the Buttonfish harder,
+    // but not out of reach.
     expect(minnows.rate('caught')).toBeGreaterThanOrEqual(0.6);
     expect(buttonfish.rate('caught')).toBeLessThan(minnows.rate('caught'));
+    expect(buttonfish.rate('caught')).toBeGreaterThanOrEqual(0.4);
   });
 
   it('plays the same game twice from the same seed', () => {

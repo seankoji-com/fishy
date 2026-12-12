@@ -5,12 +5,15 @@
 import {
   basketCount,
   canBuy,
+  castLevel,
   fightAt,
-  isBeginner,
   servable,
   standingAt,
+  visitorAt,
   type GameState,
   type MissReason,
+  type Outcome,
+  type ThingId,
 } from './rules';
 
 export type HintId =
@@ -42,9 +45,12 @@ export const MISS_NOTICE_MS = 2500;
 export const CATCH_NOTICE_MS = 2600;
 
 /** The plain hint while the line is in the water. */
-export const WATCHING: Hint = { id: 'wait', text: 'Watch the bobber…' };
-/** The first cast explains what to watch for. */
-export const FIRST_WAIT: Hint = { id: 'wait', text: 'Wait for it to go right under' };
+export const WATCHING: Hint = { id: 'wait', text: 'Watch the water…' };
+/** The first cast explains what to wait for. */
+export const FIRST_WAIT: Hint = { id: 'wait', text: 'Only hook a big fish that bites!' };
+/** The next few casts name each thing that is not worth hooking as it comes. */
+export const NOT_A_FISH: Hint = { id: 'wait', text: 'Not a fish. Leave it!' };
+export const TOO_SMALL: Hint = { id: 'wait', text: 'Too small. Leave it!' };
 /** The first fight explains the whole of it in one line. */
 export const FIRST_FIGHT: Hint = { id: 'fight', text: 'Hold to reel. Let go when it pulls!' };
 export const FIGHT_ON: Hint = { id: 'fight', text: 'Hold to reel!' };
@@ -56,12 +62,30 @@ export const MISS_TEXT: Readonly<Record<MissReason, string>> = {
   away: 'It got away!',
   snapped: 'Snap! Let go when it pulls.',
   escaped: 'It got away! Keep reeling.',
+  small: 'Too small! Let it go.',
+  snag: 'Snagged! That was not a fish.',
+  nothing: "Nothing's biting. Cast again.",
 };
+
+/** The things that are not fish, as the page names them. */
+export const THING_NAME: Readonly<Record<ThingId, string>> = {
+  leaf: 'leaf',
+  boot: 'boot',
+  bottle: 'bottle',
+  crab: 'crab',
+};
+
+/** What to say about one miss. A snag names what came up: "Snagged a boot!". */
+export function missText(outcome: Extract<Outcome, { kind: 'missed' }>): string {
+  if (outcome.why === 'snag' && outcome.thing) return `Snagged a ${THING_NAME[outcome.thing]}!`;
+  return MISS_TEXT[outcome.why];
+}
 
 export function hintFor(state: GameState, now: number): Hint {
   const last = state.lastOutcome;
   const missed = last?.kind === 'missed' && now - last.at < MISS_NOTICE_MS ? last : null;
-  const beginner = isBeginner(state);
+  const level = castLevel(state);
+  const beginner = level === 'first';
   const phase = state.phase;
 
   if (phase.kind === 'fighting') {
@@ -74,8 +98,14 @@ export function hintFor(state: GameState, now: number): Hint {
   }
   if (phase.kind === 'waiting') {
     // A cast straight after a miss keeps the news on screen for a moment.
-    if (missed) return { id: 'missed-wait', text: MISS_TEXT[missed.why] };
-    return beginner ? FIRST_WAIT : WATCHING;
+    if (missed) return { id: 'missed-wait', text: missText(missed) };
+    if (beginner) return FIRST_WAIT;
+    // For the first few casts the hint names what is in the circle. After
+    // that the player tells a boot from a fish without being told.
+    const here = level === 'early' ? visitorAt(phase, now) : null;
+    if (here?.kind === 'thing') return NOT_A_FISH;
+    if (here?.kind === 'tiddler') return TOO_SMALL;
+    return WATCHING;
   }
 
   const place = standingAt(state);
@@ -91,7 +121,7 @@ export function hintFor(state: GameState, now: number): Hint {
     return { id: 'carry', text: 'Take it to the bucket' };
   }
 
-  if (missed) return { id: 'missed', text: MISS_TEXT[missed.why] };
+  if (missed) return { id: 'missed', text: missText(missed) };
 
   const stall = canBuy(state, 'stall');
   const rod = canBuy(state, 'rod');

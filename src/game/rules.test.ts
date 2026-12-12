@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AFTER_NIBBLE_MS,
+  APPROACH_MS,
+  BETWEEN_VISITS_MS,
   BEGINNER_HOOK_WINDOW_MS,
-  BEGINNER_MAX_NIBBLES,
+  EARLY_MAX_VISITORS,
   FIGHT,
   FIGHT_ESCAPE,
   FIGHT_START,
@@ -12,26 +13,33 @@ import {
   GENTLE_FIGHT,
   HOOK_SETTLE_MS,
   HOOK_WINDOW_MS,
-  MAX_NIBBLES,
+  FULL_CASTS_FROM,
+  MAX_VISITORS,
   NIBBLE_MS,
+  NO_BITE_CHANCE,
   ORDERS,
   PLACE_X,
   PULLS_ROLLED,
   PURCHASE_COST,
+  RELEASE_MS,
   SIZE_CM,
   STALL_ORDER,
+  THINGS,
+  TIDDLER_UNDER_MS,
+  VISIT_MS,
   buy,
   canBuy,
   canCast,
   canFill,
   cast,
+  castLevel,
+  dipAt,
   fightAt,
   holdEnd,
   holdStart,
   hook,
   initialState,
   isBeginner,
-  isNibbling,
   isPulling,
   isSpotOpen,
   owns,
@@ -48,6 +56,7 @@ import {
   standingAt,
   stow,
   tick,
+  visitorAt,
   type FightingPhase,
   type GameState,
   type OrderId,
@@ -56,8 +65,10 @@ import {
   type Rng,
   type ShownAction,
   type SpotId,
+  type WaitingPhase,
 } from './rules';
 import {
+  castDice,
   fightWell,
   fresh,
   goTo,
@@ -335,117 +346,286 @@ describe('both purchase orders from zero coins', () => {
   });
 });
 
+/** The wait of a cast made at time 0. */
+function waitOf(start: GameState, rng: Rng): WaitingPhase {
+  const waiting = cast(start, 0, rng);
+  if (waiting.phase.kind !== 'waiting') throw new Error('the cast did not start');
+  return waiting.phase;
+}
+
 describe('the wait', () => {
-  it('rolls the nibbles and the bite inside the allowed ranges', () => {
-    expect(rollCast(low, 'minnow', false)).toEqual({
-      nibbles: [],
+  it('with the lowest rolls nothing comes but the bite', () => {
+    expect(rollCast(low, 'minnow', 'full')).toEqual({
+      visitors: [],
+      bites: true,
       biteAfter: FIRST_MOVE_MS[0],
       hookWindow: HOOK_WINDOW_MS.minnow,
     });
-    // The most nibbles and the longest gaps give the longest wait.
-    const longest = rollCast(() => 0.999999, 'buttonfish', false);
-    expect(longest.nibbles).toHaveLength(MAX_NIBBLES.buttonfish);
-    expect(longest.nibbles[0]).toBe(FIRST_MOVE_MS[1]);
-    expect(longest.biteAfter).toBe(
-      FIRST_MOVE_MS[1] + MAX_NIBBLES.buttonfish * (NIBBLE_MS + AFTER_NIBBLE_MS[1]),
-    );
-    expect(longest.hookWindow).toBe(HOOK_WINDOW_MS.buttonfish);
-    expect(rollCast(() => 0.999999, 'minnow', false).nibbles).toHaveLength(MAX_NIBBLES.minnow);
   });
 
-  it('a minnow nibbles less and bites for longer than a Buttonfish', () => {
-    expect(MAX_NIBBLES.minnow).toBeLessThan(MAX_NIBBLES.buttonfish);
+  it('the highest rolls give the most visitors, the longest stays and no bite', () => {
+    const longest = rollCast(() => 0.999999, 'buttonfish', 'full');
+    // Three things drift through, then a fish looks and leaves.
+    expect(longest.visitors).toHaveLength(MAX_VISITORS.buttonfish + 1);
+    expect(longest.visitors.map((each) => each.kind)).toEqual(['thing', 'thing', 'thing', 'fish']);
+    expect(longest.visitors[0]?.from).toBe(FIRST_MOVE_MS[1]);
+    expect(longest.bites).toBe(false);
+    expect(longest.biteAfter).toBe(
+      FIRST_MOVE_MS[1] +
+        MAX_VISITORS.buttonfish * (VISIT_MS.thing[1] + BETWEEN_VISITS_MS[1]) +
+        VISIT_MS.fish[0] +
+        BETWEEN_VISITS_MS[0],
+    );
+    expect(longest.hookWindow).toBe(HOOK_WINDOW_MS.buttonfish);
+    expect(rollCast(() => 0.9, 'minnow', 'full').visitors).toHaveLength(MAX_VISITORS.minnow);
+  });
+
+  it('a minnow cast has fewer visitors and a longer bite than a Buttonfish cast', () => {
+    expect(MAX_VISITORS.minnow).toBeLessThan(MAX_VISITORS.buttonfish);
     expect(HOOK_WINDOW_MS.minnow).toBeGreaterThan(HOOK_WINDOW_MS.buttonfish);
   });
 
-  it('leaves still water between a nibble and whatever comes next', () => {
-    const rolled = rollCast(rolls(0.999, 0.3, 0, 1, 0.5), 'buttonfish', false);
-    const events = [...rolled.nibbles, rolled.biteAfter];
-    for (let i = 1; i < events.length; i += 1) {
-      const gap = (events[i] ?? 0) - (events[i - 1] ?? 0) - NIBBLE_MS;
-      expect(gap).toBeGreaterThanOrEqual(AFTER_NIBBLE_MS[0]);
-      expect(gap).toBeLessThanOrEqual(AFTER_NIBBLE_MS[1]);
+  it('visitors come one at a time, with empty water between them and before the bite', () => {
+    const kinds = new Set<string>();
+    for (let seed = 1; seed <= 200; seed += 1) {
+      const rolled = rollCast(seeded(seed), 'buttonfish', 'full');
+      let free = FIRST_MOVE_MS[0];
+      for (const each of rolled.visitors) {
+        kinds.add(each.kind);
+        expect(each.from).toBeGreaterThanOrEqual(free);
+        const [shortest, longest] = VISIT_MS[each.kind];
+        expect(each.to - each.from).toBeGreaterThanOrEqual(shortest);
+        expect(each.to - each.from).toBeLessThanOrEqual(longest);
+        // Whatever it does to the bobber, it does while it is in the circle.
+        if (each.dip) {
+          expect(each.dip.from).toBeGreaterThan(each.from);
+          expect(each.dip.to).toBeLessThan(each.to);
+          expect(each.dip.to).toBeGreaterThan(each.dip.from);
+        }
+        free = each.to + BETWEEN_VISITS_MS[0];
+      }
+      expect(rolled.biteAfter).toBeGreaterThanOrEqual(free);
+      const last = rolled.visitors[rolled.visitors.length - 1];
+      if (last) expect(rolled.biteAfter - last.to).toBeLessThanOrEqual(BETWEEN_VISITS_MS[1]);
     }
+    expect(kinds).toEqual(new Set(['fish', 'tiddler', 'thing']));
+    // The fish that bites has time to swim in after the last visitor has gone.
+    expect(BETWEEN_VISITS_MS[0]).toBeGreaterThanOrEqual(APPROACH_MS);
+    expect(FIRST_MOVE_MS[0] - APPROACH_MS).toBeGreaterThanOrEqual(HOOK_SETTLE_MS);
   });
 
   it('a broken random source cannot push the wait out of range', () => {
     for (const bad of [-3, 7, Number.NaN, Number.POSITIVE_INFINITY]) {
-      const rolled = rollCast(() => bad, 'buttonfish', false);
-      expect(rolled.nibbles.length).toBeLessThanOrEqual(MAX_NIBBLES.buttonfish);
+      const rolled = rollCast(() => bad, 'buttonfish', 'full');
+      expect(rolled.visitors.length).toBeLessThanOrEqual(MAX_VISITORS.buttonfish + 1);
       expect(rolled.biteAfter).toBeGreaterThanOrEqual(FIRST_MOVE_MS[0]);
       expect(rolled.biteAfter).toBeLessThanOrEqual(
-        FIRST_MOVE_MS[1] + MAX_NIBBLES.buttonfish * (NIBBLE_MS + AFTER_NIBBLE_MS[1]),
+        FIRST_MOVE_MS[1] +
+          MAX_VISITORS.buttonfish * (VISIT_MS.thing[1] + BETWEEN_VISITS_MS[1]) +
+          VISIT_MS.fish[0] +
+          BETWEEN_VISITS_MS[0],
       );
     }
   });
 
   it('a cast rolls the whole wait up front', () => {
     const waiting = cast(seasoned(), 1000, half);
-    // `half` gives one nibble at the middle of the first range, then the
-    // middle gap, then the bite.
-    const nibbleAt = 1000 + (FIRST_MOVE_MS[0] + FIRST_MOVE_MS[1]) / 2;
-    const biteAt = nibbleAt + NIBBLE_MS + (AFTER_NIBBLE_MS[0] + AFTER_NIBBLE_MS[1]) / 2;
+    // `half` gives one tiddler, in the middle of every range. It nibbles two
+    // fifths of the way through its visit. Then the middle gap, then the bite.
+    const from = 1000 + (FIRST_MOVE_MS[0] + FIRST_MOVE_MS[1]) / 2;
+    const lasts = (VISIT_MS.tiddler[0] + VISIT_MS.tiddler[1]) / 2;
+    const nibbleAt = from + lasts * 0.4;
+    const biteAt = from + lasts + (BETWEEN_VISITS_MS[0] + BETWEEN_VISITS_MS[1]) / 2;
     expect(waiting.phase).toEqual({
       kind: 'waiting',
       castAt: 1000,
       fish: 'minnow',
-      nibbles: [nibbleAt],
+      visitors: [
+        {
+          kind: 'tiddler',
+          thing: null,
+          from,
+          to: from + lasts,
+          dip: { how: 'nibble', from: nibbleAt, to: nibbleAt + NIBBLE_MS },
+        },
+      ],
+      bites: true,
       biteAt,
       biteEndsAt: biteAt + HOOK_WINDOW_MS.minnow,
     });
   });
 
-  it('the bobber twitches for each nibble and goes under at the bite', () => {
-    const waiting = cast(seasoned(), 0, half);
-    if (waiting.phase.kind !== 'waiting') throw new Error('not waiting');
-    const { nibbles, biteAt, biteEndsAt } = waiting.phase;
-    const nibbleAt = nibbles[0] ?? 0;
+  it('the same dice give the same visitors', () => {
+    for (const seed of [3, 14, 159]) {
+      expect(cast(deep(), 500, seeded(seed))).toEqual(cast(deep(), 500, seeded(seed)));
+    }
+    expect(waitOf(deep(), seeded(3))).not.toEqual(waitOf(deep(), seeded(4)));
+  });
 
-    expect(isNibbling(waiting.phase, nibbleAt - 1)).toBe(false);
-    expect(isNibbling(waiting.phase, nibbleAt)).toBe(true);
-    expect(isNibbling(waiting.phase, nibbleAt + NIBBLE_MS - 1)).toBe(true);
-    expect(isNibbling(waiting.phase, nibbleAt + NIBBLE_MS)).toBe(false);
-    // A nibble is not a bite: the state does not change.
-    expect(tick(waiting, nibbleAt + 10)).toBe(waiting);
+  it('a thing that is not a fish drifts through and bumps the bobber half way', () => {
+    THINGS.forEach((thing, index) => {
+      const variety = (index + 0.5) / THINGS.length;
+      const wait = waitOf(seasoned(), castDice('minnow', [['thing', variety]]));
+      const [only] = wait.visitors;
+      const from = FIRST_MOVE_MS[0];
+      const middle = from + VISIT_MS.thing[0] / 2;
+      expect(only).toEqual({
+        kind: 'thing',
+        thing,
+        from,
+        to: from + VISIT_MS.thing[0],
+        dip: { how: 'bump', from: middle - NIBBLE_MS / 2, to: middle + NIBBLE_MS / 2 },
+      });
+    });
+    expect(THINGS).toEqual(['leaf', 'boot', 'bottle', 'crab']);
+  });
 
-    expect(tick(waiting, biteAt - 1)).toBe(waiting);
-    const biting = tick(waiting, biteAt);
+  it('a tiddler nibbles, and some pull the bobber right under', () => {
+    const nibbler = waitOf(seasoned(), castDice('minnow', [['tiddler', 0.59]])).visitors[0];
+    expect(nibbler?.kind).toBe('tiddler');
+    expect(nibbler?.dip?.how).toBe('nibble');
+    expect((nibbler?.dip?.to ?? 0) - (nibbler?.dip?.from ?? 0)).toBe(NIBBLE_MS);
+
+    const tugger = waitOf(seasoned(), castDice('minnow', [['tiddler', 0.6]])).visitors[0];
+    expect(tugger?.dip?.how).toBe('under');
+    expect((tugger?.dip?.to ?? 0) - (tugger?.dip?.from ?? 0)).toBe(TIDDLER_UNDER_MS);
+    // It goes for the bait two fifths of the way through its visit.
+    expect(tugger?.dip?.from).toBe(FIRST_MOVE_MS[0] + VISIT_MS.tiddler[0] * 0.4);
+  });
+
+  it('not all fish bite: some circle and swim off, with or without a sniff at the bait', () => {
+    const looks = waitOf(seasoned(), castDice('minnow', [['fish', 0.49]])).visitors[0];
+    expect(looks).toMatchObject({ kind: 'fish', thing: null, dip: null });
+    const sniffs = waitOf(seasoned(), castDice('minnow', [['fish', 0.5]])).visitors[0];
+    expect(sniffs?.dip?.how).toBe('nibble');
+  });
+
+  it('the bobber says what is at the bait, and the state does not change until the bite', () => {
+    const waiting = cast(seasoned(), 0, castDice('minnow', [['thing'], ['tiddler', 0.9]]));
+    const wait = waiting.phase;
+    if (wait.kind !== 'waiting') throw new Error('not waiting');
+    const [thing, tiddler] = wait.visitors;
+    if (!thing?.dip || !tiddler?.dip) throw new Error('the visitors did not come');
+
+    expect(visitorAt(wait, thing.from - 1)).toBeNull();
+    expect(visitorAt(wait, thing.from)).toBe(thing);
+    expect(visitorAt(wait, thing.to - 1)).toBe(thing);
+    expect(visitorAt(wait, thing.to)).toBeNull();
+    expect(visitorAt(wait, tiddler.from)).toBe(tiddler);
+
+    expect(dipAt(wait, thing.from)).toBeNull();
+    expect(dipAt(wait, thing.dip.from)).toBe('bump');
+    expect(dipAt(wait, thing.dip.to - 1)).toBe('bump');
+    expect(dipAt(wait, thing.dip.to)).toBeNull();
+    expect(dipAt(wait, tiddler.dip.from)).toBe('under');
+    expect(dipAt(wait, tiddler.dip.to)).toBeNull();
+
+    // Visitors are not bites: the state stays as it is.
+    expect(tick(waiting, thing.dip.from + 10)).toBe(waiting);
+    expect(tick(waiting, tiddler.dip.from + 10)).toBe(waiting);
+    expect(tick(waiting, wait.biteAt - 1)).toBe(waiting);
+
+    const biting = tick(waiting, wait.biteAt);
     expect(biting.phase).toEqual({
       kind: 'biting',
       castAt: 0,
       fish: 'minnow',
-      biteAt,
-      endsAt: biteEndsAt,
+      biteAt: wait.biteAt,
+      endsAt: wait.biteEndsAt,
     });
-    expect(tick(biting, biteEndsAt - 1)).toBe(biting);
-    expect(tick(biting, biteEndsAt).phase.kind).toBe('idle');
+    expect(dipAt(biting.phase, wait.biteAt)).toBe('under');
+    expect(visitorAt(biting.phase, wait.biteAt)).toBeNull();
+    expect(tick(biting, wait.biteEndsAt - 1)).toBe(biting);
+    expect(tick(biting, wait.biteEndsAt).phase.kind).toBe('idle');
   });
 
-  it('until the first catch the player gets fewer nibbles and a longer bite', () => {
+  it('on some casts no fish bites, and the cast runs out', () => {
+    const waiting = cast(seasoned(), 0, castDice('minnow', [['thing']], false));
+    const wait = waiting.phase;
+    if (wait.kind !== 'waiting') throw new Error('not waiting');
+    expect(wait.bites).toBe(false);
+    // After the thing, a fish comes to look and swims off without a nibble.
+    expect(wait.visitors.map((each) => each.kind)).toEqual(['thing', 'fish']);
+    const looker = wait.visitors[1];
+    expect(looker?.dip).toBeNull();
+    expect(wait.biteAt).toBe((looker?.to ?? 0) + BETWEEN_VISITS_MS[0]);
+
+    expect(tick(waiting, wait.biteAt - 1)).toBe(waiting);
+    const over = tick(waiting, wait.biteAt);
+    expect(over.phase).toEqual({ kind: 'idle' });
+    expect(over.lastOutcome).toEqual({ kind: 'missed', at: wait.biteAt, why: 'nothing' });
+    // A late clock reading gives the same miss, and nothing bites afterwards.
+    expect(tick(waiting, wait.biteAt + 60_000)).toEqual(over);
+    // The player can cast again at once.
+    expect(canCast(over, wait.biteAt)).toBe(true);
+  });
+
+  it('most casts end in a bite', () => {
+    let none = 0;
+    for (let seed = 1; seed <= 2000; seed += 1) {
+      if (!rollCast(seeded(seed), 'minnow', 'full').bites) none += 1;
+    }
+    expect(none / 2000).toBeGreaterThan(NO_BITE_CHANCE / 2);
+    expect(none / 2000).toBeLessThan(NO_BITE_CHANCE * 1.5);
+  });
+
+  it('until the first catch nothing comes but the fish, and it bites for longer', () => {
     const start = fresh();
     expect(isBeginner(start)).toBe(true);
     expect(isBeginner(seasoned())).toBe(false);
+    expect(castLevel(start)).toBe('first');
 
-    const rolled = rollCast(() => 0.999999, 'minnow', true);
-    expect(rolled.nibbles).toHaveLength(BEGINNER_MAX_NIBBLES);
-    expect(rolled.hookWindow).toBe(BEGINNER_HOOK_WINDOW_MS);
+    for (const always of [0, 0.5, 0.999999]) {
+      const rolled = rollCast(() => always, 'minnow', 'first');
+      expect(rolled.visitors).toEqual([]);
+      expect(rolled.bites).toBe(true);
+      expect(rolled.hookWindow).toBe(BEGINNER_HOOK_WINDOW_MS);
+    }
     expect(BEGINNER_HOOK_WINDOW_MS).toBeGreaterThan(HOOK_WINDOW_MS.minnow);
 
     const waiting = cast(start, 0, low);
     expect(waiting.phase).toMatchObject({
+      visitors: [],
       biteAt: BITE,
       biteEndsAt: BITE + BEGINNER_HOOK_WINDOW_MS,
     });
   });
+
+  it('the next few casts are gentle: one visitor at most, never a tug, always a bite', () => {
+    const one = fresh({ caught: { minnow: 1, buttonfish: 0 } });
+    const two = fresh({ caught: { minnow: 1, buttonfish: 1 } });
+    const three = fresh({ caught: { minnow: 2, buttonfish: 1 } });
+    expect(castLevel(one)).toBe('early');
+    expect(castLevel(two)).toBe('early');
+    expect(castLevel(three)).toBe('full');
+    expect(FULL_CASTS_FROM).toBe(3);
+
+    let visited = 0;
+    for (let seed = 1; seed <= 300; seed += 1) {
+      const rolled = rollCast(seeded(seed), 'buttonfish', 'early');
+      expect(rolled.visitors.length).toBeLessThanOrEqual(EARLY_MAX_VISITORS);
+      expect(rolled.bites).toBe(true);
+      expect(rolled.hookWindow).toBe(HOOK_WINDOW_MS.buttonfish);
+      for (const each of rolled.visitors) expect(each.dip?.how).not.toBe('under');
+      visited += rolled.visitors.length;
+    }
+    // Visitors do come, so the player meets them before the casts get busy.
+    expect(visited).toBeGreaterThan(100);
+    // The level comes from the catches, so a cast picks it up by itself.
+    expect(waitOf(one, () => 0.999999).visitors).toHaveLength(1);
+    expect(waitOf(three, () => 0.9).visitors).toHaveLength(MAX_VISITORS.minnow);
+  });
 });
 
 describe('hooking', () => {
+  // `half`: one tiddler that nibbles, then the bite.
   const waiting = cast(seasoned(), 0, half);
   if (waiting.phase.kind !== 'waiting') throw new Error('not waiting');
-  const { nibbles, biteAt, biteEndsAt } = waiting.phase;
-  const nibbleAt = nibbles[0] ?? 0;
+  const { visitors, biteAt, biteEndsAt } = waiting.phase;
+  const tiddler = visitors[0];
+  const nibbleAt = tiddler?.dip?.from ?? 0;
 
-  it('a strike while the bobber is under hooks the fish and starts the fight', () => {
+  it('a strike while a proper fish has the bobber under hooks it and starts the fight', () => {
     for (const at of [biteAt, biteAt + 400, biteEndsAt - 1]) {
       const after = hook(waiting, at, low);
       expect(after.phase).toMatchObject({
@@ -465,21 +645,100 @@ describe('hooking', () => {
     }
   });
 
-  it('a strike before anything has happened scares the fish off', () => {
+  it('a strike before anything has come scares the fish off', () => {
     const after = hook(waiting, 1000, low);
     expect(after.phase).toEqual({ kind: 'idle' });
     expect(after.lastOutcome).toEqual({ kind: 'missed', at: 1000, why: 'spooked' });
   });
 
-  it('a strike at a nibble scares the fish off', () => {
+  it("a strike at a tiddler's nibble hooks the tiddler: too small", () => {
     const after = hook(waiting, nibbleAt + 150, low);
     expect(after.phase).toEqual({ kind: 'idle' });
-    expect(after.lastOutcome).toEqual({ kind: 'missed', at: nibbleAt + 150, why: 'spooked' });
+    expect(after.lastOutcome).toEqual({ kind: 'missed', at: nibbleAt + 150, why: 'small' });
+    // Nothing was caught.
+    expect(after.carrying).toBeNull();
+    expect(after.caught).toEqual(waiting.caught);
   });
 
-  it('a strike between the nibble and the bite scares the fish off', () => {
+  it('a strike while the tiddler is only near scares it off', () => {
+    const before = hook(waiting, (tiddler?.from ?? 0) + 50, low);
+    expect(before.lastOutcome).toMatchObject({ why: 'spooked' });
+    const after = hook(waiting, (tiddler?.dip?.to ?? 0) + 50, low);
+    expect(after.lastOutcome).toMatchObject({ why: 'spooked' });
+  });
+
+  it('a tiddler that pulls the bobber right under is still too small', () => {
+    const tugged = cast(seasoned(), 0, castDice('minnow', [['tiddler', 0.9]]));
+    const dip = waitOf(seasoned(), castDice('minnow', [['tiddler', 0.9]])).visitors[0]?.dip;
+    expect(dip?.how).toBe('under');
+    const after = hook(tugged, (dip?.from ?? 0) + 100, low);
+    expect(after.phase).toEqual({ kind: 'idle' });
+    expect(after.lastOutcome).toEqual({ kind: 'missed', at: (dip?.from ?? 0) + 100, why: 'small' });
+  });
+
+  it('a strike with a thing in the circle snags it, whatever the bobber is doing', () => {
+    THINGS.forEach((thing, index) => {
+      const dice = () => castDice('minnow', [['thing', (index + 0.5) / THINGS.length]]);
+      const start = cast(seasoned(), 0, dice());
+      const drifting = waitOf(seasoned(), dice()).visitors[0];
+      if (!drifting?.dip) throw new Error('nothing drifted in');
+      for (const at of [drifting.from, drifting.dip.from + 10, drifting.to - 1]) {
+        const after = hook(start, at, low);
+        expect(after.phase).toEqual({ kind: 'idle' });
+        expect(after.lastOutcome).toEqual({ kind: 'missed', at, why: 'snag', thing });
+      }
+      // Once it has drifted out, a strike only scares the fish.
+      expect(hook(start, drifting.to, low).lastOutcome).toMatchObject({ why: 'spooked' });
+    });
+  });
+
+  it('a strike at a fish that only looks scares it off, sniff or no sniff', () => {
+    for (const variety of [0, 0.9]) {
+      const dice = () => castDice('minnow', [['fish', variety]]);
+      const start = cast(seasoned(), 0, dice());
+      const looker = waitOf(seasoned(), dice()).visitors[0];
+      const at = looker?.dip ? looker.dip.from + 10 : (looker?.from ?? 0) + 700;
+      expect(hook(start, at, low).lastOutcome).toEqual({ kind: 'missed', at, why: 'spooked' });
+    }
+  });
+
+  it('a strike while the fish that will bite swims in is too soon', () => {
     const after = hook(waiting, biteAt - 1, low);
     expect(after.lastOutcome).toEqual({ kind: 'missed', at: biteAt - 1, why: 'spooked' });
+  });
+
+  it('a tiddler and a snag keep the bucket and the coins, and count as no catch', () => {
+    const rich = seasoned({ coins: 4, basket: { minnow: 1, buttonfish: 0 } });
+    const small = hook(cast(rich, 0, half), nibbleAt + 10, low);
+    const snag = hook(cast(rich, 0, castDice('minnow', [['thing']])), FIRST_MOVE_MS[0] + 10, low);
+    for (const after of [small, snag]) {
+      expect(after.coins).toBe(4);
+      expect(after.basket).toEqual(rich.basket);
+      expect(after.caught).toEqual(rich.caught);
+      expect(after.best).toEqual(rich.best);
+      expect(after.carrying).toBeNull();
+    }
+    expect(snag.lastOutcome).toMatchObject({ why: 'snag', thing: 'leaf' });
+  });
+
+  it('the cat takes a moment to let a tiddler or a snag go before it can cast again', () => {
+    const small = hook(waiting, nibbleAt + 10, low);
+    const at = nibbleAt + 10;
+    expect(canCast(small, at)).toBe(false);
+    expect(shownAction(small, at)).toEqual({ kind: 'cast', ready: false });
+    expect(shownAction(small, at + RELEASE_MS - 1)).toEqual({ kind: 'cast', ready: false });
+    expect(cast(small, at + RELEASE_MS - 1, low)).toBe(small);
+    expect(press(small, CAST, at + RELEASE_MS - 1, low)).toBe(small);
+    expect(shownAction(small, at + RELEASE_MS)).toEqual({ kind: 'cast', ready: true });
+    expect(cast(small, at + RELEASE_MS, low).phase.kind).toBe('waiting');
+
+    const snag = hook(cast(seasoned(), 0, castDice('minnow', [['thing']])), 1600, low);
+    expect(canCast(snag, 1600 + RELEASE_MS - 1)).toBe(false);
+    expect(canCast(snag, 1600 + RELEASE_MS)).toBe(true);
+
+    // After any other miss Cast is ready at once.
+    const spooked = hook(waiting, 1000, low);
+    expect(shownAction(spooked, 1000)).toEqual({ kind: 'cast', ready: true });
   });
 
   it('with no strike the bite runs out and the fish gets away', () => {
@@ -556,8 +815,24 @@ describe('fish sizes and pulls', () => {
     }
   });
 
-  it('a Buttonfish pulls harder and more often than a minnow', () => {
-    expect(FIGHT.buttonfish.pullStrainPerS).toBeGreaterThan(FIGHT.minnow.pullStrainPerS);
+  it('a Buttonfish is heavier on the line and pulls longer and more often than a minnow', () => {
+    // Reeling it loads the line three times as fast, pull or no pull.
+    expect(FIGHT.buttonfish.strainPerS).toBeGreaterThan(FIGHT.minnow.strainPerS * 3);
+    // A pull still loads the line faster than calm water does, for both.
+    expect(FIGHT.buttonfish.pullStrainPerS).toBeGreaterThan(FIGHT.buttonfish.strainPerS * 2);
+    expect(FIGHT.minnow.pullStrainPerS).toBeGreaterThan(FIGHT.minnow.strainPerS * 2);
+    // Held through the longest calm and a quarter of a second of pull, the
+    // line is at breaking point: there is nothing to spare for a slow hand.
+    const longestCalm = (FIGHT.buttonfish.calmMs[1] - 250) / 1000;
+    expect(
+      longestCalm * FIGHT.buttonfish.strainPerS + 0.25 * FIGHT.buttonfish.pullStrainPerS,
+    ).toBeGreaterThan(1);
+    // A minnow leaves plenty.
+    expect(
+      ((FIGHT.minnow.calmMs[1] - 250) / 1000) * FIGHT.minnow.strainPerS +
+        0.25 * FIGHT.minnow.pullStrainPerS,
+    ).toBeLessThan(0.75);
+    expect(FIGHT.buttonfish.pullPerS).toBeGreaterThan(FIGHT.minnow.pullPerS);
     expect(FIGHT.buttonfish.calmMs[1]).toBeLessThan(FIGHT.minnow.calmMs[1]);
     expect(FIGHT.buttonfish.pullMs[1]).toBeGreaterThan(FIGHT.minnow.pullMs[1]);
     expect(GENTLE_FIGHT.pullStrainPerS).toBeLessThan(FIGHT.minnow.pullStrainPerS);
@@ -605,13 +880,13 @@ describe('the fight', () => {
     expect(fightAt(fighting(let_go), HOOKED + 790).tension).toBe(0);
   });
 
-  it('during a pull the line loads much faster and the fish gains ground', () => {
+  it('during a pull the line loads faster and the fish gains ground', () => {
     const held = holdStart(start, firstPull.from);
     const reading = fightAt(fighting(held), firstPull.from + 200);
     expect(reading.pulling).toBe(true);
     expect(reading.tension).toBeCloseTo(tuning.pullStrainPerS * 0.2);
     expect(reading.distance).toBeGreaterThan(fightAt(fighting(held), firstPull.from).distance);
-    expect(tuning.pullStrainPerS).toBeGreaterThan(tuning.strainPerS * 4);
+    expect(tuning.pullStrainPerS).toBeGreaterThan(tuning.strainPerS * 2);
 
     // With the button up the fish runs further, but the line is safe.
     const loose = fightAt(fighting(start), firstPull.from + 200);
@@ -821,7 +1096,7 @@ describe('the same game twice', () => {
       // Every third cast strikes at the first movement; the rest wait.
       now =
         i % 3 === 0
-          ? (state.phase.nibbles[0] ?? state.phase.biteAt) + 200
+          ? (state.phase.visitors[0]?.from ?? state.phase.biteAt) + 200
           : state.phase.biteAt + 200;
       state = press(state, HOOK, now, rng);
       // Reel in bursts of 900 ms with 500 ms rests, whatever the fish does.
@@ -1021,7 +1296,7 @@ describe('missing a fish', () => {
 
   const waiting = cast(before, 100_000, half);
   if (waiting.phase.kind !== 'waiting') throw new Error('not waiting');
-  const { nibbles, biteAt, biteEndsAt } = waiting.phase;
+  const { biteAt, biteEndsAt } = waiting.phase;
 
   it('starts from four coins and one minnow', () => {
     expect(before.coins).toBe(4);
@@ -1029,7 +1304,16 @@ describe('missing a fish', () => {
   });
 
   it('a spooked fish keeps the basket and the coins', () => {
-    expectNothingLost(hook(waiting, (nibbles[0] ?? 0) + 100, low));
+    const after = hook(waiting, 101_000, low);
+    expect(after.lastOutcome).toMatchObject({ why: 'spooked' });
+    expectNothingLost(after);
+  });
+
+  it('a cast where nothing bites keeps the basket and the coins', () => {
+    const empty = cast(before, 100_000, castDice('minnow', [], false));
+    const after = tick(empty, 130_000);
+    expect(after.lastOutcome).toMatchObject({ why: 'nothing' });
+    expectNothingLost(after);
   });
 
   it('a bite nobody hooked keeps the basket and the coins', () => {
