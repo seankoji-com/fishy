@@ -5,6 +5,11 @@
  * it (walking, the bucket, the customers at the stall). Run `pnpm build`
  * first, then `pnpm e2e`.
  *
+ * The game is made for a wide screen: a tablet on its side or a desktop. So
+ * the whole loop is played at 1280 by 800 and at 1024 by 768 with touch, a
+ * phone on its side gets a shorter run, and a phone held upright is checked
+ * for the note that asks to be turned.
+ *
  * It serves dist/ itself and saves screenshots to .artifacts/screenshots/.
  *
  * Fishing takes timing, so most of the script runs the page on a clock, on
@@ -70,11 +75,28 @@ function check(condition, message) {
 const SAVE_KEY = 'fishy.save.v1';
 
 /** The drawing is this many scene units across and down. */
-const SCENE = { width: 480, height: 310 };
+const SCENE = { width: 640, height: 400 };
 /** The planks end here, in scene units. Past it is open water. */
-const DECK_END = 338;
+const DECK_END = 428;
 /** Where the water starts, in scene units down the drawing. */
-const WATER_Y = 178;
+const WATER_Y = 250;
+
+/** The screens the game is made for. */
+const DESKTOP = { width: 1280, height: 800 };
+const TABLET = { width: 1024, height: 768 };
+const TARGETS = [
+  TABLET,
+  { width: 1180, height: 820 },
+  { width: 1366, height: 1024 },
+  DESKTOP,
+  { width: 1440, height: 900 },
+  { width: 1920, height: 1080 },
+];
+/** A phone on its side: smaller, and still playable. The second is the smallest supported. */
+const PHONE_WIDE = { width: 844, height: 390 };
+const PHONE_SMALLEST = { width: 667, height: 375 };
+/** A phone held upright: asked to turn. */
+const PHONE_UPRIGHT = { width: 390, height: 844 };
 
 /** A player who has caught fish before, so nothing is made easy for them. */
 const SEASONED = {
@@ -280,40 +302,19 @@ function player(page, label) {
           document.querySelector('#meter-marker').style.getPropertyValue('--progress') || 0,
         ),
         meter: document.querySelector('#meter').dataset.line,
-        // Where the button sits in the page. A press squashes the button for
-        // a moment, which must not count as the button moving.
-        top: button.offsetTop,
+        // Where the button sits on the screen. A press squashes the button
+        // for a moment, which must not count as the button moving, so this is
+        // its place in the layout and not its drawn outline.
+        top: Math.round(button.offsetParent.getBoundingClientRect().top + button.offsetTop),
         // Where the cat is drawn, in scene units from the left.
         x: Number(scene.querySelector('[data-layer="cat"]').getAttribute('data-x')),
       };
     });
 
-  /**
-   * After a purchase the page scrolls back up to the dock by itself, and that
-   * runs on the real clock. Wait for it, or the press lands where the button
-   * was.
-   */
-  async function scrollSettled() {
-    let last = await page.evaluate(() => window.scrollY);
-    for (let tries = 0; last > 0 && tries < 50; tries += 1) {
-      await page.waitForTimeout(50);
-      const y = await page.evaluate(() => window.scrollY);
-      if (y === last) return;
-      last = y;
-    }
-  }
-
   // Real input, sent straight to the middle of the button. Playwright's own
   // click would wait for frames that this page only draws when told to.
+  // Nothing on the page scrolls, so every button is where it is drawn.
   async function aim(selector = '#action') {
-    await page.evaluate((target) => {
-      const element = document.querySelector(target);
-      const box = element.getBoundingClientRect();
-      if (box.top < 0 || box.bottom > window.innerHeight) {
-        element.scrollIntoView({ block: 'center', behavior: 'instant' });
-      }
-    }, selector);
-    await scrollSettled();
     const box = await page.locator(selector).boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   }
@@ -336,11 +337,10 @@ function player(page, label) {
   const count = (selector) => page.locator(selector).count();
 
   /**
-   * Screenshot from the top of the page, where the dock is. Things that pop
-   * up do so on the real clock, so give them a moment to finish.
+   * Screenshot of the screen. Things that pop up do so on the real clock, so
+   * give them a moment to finish.
    */
   async function shot(name) {
-    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
     await page.waitForTimeout(350);
     await page.screenshot({ path: join(shots, `${label}-${name}.png`) });
   }
@@ -484,13 +484,134 @@ function player(page, label) {
 
 async function noSidewaysScroll(page, message) {
   const fits = await page.evaluate(
-    () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+    () =>
+      document.documentElement.scrollWidth <= document.documentElement.clientWidth &&
+      document.documentElement.scrollHeight <= document.documentElement.clientHeight,
   );
   check(fits, message);
 }
 
-/** Check that every word in the drawing is at least 14 CSS px tall here. */
-async function letteringIsReadable(page, when, expected) {
+/**
+ * Check the layout in the viewport the page is in: nothing scrolls, the
+ * drawing is as big as fits, every control is on the screen, and nothing laid
+ * over the drawing covers the play.
+ */
+async function fitsTheScreen(page, where, { thumbs = true } = {}) {
+  const found = await page.evaluate((across) => {
+    const box = (element) => {
+      const rect = element.getBoundingClientRect();
+      return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+    };
+    const shown = (element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.width > 1 && rect.height > 1 && getComputedStyle(element).visibility !== 'hidden';
+    };
+    const pick = (selectors) =>
+      selectors
+        .map((selector) => [selector, document.querySelector(selector)])
+        .filter(([, element]) => element && shown(element))
+        .map(([selector, element]) => ({ selector, ...box(element) }));
+    // A thing that is on the page and not put away, but that nobody can see.
+    const lost = (selectors) =>
+      selectors.filter((selector) => {
+        const element = document.querySelector(selector);
+        return !element || (!element.hidden && !shown(element));
+      });
+    const controls = [
+      '#action',
+      '#walk-left',
+      '#walk-right',
+      '#buy-stall',
+      '#buy-rod',
+      '#hint',
+      '#coins',
+    ];
+    const scene = document.querySelector('#scene').getBoundingClientRect();
+    return {
+      view: { width: window.innerWidth, height: window.innerHeight },
+      scrolls:
+        document.documentElement.scrollWidth > document.documentElement.clientWidth ||
+        document.documentElement.scrollHeight > document.documentElement.clientHeight,
+      scene: { width: scene.width, height: scene.height, scale: scene.width / across },
+      // Everything the player presses or reads round the drawing.
+      controls: pick(controls),
+      lost: lost(controls),
+      laidOver: pick(['.corner', '#hint', '.shop', '.pad', '.notes', '#meter', '#action']),
+      // The play: the cat, the stall, the bucket, the queue and the two spots.
+      play: pick([
+        '[data-layer="cat"]',
+        '[data-layer="stall"]',
+        '[data-layer="bucket"]',
+        '[data-layer="tackle"]',
+        '#spot-near',
+        '#spot-deep',
+      ]),
+    };
+  }, SCENE.width);
+
+  check(!found.scrolls, `${where}: nothing scrolls, across or down`);
+  const expected = Math.min(found.view.width / SCENE.width, found.view.height / SCENE.height);
+  check(
+    Math.abs(found.scene.scale - expected) < 0.01 &&
+      Math.abs(found.scene.width / found.scene.height - SCENE.width / SCENE.height) < 0.01,
+    `${where}: the drawing keeps its shape and is as big as fits`,
+  );
+  const off = found.controls.filter(
+    (each) =>
+      each.left < -0.5 ||
+      each.top < -0.5 ||
+      each.right > found.view.width + 0.5 ||
+      each.bottom > found.view.height + 0.5,
+  );
+  check(
+    found.lost.length === 0 && off.length === 0,
+    `${where}: the main button, the arrows, the shop, the hint and the coins are all on the screen` +
+      (off.length ? ` (off: ${off.map((each) => each.selector).join(', ')})` : '') +
+      (found.lost.length ? ` (not shown: ${found.lost.join(', ')})` : ''),
+  );
+  const covered = [];
+  for (const over of found.laidOver) {
+    for (const under of found.play) {
+      const overlap =
+        Math.min(over.right, under.right) - Math.max(over.left, under.left) > 1 &&
+        Math.min(over.bottom, under.bottom) - Math.max(over.top, under.top) > 1;
+      if (overlap) covered.push(`${over.selector} over ${under.selector}`);
+    }
+  }
+  check(
+    covered.length === 0,
+    `${where}: nothing laid over the drawing covers the cat, the stall, the bucket, the rod or the spots` +
+      (covered.length ? ` (${covered.join('; ')})` : ''),
+  );
+  if (thumbs) {
+    const at = (selector) => found.controls.find((each) => each.selector === selector);
+    const [left, right, action] = [at('#walk-left'), at('#walk-right'), at('#action')];
+    check(
+      left.right <= found.view.width / 3 &&
+        right.right <= found.view.width / 3 &&
+        left.top >= found.view.height * 0.6 &&
+        right.top >= found.view.height * 0.6,
+      `${where}: the arrows are in the bottom left corner, under the left thumb`,
+    );
+    check(
+      action.left >= (found.view.width * 2) / 3 - 60 && action.top >= found.view.height * 0.6,
+      `${where}: the main button is in the bottom right corner, under the right thumb`,
+    );
+    check(
+      [left, right, action].every(
+        (each) => each.right - each.left >= 44 && each.bottom - each.top >= 44,
+      ),
+      `${where}: the arrows and the main button are big enough for a thumb`,
+    );
+  }
+  return found;
+}
+
+/**
+ * Check that every word in the drawing is at least `minPx` CSS px tall in
+ * this viewport: 16 on the screens the game is made for, and never under 14.
+ */
+async function letteringIsReadable(page, when, expected, minPx = 16) {
   const words = await page.evaluate((across) => {
     const scene = document.querySelector('#scene');
     const scale = scene.getBoundingClientRect().width / across;
@@ -501,11 +622,11 @@ async function letteringIsReadable(page, when, expected) {
         px: Math.round(parseFloat(getComputedStyle(word).fontSize) * scale * 10) / 10,
       }));
   }, SCENE.width);
-  const small = words.filter(({ px }) => px < 14).map(({ word, px }) => `"${word}" ${px}px`);
+  const small = words.filter(({ px }) => px < minPx).map(({ word, px }) => `"${word}" ${px}px`);
   const missing = expected.filter((want) => !words.some(({ word }) => word === want));
   check(
     small.length === 0 && missing.length === 0,
-    `${when}: the words in the drawing are 14px or more at 360px wide` +
+    `${when}: the words in the drawing are ${minPx}px or more` +
       (small.length ? ` (too small: ${small.join(', ')})` : '') +
       (missing.length ? ` (not found: ${missing.join(', ')})` : ''),
   );
@@ -532,8 +653,9 @@ async function wordsOnWaterHaveHalo(page, when, expected) {
               halo: style.paintOrder.startsWith('stroke') && parseFloat(style.strokeWidth) >= 4,
             };
           })
-          // The water starts below the dock, which stands in it up to its end.
-          .filter(({ shown, x, y }) => shown && y > waterY && x > deckEnd)
+          // The water starts below the dock, which stands in it up to its
+          // end. A word that straddles the waterline counts as on the water.
+          .filter(({ shown, x, y }) => shown && y > waterY - 10 && x > deckEnd)
       );
     },
     { across: SCENE.width, waterY: WATER_Y, deckEnd: DECK_END },
@@ -765,12 +887,16 @@ async function firstSixCoins(page, p, { screenshots }) {
   );
 }
 
-async function stallFirst(browser, url, viewport, label) {
-  console.log(`\n${label}: Fish Stall first`);
-  const { context, page, errors } = await openHandDriven(browser, url, { viewport, seed: 11 });
+async function stallFirst(browser, url, viewport, label, options = {}) {
+  console.log(`\n${label}, ${viewport.width} by ${viewport.height}: Fish Stall first`);
+  const { context, page, errors } = await openHandDriven(browser, url, {
+    viewport,
+    seed: 11,
+    ...options,
+  });
   const p = player(page, label);
   await p.play(100);
-  await noSidewaysScroll(page, `no sideways scroll at ${viewport.width}px`);
+  await fitsTheScreen(page, `${label}, first screen`);
 
   await firstSixCoins(page, p, { screenshots: true });
 
@@ -881,14 +1007,18 @@ async function stallFirst(browser, url, viewport, label) {
   await p.play(100);
   check((await p.look()).coins === 0, 'Start over is saved');
 
-  await noSidewaysScroll(page, `still no sideways scroll at ${viewport.width}px`);
+  await noSidewaysScroll(page, `${label}: still nothing scrolls after a whole game`);
   check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
   await context.close();
 }
 
-async function rodFirst(browser, url, viewport, label) {
-  console.log(`\n${label}: Longer Rod first`);
-  const { context, page, errors } = await openHandDriven(browser, url, { viewport, seed: 23 });
+async function rodFirst(browser, url, viewport, label, options = {}) {
+  console.log(`\n${label}, ${viewport.width} by ${viewport.height}: Longer Rod first`);
+  const { context, page, errors } = await openHandDriven(browser, url, {
+    viewport,
+    seed: 23,
+    ...options,
+  });
   const p = player(page, label);
   await p.play(100);
 
@@ -915,22 +1045,24 @@ async function rodFirst(browser, url, viewport, label) {
 }
 
 /**
- * The whole loop on a phone 360px wide, with a screenshot of each thing the
- * player has to read: the still bobber, a nibble, the bite, the fight while
- * the fish is calm and while it pulls, the catch with its size, the walk to
- * the bucket, the bucket, the queue at the stall and a sale. Then a purchase,
+ * The whole loop, with a screenshot of each thing the player has to read:
+ * a boot, a tiddler and a fish that only looks, the bite, the fight while the
+ * fish is calm and while it pulls, the catch with its size, the walk to the
+ * bucket, the bucket, the queue at the stall and a sale. Then a purchase,
  * the ways to lose a fish, and the keyboard.
  */
-async function fishingOnASmallPhone(browser, url) {
-  console.log('\nThe whole loop at 360px: hook, fight, carry, bucket, stall, buy');
-  const label = 'phone-360';
+async function theWholeLoop(browser, url, label, viewport, options = {}) {
+  console.log(
+    `\n${label}, ${viewport.width} by ${viewport.height}: the whole loop, hook to stall to shop`,
+  );
   const { context, page, errors } = await openHandDriven(browser, url, {
-    viewport: { width: 360, height: 640 },
+    viewport,
     save: { ...SEASONED, coins: 4 },
+    ...options,
   });
   const p = player(page, label);
   await p.play(100);
-  await noSidewaysScroll(page, 'no sideways scroll at 360px');
+  await fitsTheScreen(page, `${label}, first screen`);
   const start = await p.look();
   check(start.mode === 'cast' && start.coins === 4, 'the saved game loads on the hand-driven page');
 
@@ -1370,7 +1502,7 @@ async function fishingOnASmallPhone(browser, url) {
   check(await lettered(page, 'FISH', 'STALL'), 'the crate becomes the stall');
   await letteringIsReadable(page, 'stall', ['FISH', 'STALL', 'near']);
   await p.shot('17-stall');
-  await noSidewaysScroll(page, 'still no sideways scroll at 360px after the loop');
+  await fitsTheScreen(page, `${label}, with the stall bought`);
 
   // Back to the edge with the right arrow button, held all the way.
   await p.down('#walk-right');
@@ -1557,7 +1689,7 @@ const MISS_NOTICE_MS = 2500;
 async function boundaries(browser, url) {
   console.log('\nPresses at the boundaries');
   const { context, page, errors } = await openHandDriven(browser, url, {
-    viewport: { width: 390, height: 844 },
+    viewport: TABLET,
     hasTouch: true,
     save: { ...SEASONED, basket: { minnow: 5, buttonfish: 0 } },
   });
@@ -1677,7 +1809,12 @@ async function boundaries(browser, url) {
   // 8. Presses that overlap. Each press is its own source, so another key,
   //    another pointer or a move of the focus cannot change what it does.
   //    No time passes here, so the fish does nothing meanwhile.
-  await page.keyboard.press('Tab'); // the focus leaves the button
+  // The main button is the last control on the page, so go back from it.
+  await page.keyboard.press('Shift+Tab'); // the focus leaves the button
+  check(
+    await page.evaluate(() => document.activeElement?.id !== 'action'),
+    'Shift and Tab move the focus off the main button',
+  );
   check((await look()).held, 'moving the focus away does not end a mouse hold');
   await up();
   check(!(await look()).held, 'letting the mouse button go ends the hold');
@@ -1689,7 +1826,7 @@ async function boundaries(browser, url) {
   await page.locator('#action').focus();
   await page.keyboard.down('Space');
   check((await look()).held, 'Space on the focused button reels');
-  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
   check(!(await look()).held, 'moving the focus away ends a keyboard hold');
   await page.keyboard.up('Space');
   seen = await look();
@@ -2246,7 +2383,7 @@ async function animation(browser, url) {
   await p.tap();
   check(
     (await calm.page.locator('[data-cast="bobber"]').getAttribute('transform'))?.startsWith(
-      'translate(380 214)',
+      'translate(492 272)',
     ) ?? false,
     'reduced motion: the bobber is on the water at once',
   );
@@ -2274,7 +2411,7 @@ async function animation(browser, url) {
  */
 async function onTheRealClock(browser, url) {
   console.log('\nOn the real clock');
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const context = await browser.newContext({ viewport: DESKTOP });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (error) => errors.push(String(error)));
@@ -2355,40 +2492,158 @@ async function onTheRealClock(browser, url) {
   await context.close();
 }
 
+/**
+ * A phone on its side: the smallest kind of screen the game supports. One
+ * fish, from the cast to the coins, with a finger's worth of controls.
+ */
+async function phoneOnItsSide(browser, url) {
+  const { width, height } = PHONE_WIDE;
+  console.log(`\nA phone on its side, ${width} by ${height}: one fish from cast to coins`);
+  const { context, page, errors } = await openHandDriven(browser, url, {
+    viewport: PHONE_WIDE,
+    hasTouch: true,
+    save: SEASONED,
+  });
+  const p = player(page, 'phone-landscape');
+  await p.play(100);
+  await fitsTheScreen(page, 'phone on its side');
+  await letteringIsReadable(
+    page,
+    'phone on its side',
+    ['SELL', 'near', 'Longer Rod', 'opens this'],
+    14,
+  );
+  await wordsOnWaterHaveHalo(page, 'phone on its side', ['near', 'Longer Rod', 'opens this']);
+  check(await page.locator('#rotate').isHidden(), 'a phone on its side is not asked to turn');
+  await p.shot('1-first-screen');
+
+  await p.catchFish({
+    keep: true,
+    async onPull() {
+      await letteringIsReadable(page, 'phone on its side, pulling', ['Pulling!', 'near'], 14);
+      await p.shot('2-fight-pulling');
+    },
+  });
+  let seen = await p.look();
+  check(seen.carrying === 'minnow', 'a fish is hooked, fought and landed');
+  await letteringIsReadable(page, 'phone on its side, catch', ['Minnow'], 14);
+  await p.down('#walk-left');
+  await p.play(1000);
+  await p.up();
+  await p.until({ place: 'bucket' }, 2000);
+  await p.tap();
+  await p.play(300);
+  check((await p.look()).bucket === 'Bucket: 1 minnow', 'the arrow walks it to the bucket');
+  check((await p.sell()) === 2, 'and a customer at the stall buys it');
+  await p.play(250);
+  await p.shot('3-sold');
+  await fitsTheScreen(page, 'phone on its side, at the stall');
+  seen = await p.look();
+  check(seen.coins === 2, 'the coins are counted');
+  check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
+  await context.close();
+}
+
 async function extras(browser, url) {
+  console.log('\nEvery screen the game is made for');
+  for (const viewport of TARGETS) {
+    const name = `${viewport.width}x${viewport.height}`;
+    const context = await browser.newContext({ viewport });
+    const page = await context.newPage();
+    await page.goto(url);
+    await page.evaluate(() => document.fonts.ready);
+    await fitsTheScreen(page, name);
+    await letteringIsReadable(page, name, ['SELL', 'near', 'Longer Rod', 'opens this']);
+    await wordsOnWaterHaveHalo(page, name, ['near', 'Longer Rod', 'opens this']);
+    check(await page.locator('#rotate').isHidden(), `${name}: no note asking to turn the screen`);
+    await page.screenshot({ path: join(shots, `first-screen-${name}.png`) });
+    await context.close();
+  }
+
+  console.log('\nThe smallest screen, and a phone held upright');
+  const smallest = await browser.newContext({ viewport: PHONE_SMALLEST });
+  const smallPage = await smallest.newPage();
+  await smallPage.goto(url);
+  await smallPage.evaluate(() => document.fonts.ready);
+  await fitsTheScreen(smallPage, '667x375');
+  await letteringIsReadable(smallPage, '667x375', ['SELL', 'near', 'Longer Rod', 'opens this'], 14);
+  await smallPage.screenshot({ path: join(shots, 'first-screen-667x375.png') });
+  await smallest.close();
+
+  // A phone held upright is asked to turn. The game is behind the note and
+  // still plays if the player puts the note away.
+  const upright = await browser.newContext({ viewport: PHONE_UPRIGHT, hasTouch: true });
+  const uprightPage = await upright.newPage();
+  const uprightErrors = [];
+  uprightPage.on('pageerror', (error) => uprightErrors.push(String(error)));
+  await uprightPage.goto(url);
+  await uprightPage.evaluate(() => document.fonts.ready);
+  check(
+    (await uprightPage.locator('#rotate').isVisible()) &&
+      (await uprightPage.locator('#rotate-heading').textContent()) === 'Turn sideways to play',
+    'a phone held upright shows "Turn sideways to play"',
+  );
+  check(
+    (await uprightPage.locator('#rotate-icon svg').count()) === 1,
+    'the note has a drawing of a phone being turned',
+  );
+  await noSidewaysScroll(uprightPage, 'held upright, nothing scrolls or spills over');
+  await uprightPage.screenshot({ path: join(shots, 'phone-upright-turn-sideways.png') });
+  await uprightPage.locator('#rotate-dismiss').click();
+  check(await uprightPage.locator('#rotate').isHidden(), '"Play this way" puts the note away');
+  check(
+    await uprightPage.evaluate(() => document.activeElement?.id === 'action'),
+    'and hands the focus to the main button',
+  );
+  await fitsTheScreen(uprightPage, 'held upright', { thumbs: false });
+  await uprightPage.locator('#action').click();
+  check(
+    (await uprightPage.locator('#action').getAttribute('data-mode')) === 'hook',
+    'the game still plays held upright',
+  );
+  await uprightPage.screenshot({ path: join(shots, 'phone-upright-playing.png') });
+  await noSidewaysScroll(uprightPage, 'held upright and playing, nothing scrolls or spills over');
+  check(uprightErrors.length === 0, 'no page errors held upright');
+  // Turned on its side, the note is gone without being put away.
+  await upright.close();
+  const turned = await browser.newContext({ viewport: PHONE_UPRIGHT });
+  const turnedPage = await turned.newPage();
+  await turnedPage.goto(url);
+  check(await turnedPage.locator('#rotate').isVisible(), 'the note is there again on a new visit');
+  await turnedPage.setViewportSize(PHONE_WIDE);
+  check(await turnedPage.locator('#rotate').isHidden(), 'turning the phone puts the note away');
+  await turned.close();
+
   console.log('\nExtras');
-  const small = await browser.newContext({ viewport: { width: 360, height: 640 } });
-  const page = await small.newPage();
+  const tablet = await browser.newContext({ viewport: TABLET });
+  const page = await tablet.newPage();
   await page.goto(url);
   await page.evaluate(() => document.fonts.ready);
-  await noSidewaysScroll(page, 'no sideways scroll at 360px');
-  await page.screenshot({ path: join(shots, 'phone-360-first-screen.png') });
-  await letteringIsReadable(page, 'first screen', ['SELL', 'near', 'Longer Rod', 'opens this']);
-  await wordsOnWaterHaveHalo(page, 'first screen', ['near', 'Longer Rod', 'opens this']);
   check(
     await page.evaluate(() =>
-      ['#action', '#walk-left', '#walk-right'].every(
-        (id) => document.querySelector(id).getBoundingClientRect().bottom <= window.innerHeight,
-      ),
-    ),
-    'the main button and both arrows are on the first screen at 360 by 640',
-  );
-  check(
-    await page.evaluate(() =>
-      ['#walk-left', '#walk-right'].every((id) => {
-        const box = document.querySelector(id).getBoundingClientRect();
-        return box.width >= 44 && box.height >= 44;
-      }),
-    ),
-    'the arrows are big enough for a thumb',
-  );
-  check(
-    await page.evaluate(() =>
-      [...document.querySelectorAll('.stage button, .side button, .foot button')].every(
+      [...document.querySelectorAll('.game button')].every(
         (each) => each instanceof HTMLButtonElement && !each.disabled,
       ),
     ),
     'every control is a real button, and none is disabled outright',
+  );
+  const tabOrder = await page.evaluate(() =>
+    [...document.querySelectorAll('.game button:not([hidden])')]
+      .filter((each) => each.tabIndex >= 0 && each.getBoundingClientRect().width > 0)
+      .map((each) => each.id),
+  );
+  check(
+    [
+      'go-stall',
+      'spot-near',
+      'buy-stall',
+      'buy-rod',
+      'walk-left',
+      'walk-right',
+      'reset',
+      'action',
+    ].every((id) => tabOrder.includes(id)),
+    'Tab reaches every button',
   );
 
   const ink = 'rgb(24, 24, 27)';
@@ -2402,9 +2657,9 @@ async function extras(browser, url) {
     'the words on unavailable buttons stay black',
   );
 
-  // A save written by version 1 of the game: a small phone, a player who
-  // owns the stall and the rod, has one minnow in the basket and is fishing
-  // the near spot. It has no personal bests and no fish in the paw.
+  // A save written by version 1 of the game: a player who owns the stall and
+  // the rod, has one minnow in the basket and is fishing the near spot. It
+  // has no personal bests and no fish in the paw.
   await page.evaluate((key) => {
     const save = {
       v: 1,
@@ -2436,7 +2691,8 @@ async function extras(browser, url) {
   );
   await letteringIsReadable(page, 'stall, rod and a fish', ['FISH', 'STALL', '×1', 'near', 'deep']);
   await wordsOnWaterHaveHalo(page, 'stall, rod and a fish', ['near', 'deep']);
-  await page.screenshot({ path: join(shots, 'phone-360-stall-and-rod.png') });
+  await fitsTheScreen(page, 'stall, rod and a fish');
+  await page.screenshot({ path: join(shots, 'tablet-stall-and-rod.png') });
   /** Tap a point given in scene units. */
   const tapScene = async (x, y) => {
     const box = await page.locator('#scene').boundingBox();
@@ -2446,9 +2702,9 @@ async function extras(browser, url) {
     );
   };
   const pressed = (id) => page.locator(id).getAttribute('aria-pressed');
-  await tapScene(440, 279);
+  await tapScene(578, 319);
   check((await pressed('#spot-deep')) === 'true', 'a tap on the word "deep" picks the deep spot');
-  await tapScene(380, 248);
+  await tapScene(492, 304);
   check((await pressed('#spot-near')) === 'true', 'a tap on the word "near" picks the near spot');
 
   // A tap on a place in the drawing walks the cat there.
@@ -2463,50 +2719,35 @@ async function extras(browser, url) {
         () => true,
         () => false,
       );
-  await tapScene(126, 100);
+  await tapScene(142, 180);
   check(await placed('stall'), 'a tap on the stall walks the cat to it');
-  await tapScene(238, 138);
+  await tapScene(291, 208);
   check(await placed('bucket'), 'a tap on the bucket walks the cat to it');
-  await tapScene(300, 120);
+  await tapScene(385, 170);
   check(await placed('edge'), 'a tap on the end of the dock walks the cat back to the edge');
 
-  // Start over from the bottom of the page comes back to the dock.
-  await page.locator('#reset').scrollIntoViewIfNeeded();
+  // Start over asks first, in the middle of the screen.
   await page.locator('#reset').click();
+  const asks = await page.locator('#reset-confirm').boundingBox();
+  check(
+    asks !== null &&
+      asks.x >= 0 &&
+      asks.y >= 0 &&
+      asks.x + asks.width <= TABLET.width &&
+      asks.y + asks.height <= TABLET.height,
+    'Start over asks first, on the screen',
+  );
   await page.locator('#reset-yes').click();
-  const backAtTop = await page
-    .waitForFunction(() => window.scrollY === 0, undefined, { timeout: 3000 })
-    .then(
-      () => true,
-      () => false,
-    );
-  check(backAtTop, 'Start over scrolls back up to the cat');
   check(
     await page.evaluate(() => document.activeElement?.id === 'action'),
     'Start over hands the focus to Cast',
   );
   check(await page.locator('#reset').isVisible(), 'Start over is offered again afterwards');
-  await small.close();
-
-  // The layout the game is mostly played on: a tablet on its side.
-  const tablet = await browser.newContext({ viewport: { width: 1024, height: 768 } });
-  const tabletPage = await tablet.newPage();
-  await tabletPage.goto(url);
-  await tabletPage.evaluate(() => document.fonts.ready);
-  await noSidewaysScroll(tabletPage, 'no sideways scroll on a tablet on its side');
-  check(
-    await tabletPage.evaluate(() => {
-      const button = document.querySelector('#action').getBoundingClientRect();
-      const shop = document.querySelector('#buy-rod').getBoundingClientRect();
-      return button.bottom <= window.innerHeight && shop.bottom <= window.innerHeight;
-    }),
-    'a tablet on its side shows the main button and the shop with no scrolling',
-  );
-  await tabletPage.screenshot({ path: join(shots, 'tablet-landscape-first-screen.png') });
+  check(await lettered(page, 'SELL'), 'and the game is new');
   await tablet.close();
 
   const calm = await browser.newContext({
-    viewport: { width: 390, height: 844 },
+    viewport: TABLET,
     reducedMotion: 'reduce',
   });
   // A seasoned player with every roll in the middle: a tiddler comes 2000 ms
@@ -2585,7 +2826,7 @@ async function extras(browser, url) {
   await calm.close();
 
   // The game must play with storage blocked.
-  const blocked = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const blocked = await browser.newContext({ viewport: TABLET });
   await blocked.addInitScript(() => {
     Object.defineProperty(window, 'localStorage', {
       get() {
@@ -2615,15 +2856,18 @@ const browser = await chromium.launch({
 });
 
 try {
-  const sizes = [
-    ['phone', { width: 390, height: 844 }],
-    ['desktop', { width: 1280, height: 800 }],
+  const screens = [
+    ['desktop', DESKTOP, {}],
+    ['tablet', TABLET, { hasTouch: true }],
   ];
-  for (const [label, viewport] of sizes) {
-    await stallFirst(browser, url, viewport, label);
-    await rodFirst(browser, url, viewport, label);
+  for (const [label, viewport, options] of screens) {
+    await stallFirst(browser, url, viewport, label, options);
+    await rodFirst(browser, url, viewport, label, options);
   }
-  await fishingOnASmallPhone(browser, url);
+  for (const [label, viewport, options] of screens) {
+    await theWholeLoop(browser, url, `${label}-loop`, viewport, options);
+  }
+  await phoneOnItsSide(browser, url);
   await boundaries(browser, url);
   await animation(browser, url);
   await onTheRealClock(browser, url);
