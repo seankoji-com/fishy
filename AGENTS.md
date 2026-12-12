@@ -39,13 +39,22 @@ Run lint, typecheck, format:check, test and build before you hand work back. CI 
 
 The look is felt-tip and highlighter: black marker outlines on white paper, with highlighter fills drawn 3px right and 2px down of the outline. Text stays black. Buttons differ by shape as well as colour.
 
-Words inside the drawing all use `LETTER_SIZE` in `src/ui/scene.ts`, which comes out at 14px on a phone 360px wide. Do not letter anything smaller; make the sign bigger. Words on the water get the paper-coloured halo. `pnpm e2e` measures both. Order bubbles show pictures of fish and no words.
+Words inside the drawing all use `LETTER_SIZE` in `src/ui/scene.ts`. It comes out at 16px or more on every screen the game is made for, starting with a tablet at 1024 by 768, and at 14px or more on the smallest screen it supports, a phone on its side at 667 by 375. Do not letter anything smaller; make the sign bigger. Words on the water get the paper-coloured halo. `pnpm e2e` measures both at those sizes, and `src/ui/art.test.ts` checks the sum with `sceneScale()`. Order bubbles show pictures of fish and no words.
 
 Fish in the water are shadows with no outline. Things that are not fish (`thing()` in `src/ui/art.ts`) are outlined drawings afloat on the water, so shape tells them from fish and colour does not have to. A tiddler is the minnow's shadow at `TIDDLER_SIZE`, well under half the size of either proper fish. A fish at the bait sits to one side of the bobber (`BAIT_SPOT`), clear of the splash.
 
 The cat's two chest "u" marks are its paws. Standing or walking with free paws, both are on the chest. When an arm holds the rod, fights a fish, carries a catch or serves a customer, draw only the other paw. `src/ui/art.test.ts` checks this for every pose and every step of the walk.
 
 A drawing that faces the other way is mirrored with `mirror` in `sketch()`, which keeps the highlighter right and down of the outline.
+
+## Layout
+
+The game is made for a wide screen: a tablet on its side (1024 by 768, 1180 by 820, 1366 by 1024) or a desktop (1280 by 800, 1440 by 900, 1920 by 1080). A phone on its side (844 by 390, down to 667 by 375) must stay playable. A phone held upright gets the "Turn sideways to play" note, and the game still plays behind it.
+
+- The drawing is 640 by 400 units and is as big as fits the screen. `--u` in `src/styles.css` is the size of one unit in pixels. Size everything round the drawing from `--u` with a `clamp()`, so the page keeps its proportions, and keep text there at 14px or more.
+- Nothing scrolls. The coins, the hint and the shop go along the top over the sky. The arrows go in the bottom left corner and the main button in the bottom right, over open water. Keep the sky above y 75 and the water below y 348 free of play for them.
+- On a screen of another shape the dock and the water carry on past the edges of the drawing (`BLEED` in `src/ui/scene.ts`). Draw anything that crosses an edge with the `wob-wide` filter.
+- `fitsTheScreen()` in `e2e/playthrough.mjs` checks every one of those screens: nothing scrolls, the controls are on the screen, and nothing laid over the drawing covers the cat, the stall, the bucket, the rod or the spots. Run it for a new control.
 
 ## Animation
 
