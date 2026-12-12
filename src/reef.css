@@ -1,0 +1,75 @@
+#action[data-mode='reel']::before {
+  background:
+    linear-gradient(to right, var(--wash) var(--landed, 0%), transparent 0),
+    color-mix(in srgb, var(--wash) 28%, var(--paper));
+}
+
+#reef-goal {
+  text-align: center;
+  font-size: clamp(16px, 1.6vw, 24px);
+  background: linear-gradient(transparent 54%, var(--mint) 54% 94%, transparent 94%);
+  transform: rotate(-1deg);
+  margin-inline: auto;
+}
+
+#pause,
+#resume,
+#sound {
+  background: var(--paper);
+  color: var(--ink);
+  border: 2px solid currentColor;
+  border-radius: 42% 48% 40% 49% / 56% 44% 55% 46%;
+  font: inherit;
+  cursor: pointer;
+  min-width: 72px;
+  min-height: 44px;
+}
+
+#guide {
+  font: 20px/1.22 var(--hand);
+  width: min(92vw, 480px);
+  color: var(--ink);
+  border: 3px solid;
+  border-radius: 12px 22px 15px 24px;
+  background: var(--paper);
+  padding: 22px;
+}
+#guide::backdrop {
+  background: rgb(20 42 59 / 48%);
+}
+#guide h2 {
+  width: fit-content;
+  background: linear-gradient(transparent 54%, var(--pink) 54% 94%, transparent 94%);
+}
+#guide p {
+  margin-block: 14px;
+}
+#guide form {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+#resume {
+  padding-inline: 18px;
+  background: var(--mint);
+}
+body:has(#guide[open]) .page * {
+  animation-play-state: paused;
+}
+#sound[aria-pressed='true'] {
+  background: var(--yellow);
+}
+#sound:active {
+  transform: translateY(2px);
+}
+@media (max-width: 660px) {
+  .top {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  #reef-goal {
+    order: 5;
+    flex-basis: 100%;
+    background: none;
+  }
+}

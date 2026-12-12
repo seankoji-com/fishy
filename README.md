@@ -35,6 +35,12 @@ Everything in the drawing moves: the marker lines wobble, the water and the clou
 
 Progress is saved in the browser, a fish in the cat's paw included. The customers start again when you come back. **Start over** at the bottom of the page clears the save.
 
+## Grow the reef
+
+Make a sale to grow coral under the dock. Earn six coins to meet the seahorse. Spending coins counts towards that goal too. Buy both upgrades to bring in a turtle, serve two minnows in one order to open the pearl shell, then land a Buttonfish at least 24 cm long to crown the turtle. The game remembers earlier catches and orders.
+
+During a fight, the colour filling the reel button shows how close the fish is to landing. Watch the separate Snap! meter to see how tight the line is. Press P or tap Pause to stop the clock, read the controls or turn on sound effects. Sound starts off each time you open the game.
+
 ## Run it locally
 
 You need [pnpm](https://pnpm.io) and Node 22 (22.13 or newer), Node 24, or Node 26 or newer. The lint and test tools do not support Node 23 or 25.

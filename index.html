@@ -16,6 +16,10 @@
     <div class="page">
       <header class="top">
         <h1 class="title">Fishy</h1>
+        <p id="reef-goal"></p>
+        <button type="button" id="pause" aria-label="Pause and how to play" aria-haspopup="dialog">
+          Ⅱ Pause
+        </button>
         <p class="purse">
           <span class="purse__icon" id="purse-icon"></span>
           <span class="purse__count" id="coins">0</span>
@@ -125,6 +129,26 @@
       <p class="sr-only" id="alert" role="alert"></p>
     </div>
 
+    <dialog id="guide" aria-labelledby="guide-heading">
+      <h2 id="guide-heading">Fishing break</h2>
+      <p>
+        <strong>Watch the ring.</strong> Let tiny fish and drifting objects pass. Hook a big fish
+        when it pulls the float under.
+      </p>
+      <p>
+        <strong>Feel the pull.</strong> Hold to reel, release when the fish pulls, then hold again.
+        Fill the button without hitting Snap!
+      </p>
+      <p>
+        <strong>Work the dock.</strong> Walk with ← → or tap a place. Drop your catch in the bucket,
+        then serve a waiting customer at the stall.
+      </p>
+      <p>Space or Enter works the main button. Press P to pause.</p>
+      <form method="dialog">
+        <button type="button" id="sound" aria-label="Sound effects"></button>
+        <button type="submit" id="resume" autofocus>Keep fishing</button>
+      </form>
+    </dialog>
     <noscript>
       <p class="noscript">Fishy needs JavaScript to play.</p>
     </noscript>

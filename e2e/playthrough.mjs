@@ -593,6 +593,12 @@ async function firstSixCoins(page, p, { screenshots }) {
     async onCalm() {
       seen = await p.look();
       check(seen.held && seen.tension > 0, 'holding the button reels and loads the line');
+      check(
+        await page
+          .locator('#action')
+          .evaluate((el) => parseFloat(el.style.getPropertyValue('--landed')) > 0),
+        'the button fills as the fish gets closer',
+      );
       cat = await paws(p);
       check(
         cat.right === 0 &&
@@ -998,6 +1004,10 @@ async function fishingOnASmallPhone(browser, url) {
     async onPull() {
       seen = await p.look();
       check(seen.pull && seen.hint === "It's pulling! Let go!", 'a pull is shown on the hint');
+      check(
+        seen.label === (seen.held ? 'Let go!' : 'Wait…'),
+        'the reel button tells the player to ease off during a pull',
+      );
       check(seen.alert === 'Pulling! Let go!', 'a pull is announced to screen readers at once');
       check(seen.tension > 0.15, 'a pull loads the line fast while the button is held');
       cat = await paws(p);
@@ -2345,6 +2355,22 @@ async function extras(browser, url) {
   const errors = [];
   blockedPage.on('pageerror', (error) => errors.push(String(error)));
   await blockedPage.goto(url);
+  await blockedPage.keyboard.press('p');
+  await blockedPage.locator('#guide[open]').waitFor();
+  const still = await blockedPage.locator('#scene').innerHTML();
+  await blockedPage.keyboard.press('ArrowLeft');
+  await blockedPage.locator('#sound').click();
+  await blockedPage.locator('#sound[aria-pressed="true"]').waitFor();
+  check(
+    still === (await blockedPage.locator('#scene').innerHTML()),
+    'pause freezes the dock while changing sound',
+  );
+  await blockedPage.locator('#resume').click();
+  await blockedPage.locator('#action:focus').waitFor();
+  check(
+    (await blockedPage.locator('#action').textContent()) === 'Cast',
+    'resume returns to the same action',
+  );
   await blockedPage.locator('#action').click();
   check(
     (await blockedPage.locator('#action').getAttribute('data-mode')) === 'hook',

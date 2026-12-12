@@ -1,5 +1,6 @@
 import '@fontsource/gochi-hand/latin-400.css';
 import './styles.css';
+import './reef.css';
 
 import { createGameClock } from './game/clock';
 import { hintFor, type Hint } from './game/hints';
@@ -30,6 +31,8 @@ import {
 } from './game/rules';
 import { clearSave, loadGame, saveGame, toSave, type StorageLike } from './game/save';
 import { createApp } from './ui/app';
+import { createSound } from './ui/sound';
+import { reef } from './game/reef';
 import { FISH_NAME, countCoins, describeBasket, describeOrder } from './ui/view';
 
 /** How long a notice ("Finish this cast first.") stays in place of the hint. */
@@ -44,6 +47,8 @@ function findStorage(): StorageLike | null {
 }
 
 const storage = findStorage();
+const sound = createSound(document.querySelector<HTMLButtonElement>('#sound')!);
+const goal = document.querySelector<HTMLElement>('#reef-goal')!;
 const clock = createGameClock(() => performance.now());
 
 /**
@@ -155,6 +160,8 @@ const ARRIVAL: Readonly<Record<PlaceId, string>> = {
 
 /** Collect the news of what changed between two states, for screen readers. */
 function report(previous: GameState, next: GameState): void {
+  sound(previous, next);
+  if (reef(next).level > reef(previous).level) news.push(reef(next).goal);
   const outcome = next.lastOutcome;
   if (outcome?.kind === 'caught' && outcome !== previous.lastOutcome) {
     const best = outcome.newBest ? ' New best!' : '';
@@ -214,6 +221,8 @@ function commit(next: GameState, onChange?: (next: GameState) => void): void {
 }
 
 function render(): void {
+  const target = reef(state).goal;
+  if (goal.textContent !== target) goal.textContent = target;
   const now = clock.now();
   if (notice && now >= notice.until) notice = null;
   const hint = hintFor(state, now);
@@ -263,9 +272,35 @@ function speak(hint: Hint): void {
 
 // One loop draws everything. It stops while nobody can see the page.
 let looping = false;
+const guide = document.querySelector<HTMLDialogElement>('#guide')!;
+function pause() {
+  if (guide.open) return;
+  app.letGo();
+  clock.pause();
+  guide.showModal();
+}
+document.querySelector('#pause')!.addEventListener('click', pause);
+document.addEventListener('keydown', (event) => {
+  if (
+    event.repeat ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey ||
+    event.key.toLowerCase() !== 'p'
+  )
+    return;
+  if (guide.open) guide.close();
+  else pause();
+});
+guide.addEventListener('close', () => {
+  if (guide.open || document.hidden) return;
+  document.querySelector<HTMLButtonElement>('#action')!.focus({ preventScroll: true });
+  clock.resume();
+  startLoop();
+});
 
 function frame(): void {
-  if (document.hidden) {
+  if (document.hidden || guide.open) {
     looping = false;
     return;
   }
@@ -285,7 +320,7 @@ document.addEventListener('visibilitychange', () => {
     // Nobody is holding a button on a page nobody can see.
     app.letGo();
     clock.pause();
-  } else {
+  } else if (!guide.open) {
     clock.resume();
     startLoop();
   }

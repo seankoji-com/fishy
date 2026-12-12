@@ -1,3 +1,4 @@
+import { reef } from '../game/reef';
 /**
  * What the screen should show for a given state and time. Pure, so the
  * pose rules can be tested without a browser.
@@ -73,6 +74,7 @@ export interface CustomerView {
 }
 
 export interface SceneView {
+  readonly reefLevel: number;
   readonly pose: CatPose;
   /** The fish in the cat's raised paw, in the `caught` pose only. */
   readonly held: FishId | null;
@@ -221,6 +223,7 @@ export function sceneView(state: GameState, now: number): SceneView {
     spot: state.spot,
     hasRod: state.hasRod,
     hasStall: state.hasStall,
+    reefLevel: reef(state).level,
     basket: state.basket,
     bucket: bucketFish(inBucket),
     stowing,

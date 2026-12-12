@@ -175,6 +175,9 @@ export function cat(
     `<path class="p" d="${alert ? CAT.earLeftAlert : CAT.earLeft}"/>`,
     `<path class="p" d="${alert ? CAT.earRightAlert : CAT.earRight}"/>`,
     `<circle class="p" data-part="head" cx="0" cy="-95" r="17"/>`,
+    `<path stroke-width="1.8" d="M-13 -92 l-10 -2 M-12 -89 l-10 3 M13 -92 l10 -2 M12 -89 l10 3"/>`,
+    `<path class="p" d="M-12 -80 Q0 -76 12 -80 L12 -74 Q0 -70 -12 -74 Z"/>`,
+    `<circle class="p" cy="-71" r="3.4" stroke-width="1.8"/>`,
     `<path class="k" d="${CAT.nose}"/>`,
   ];
   if (pose === 'caught' || pose === 'serve') {
@@ -198,6 +201,9 @@ export function cat(
   if (!armOut) ink.push(`<path data-part="paw-right" d="${CAT.pawRight}"/>`);
 
   const wash: string[] = [
+    `<path d="M-12 -80 Q0 -76 12 -80 L12 -74 Q0 -70 -12 -74 Z" fill="${COLOUR.pink}"/>`,
+    `<circle cy="-71" r="4" fill="${COLOUR.yellow}"/>`,
+    `<path d="M-16 -95 h6 v4 h-6 Z M6 -95 h6 v4 h-6Z" fill="${COLOUR.pinkSoft}"/>`,
     `<path d="M-12,-108 L-14.5,-120 L-6,-112 Z" fill="${COLOUR.pinkSoft}"/>`,
     `<path d="M6,-112 L14.5,-120 L12,-108 Z" fill="${COLOUR.pinkSoft}"/>`,
   ];

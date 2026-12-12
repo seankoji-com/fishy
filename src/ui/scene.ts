@@ -1,3 +1,4 @@
+import { animateReef, reefArt } from './reef';
 /**
  * The dock scene: one SVG, drawn in layers from the sky down to the cat.
  *
@@ -222,7 +223,7 @@ function defs(): string {
     </filter>
     <pattern id="water" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(-38)">
       <rect width="16" height="16" fill="${COLOUR.waterLight}"/>
-      <rect width="16" height="7" fill="${COLOUR.waterDark}"/>
+      <rect width="16" height="7" opacity=".24" fill="${COLOUR.waterDark}"/>
     </pattern>
     <pattern id="planks" width="18" height="18" patternUnits="userSpaceOnUse" patternTransform="rotate(12)">
       <rect width="18" height="18" fill="${COLOUR.dockLight}"/>
@@ -232,6 +233,19 @@ function defs(): string {
 }
 
 const SUN: Point = { x: 450, y: 34 };
+
+function horizon(): string {
+  const hill = 'M-74 6 Q-48 -12 -35 -7 Q-26 -20 -6 -9 Q6 -17 27 -7 L40 6Z';
+  const tower = 'M-7 -13 L-4 -42 H7 L11 -11Z';
+  return `<g transform="translate(${SCENE.width - 32} ${WATER_Y})" opacity=".65">${sketch(
+    {
+      ink: `<path class="p" d="${tower}"/><path class="p" d="M-6 -43 V-51 L1 -57 L9 -51 V-43Z"/><path d="M-8 -42 H11 M-6 -51 H9 M1 -48 V-46 M0 -20 V-23"/><path class="p" d="${hill}"/>`,
+      wash: `<path d="M-5 -39 L8 -34 L9 -27 L-6 -32Z M-6 -51 L1 -57 L9 -51Z" fill="${COLOUR.pinkSoft}"/><path d="${hill}" fill="${COLOUR.minnow}"/>`,
+    },
+    { stroke: 1.6, filter: 'wob-m' },
+  )}</g>
+  <g data-gulls class="ink" stroke-width="1.9"><path d="M-13 -3 Q-8 -4 -6 0 Q-4 -5 2 -5 M5 6 Q9 6 10 9 Q12 5 16 5"/></g>`;
+}
 
 function sun(): string {
   const rays = [0, 45, 90, 135, 180, 225, 270, 315]
@@ -577,9 +591,11 @@ export function createScene(svg: SVGSVGElement): Scene {
       (each, index) =>
         `<g data-move="cloud${index}" transform="translate(${each.x} ${each.y})">${sketch(cloud(), { at: `scale(${each.scale})`, scale: each.scale, filter: 'wob-m' })}</g>`,
     ).join('') +
+    horizon() +
     sketch(posts()) +
     water() +
     wavelets() +
+    reefArt() +
     `<g data-layer="spots"></g>` +
     `<g data-layer="shadows"></g>` +
     `<g class="shadow shadow--line" data-layer="approach" visibility="hidden"></g>` +
@@ -675,11 +691,19 @@ export function createScene(svg: SVGSVGElement): Scene {
   /* Weather                                                           */
   /* ---------------------------------------------------------------- */
 
+  const gulls = svg.querySelector('[data-gulls]');
+  const frameReef = animateReef(svg, SCENE.height, SCENE.height - WATER_Y);
   function frameWeather(now: number, calm: boolean): void {
     // The slow things step along a dozen times a second.
     const time = Math.floor(now / AMBIENT_MS) * AMBIENT_MS;
     const seconds = time / 1000;
     const pace = calm ? 0.3 : 1;
+    const flight = calm ? 0 : seconds;
+    move(
+      gulls,
+      'transform',
+      `translate(${tenth(SCENE.width - 77 + Math.sin(flight / 5) * 19)} ${tenth(WATER_Y - 100 + Math.sin(flight) * 4)}) scale(1 ${tenth(0.85 + 0.3 * Math.sin(flight * 4))})`,
+    );
 
     const seed = calm ? BOIL_SEEDS[0] : BOIL_SEEDS[Math.floor(now / BOIL_MS) % BOIL_SEEDS.length];
     for (const noise of weather.boil) move(noise, 'seed', String(seed));
@@ -1086,6 +1110,7 @@ export function createScene(svg: SVGSVGElement): Scene {
     frame(view, motion) {
       const { now, calm } = motion;
       frameWeather(now, calm);
+      frameReef(now, calm, view.reefLevel);
       frameCat(view, now, calm);
       frameBucket(now, calm);
       frameCrowd(view, now, calm);
