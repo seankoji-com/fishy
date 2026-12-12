@@ -10,9 +10,11 @@
  */
 import { DOCK_LENGTH, FIGHT_ESCAPE, FIGHT_START, ORDERS, PLACE_X } from '../game/rules';
 import type { FishId, SpotId, ThingId } from '../game/rules';
+import { petNames, type Pet } from '../game/farm';
+import { petArt } from './homestead';
 import { animateReef, reefArt } from './reef';
 import {
-  BUBBLE,
+  LETTER_SIZE,
   BUCKET_SLOTS,
   CAT_SCALE,
   HELD,
@@ -37,7 +39,6 @@ import {
 import {
   BAIT_SPOT,
   HANDOVER_MS,
-  PATIENCE_WARNING,
   STOW_MS,
   catchLabel,
   type CustomerView,
@@ -203,14 +204,7 @@ function waves(fromX: number, y: number, count: number): string {
   return `M${fromX},${y} q10,-5 20,0` + ' t20,0'.repeat(count - 1);
 }
 
-/**
- * Size of every word in the scene, in scene units. On a tablet on its side
- * (1024 by 768) a unit is 1.6px, so the lettering is nearly 25px. On the
- * smallest screen the game supports, a phone on its side at 667 by 375, a
- * unit is under 1px and the lettering comes out a little over 14px. Do not
- * letter anything smaller.
- */
-export const LETTER_SIZE = 15.5;
+export { LETTER_SIZE };
 /** About how wide one letter is, for sizing the swipe of highlighter behind a word. */
 const LETTER_WIDTH = LETTER_SIZE * 0.43;
 
@@ -442,39 +436,42 @@ function stall(): Drawing {
   };
 }
 
-function spotRing(id: SpotId, view: SceneView): string {
+function spotLabel(id: SpotId, view: SceneView): string {
   const spot = SPOTS[id];
   const open = id === 'near' || view.hasRod;
   const selected = view.spot === id;
-  const ring = selected
-    ? `<ellipse class="ring ring--on" cx="${spot.x}" cy="${spot.y}" rx="${spot.rx}" ry="${spot.ry}"/>`
-    : `<ellipse class="ring" cx="${spot.x}" cy="${spot.y}" rx="${spot.rx}" ry="${spot.ry}"/>`;
-  const glow = selected
-    ? `<g class="wash" transform="translate(3 2)"><ellipse cx="${spot.x}" cy="${spot.y}" rx="${spot.rx}" ry="${spot.ry}" fill="none" stroke="${COLOUR.pinkSoft}" stroke-width="6"/></g>`
-    : '';
   if (!open) {
     return (
-      ring +
       sketch(padlock(), { at: `translate(${spot.x} ${spot.y - 3})`, stroke: 2.2 }) +
       text(spot.x - 6, spot.y + 29, 'Longer Rod', { halo: true }) +
       text(spot.x - 6, spot.y + 46, 'opens this', { halo: true })
     );
   }
   const label = id === 'near' ? 'near' : 'deep';
-  return glow + ring + text(spot.x, spot.y + spot.ry + 17, label, { halo: true });
+  const y = spot.y + spot.ry + 17;
+  const underline = selected
+    ? `<path d="M${spot.x - 17} ${y + 5}l35 -2" stroke="${COLOUR.yellow}" stroke-width="7"/>`
+    : '';
+  return underline + text(spot.x, y, label, { halo: true });
 }
 
-/** Fish idling near a spot while no line is in the water there. */
-function restingShadows(id: SpotId, view: SceneView): string {
-  const spot = SPOTS[id];
-  if (id === 'deep') {
-    if (!view.hasRod) return '';
-    return `<g class="shadow drift"><g transform="translate(${spot.x + 4} ${spot.y + 3}) scale(0.36)">${fishShadow('buttonfish')}</g></g>`;
-  }
-  return (
-    `<g class="shadow drift"><g transform="translate(${spot.x - 12} ${spot.y + 3}) scale(0.62)">${fishShadow('minnow')}</g></g>` +
-    `<g class="shadow drift drift--late"><g transform="translate(${spot.x + 14} ${spot.y - 3}) scale(-0.55 0.55)">${fishShadow('minnow')}</g></g>`
-  );
+// Each school crosses the bay in loose formation. Its leader, speed,
+// depth, count and opacity stay independent of where the player casts.
+const schools = [
+  [135, 26, 282, 5, 0.23, 'minnow'],
+  [500, -28, 292, 5, 0.22, 'minnow'],
+  [266, -15, 312, 4, 0.16, 'buttonfish'],
+  [409, 19, 342, 5, 0.21, 'minnow'],
+  [610, -22, 328, 4, 0.19, 'buttonfish'],
+  [24, 15, 354, 4, 0.16, 'minnow'],
+] as const;
+function shoalArt() {
+  return schools
+    .map(
+      ([, , , count, opacity, fish], i) =>
+        `<g data-school="${fish}" fill="#17495d" opacity="${opacity}">${Array.from({ length: count }, (_, j) => `<g data-swimmer="${i}-${j}">${fishShadow(fish)}</g>`).join('')}</g>`,
+    )
+    .join('');
 }
 
 const REEL_INK = `<circle class="p" cx="${REEL.x}" cy="${REEL.y}" r="3.6"/>`;
@@ -605,6 +602,13 @@ function byTheRod(view: SceneView, words: string, colour: string): string {
 }
 
 function effects(view: SceneView): string {
+  if (view.royal !== null && view.landedPet)
+    return (
+      `<g data-legend class="ink" stroke-width="2">${petArt(view.landedPet)}</g>` +
+      shout(480, 107, petNames[view.landedPet] + '!', COLOUR.yellow) +
+      shout(480, 130, view.landedPet === 'queen' ? 'Legendary' : 'Rare pet!', COLOUR.pinkSoft)
+    );
+
   if (view.line === 'snagged' && view.snag) {
     return `<g class="pop">${byTheRod(view, THING_SHOUT[view.snag], COLOUR.pinkSoft)}</g>`;
   }
@@ -714,7 +718,6 @@ interface Walker {
   readonly group: SVGGElement;
   readonly body: SVGGElement;
   readonly bubble: SVGGElement;
-  bar: SVGElement | null;
   bodyKey: string;
   bubbleKey: string;
   x: number;
@@ -738,9 +741,8 @@ export function createScene(svg: SVGSVGElement): Scene {
     sketch(posts(), { filter: 'wob-wide' }) +
     water() +
     wavelets() +
+    `<g data-layer="shadows">${shoalArt()}</g>` +
     reefArt() +
-    // The fish are under the water: the rings and their names are drawn over them.
-    `<g data-layer="shadows"></g>` +
     `<g class="shadow shadow--line" data-layer="approach" visibility="hidden"></g>` +
     `<g data-layer="spots"></g>` +
     `<g data-layer="escape" visibility="hidden"></g>` +
@@ -799,6 +801,7 @@ export function createScene(svg: SVGSVGElement): Scene {
   const escape = layers.get('escape')!;
   let splashAt: Point = SPOTS.near;
   let lastFish: Point | null = null;
+  let lastPet: Pet | null = null;
   let departing: SVGElement | null = null;
   let ripple: SVGElement | null = null;
   // Preserve the fish's last position, including a snap close to the dock.
@@ -809,7 +812,12 @@ export function createScene(svg: SVGSVGElement): Scene {
     if (
       draw('escape', String(miss.at), () => {
         splashAt = lastFish ?? SPOTS[view.spot];
-        const swimmer = lastFish && miss.why !== 'nothing' ? fishShadow(view.target) : '';
+        const swimmer =
+          lastFish && miss.why !== 'nothing'
+            ? lastPet
+              ? petArt(lastPet, true)
+              : fishShadow(view.target)
+            : '';
         return `<g data-skip class="shadow shadow--line">${swimmer}</g>
         <g class="ink" data-ripple stroke-width="1.8"><ellipse rx="19" ry="6" stroke="#fff"/>
         <path d="M-15 2q17 6 31 -1M-9 -4l-7 -9M0 -7l2 -13M10 -4l8 -9"/>
@@ -876,6 +884,55 @@ export function createScene(svg: SVGSVGElement): Scene {
 
   const gulls = svg.querySelector('[data-gulls]');
   const frameReef = animateReef(svg, SCENE.height, SCENE.height - WATER_Y);
+  const swimmers = svg.querySelectorAll('[data-swimmer]');
+  const deepSchools = svg.querySelectorAll('[data-school="buttonfish"]');
+  let lastSwim = -1;
+  let swimSeconds = 0;
+  function swim(now: number, calm: boolean) {
+    const n = Math.floor(now / AMBIENT_MS);
+    if (lastSwim === n) return;
+    // A motion preference change only affects the distance travelled from here.
+    const steps = n - Math.max(0, lastSwim);
+    swimSeconds += ((steps * AMBIENT_MS) / 1000) * (calm ? 0.3 : 1);
+    lastSwim = n;
+    let index = 0;
+    const time = swimSeconds;
+    schools.forEach(([cx, speed, depth, count, , fish], i) => {
+      for (let j = 0; j < count; j++) {
+        const lag = Math.ceil(j / 2);
+        const turn = Math.sign(speed);
+        const phase = time * 0.86 + i * 1.9 - j * 0.36;
+        const spacing = lag * 23 + (j % 2) * 5;
+        const x =
+          ((((cx + speed * time - turn * spacing + 100) % 840) + 840) % 840) -
+          100 +
+          3 * Math.sin(phase * 2);
+        // Curve below the bait before reaching either spot. The visitor's
+        // shadow must be readable even when a whole school swims past.
+        const bend = Math.min(1, Math.max(0, (x - (SPOTS.near.x - 150)) / 105));
+        const deepBend = Math.min(1, Math.max(0, (x - (SPOTS.deep.x - 116)) / 72));
+        const lane =
+          depth +
+          Math.max(0, 321 - depth) * bend * bend * (3 - 2 * bend) +
+          (depth < 330 ? 24 * deepBend * deepBend * (3 - 2 * deepBend) : 0);
+        const y =
+          lane +
+          lag * (j % 2 ? 7 : -7) +
+          (calm ? 0 : 4 * Math.sin(phase) + 1.5 * Math.sin(time * 3 + j));
+        const inBay = Math.min(1, Math.max(0, (x + 74) / 60), Math.max(0, (714 - x) / 60));
+        move(swimmers[index], 'opacity', String(inBay));
+        const scale =
+          (fish === 'buttonfish' ? 0.28 : 0.62) *
+          (1 - 0.07 * lag) *
+          (calm ? 1 : 1 + 0.055 * Math.sin(phase * 7));
+        move(
+          swimmers[index++],
+          'transform',
+          `translate(${half(x)} ${half(y)}) scale(${(turn * scale).toFixed(2)} ${scale.toFixed(2)})`,
+        );
+      }
+    });
+  }
   function frameWeather(now: number, calm: boolean): void {
     // The slow things step along a dozen times a second.
     const time = Math.floor(now / AMBIENT_MS) * AMBIENT_MS;
@@ -974,7 +1031,6 @@ export function createScene(svg: SVGSVGElement): Scene {
       group: made,
       body: group(made, 'data-role', 'body'),
       bubble: group(made, 'data-role', 'bubble'),
-      bar: null,
       bodyKey: '',
       bubbleKey: '',
       // A newcomer steps on at the shore end. One who is already at the
@@ -1010,14 +1066,11 @@ export function createScene(svg: SVGSVGElement): Scene {
       if (drawing.bubbleKey !== bubbleKey) {
         drawing.bubbleKey = bubbleKey;
         const height = CUSTOMER_HEIGHT[each.look % CUSTOMER_HEIGHT.length] ?? 62;
-        const barY = -BUBBLE.point - 9.5;
         drawing.bubble.innerHTML = asking
           ? `<g transform="translate(0 ${-height - 3})"><g class="pop">` +
             sketch(orderBubble(each.order), { filter: 'wob-m', stroke: 2.2 }) +
-            `<g class="wash" transform="translate(1 1)"><rect data-bar x="${-BUBBLE.bar / 2}" y="${barY}" width="${BUBBLE.bar}" height="5" rx="2.5"/></g>` +
             `</g></g>`
           : '';
-        drawing.bar = drawing.bubble.querySelector('[data-bar]');
       }
       move(drawing.group, 'data-order', each.order);
       move(
@@ -1065,13 +1118,6 @@ export function createScene(svg: SVGSVGElement): Scene {
             : 0;
       const tilt = !calm && walking ? Math.sin(now / 95) * 4 : 0;
       move(drawing.body, 'transform', `translate(0 ${tenth(bob)}) rotate(${tenth(tilt)})`);
-
-      if (drawing.bar) {
-        const patience = Math.round(each.patience * 1000) / 1000;
-        move(drawing.bar, 'width', String(half(BUBBLE.bar * patience)));
-        move(drawing.bar, 'fill', patience < PATIENCE_WARNING ? COLOUR.pinkSoft : COLOUR.minnow);
-        move(drawing.group, 'data-patience', String(patience));
-      }
     }
   }
 
@@ -1220,11 +1266,15 @@ export function createScene(svg: SVGSVGElement): Scene {
     if (!visitor) return;
 
     const spot = SPOTS[view.spot];
-    const x = spot.x + visitor.x * (spot.rx + 4);
+    const x = spot.x + visitor.x * (spot.rx + 4) + (visitor.pet ? 9 : 0);
+    if (swims) move(approachLayer, 'opacity', String(visitor.visibility ?? 1));
     if (visitor.kind === 'fish') lastFish = { x, y: spot.y + visitor.y * (spot.ry + 6) };
     if (visitor.kind === 'fish' || visitor.kind === 'tiddler') {
       const shape = visitor.kind === 'tiddler' ? 'minnow' : view.target;
-      draw('approach', shape, () => fishShadow(shape));
+      lastPet = visitor.pet ?? null;
+      draw('approach', lastPet ?? shape, () =>
+        lastPet ? petArt(lastPet, true) : fishShadow(shape),
+      );
       const size = visitor.kind === 'tiddler' ? TIDDLER_SIZE : FISH_SIZE[view.target];
       // A tiddler at the bait shivers.
       const atBait = Math.abs(visitor.x - BAIT_SPOT.tiddler.x) < 0.02;
@@ -1301,20 +1351,12 @@ export function createScene(svg: SVGSVGElement): Scene {
 
   return {
     update(view) {
-      const lineHere =
-        bobberIsOut(view.line) || view.line === 'casting' || view.line === 'fighting' || view.miss
-          ? view.spot
-          : 'none';
+      for (const group of deepSchools)
+        move(group, 'visibility', view.hasRod ? 'visible' : 'hidden');
       draw(
         'spots',
         `${view.spot}|${view.hasRod}`,
-        () => spotRing('near', view) + spotRing('deep', view),
-      );
-      draw('shadows', `${lineHere}|${view.hasRod}`, () =>
-        (['near', 'deep'] as const)
-          .filter((id) => id !== lineHere)
-          .map((id) => restingShadows(id, view))
-          .join(''),
+        () => spotLabel('near', view) + spotLabel('deep', view),
       );
       draw('stall', String(view.hasStall), () =>
         view.hasStall
@@ -1367,7 +1409,7 @@ export function createScene(svg: SVGSVGElement): Scene {
       }
       draw(
         'effects',
-        `${view.line}|${view.catchShown}|${view.held ?? ''}|${view.heldCm}|${view.newBest}|${view.hasRod}|${view.snag ?? ''}|${view.thrownBack?.what ?? ''}`,
+        `${view.royal !== null}|${view.line}|${view.catchShown}|${view.held ?? ''}|${view.heldCm}|${view.newBest}|${view.hasRod}|${view.snag ?? ''}|${view.thrownBack?.what ?? ''}`,
         () => effects(view),
       );
       updateCrowd(view);
@@ -1382,8 +1424,20 @@ export function createScene(svg: SVGSVGElement): Scene {
 
     frame(view, motion) {
       const { now, calm } = motion;
+      if (view.royal !== null) {
+        const p = view.royal;
+        const rise = calm ? 1 : Math.min(1, p * 4);
+        const queen = svg.querySelector('[data-legend]');
+        move(
+          queen,
+          'transform',
+          `translate(${LANDING.x + 40 * rise} ${LANDING.y - 78 * rise - (calm ? 0 : 12 * Math.sin(p * Math.PI * 3))}) scale(1.3)`,
+        );
+        move(queen, 'opacity', String(Math.min(1, (1 - p) * 6)));
+      }
       frameMiss(view, now, calm);
       if (!motion.fight && motion.visitor?.kind !== 'fish') lastFish = null;
+      swim(now, calm);
       frameWeather(now, calm);
       frameReef(now, calm, view.reefLevel);
       frameCat(view, now, calm);
@@ -1395,7 +1449,11 @@ export function createScene(svg: SVGSVGElement): Scene {
         frameCast(view, calm ? 0 : 1 - (now - view.miss.at) / 600);
 
       if (motion.fight) {
-        draw('approach', view.target, () => fishShadow(view.target));
+        move(approachLayer, 'opacity', '1');
+        lastPet = view.fightingPet;
+        draw('approach', lastPet ?? view.target, () =>
+          lastPet ? petArt(lastPet, true) : fishShadow(view.target),
+        );
         move(driftLayer, 'visibility', 'hidden');
         frameFight(view, motion.fight, now, calm);
         return;

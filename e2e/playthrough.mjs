@@ -184,8 +184,6 @@ function handDriven({ seed, save, saveKey }) {
       orderMinnow: wants('minnow'),
       orderPair: wants('pair'),
       orderButtonfish: wants('buttonfish'),
-      // The least patience left among the customers at the counter, 1 to 0.
-      patience: Math.min(1, ...waiting.map((each) => Number(each.dataset.patience ?? 1))),
     };
   };
 
@@ -247,7 +245,17 @@ function handDriven({ seed, save, saveKey }) {
 }
 
 /** Open the game on a hand-driven page. */
-async function openHandDriven(browser, url, { viewport, seed = null, save = null, ...options }) {
+async function leaveHome(page) {
+  await page.evaluate(() => {
+    if (document.querySelector('#farm')?.open && !document.querySelector('#dock').hidden)
+      document.querySelector('#dock').click();
+  });
+}
+async function openHandDriven(
+  browser,
+  url,
+  { home = false, viewport, seed = null, save = null, ...options },
+) {
   const context = await browser.newContext({ viewport, deviceScaleFactor: 2, ...options });
   await context.addInitScript(handDriven, { seed, save, saveKey: SAVE_KEY });
   const page = await context.newPage();
@@ -257,6 +265,7 @@ async function openHandDriven(browser, url, { viewport, seed = null, save = null
     if (message.type() === 'error') errors.push(message.text());
   });
   await page.goto(url);
+  if (!home) await leaveHome(page);
   await page.evaluate(() => document.fonts.ready);
   return { context, page, errors };
 }
@@ -871,12 +880,12 @@ async function firstSixCoins(page, p, { screenshots }) {
         'a landed catch completes the reel progress',
       );
       check(
-        seen.hint === 'Got one! Take it to the bucket.',
-        'the catch says "Got one! Take it to the bucket."',
+        seen.hint === 'Take it to the stall or bucket',
+        'the catch says "Take it to the stall or bucket"',
       );
       check(
-        seen.mode === 'go' && seen.label === 'Walk to the bucket' && seen.notReady,
-        'with a fish in the paw the main button names the bucket and is not ready',
+        seen.mode === 'go' && seen.label === 'Walk to the stall' && seen.notReady,
+        'with a fish in the paw the main button names the stall and is not ready',
       );
       const lifted = page.locator('[data-part="held-fish"]');
       const firstY = (await lifted.boundingBox()).y;
@@ -1094,6 +1103,7 @@ async function stallFirst(browser, url, viewport, label, options = {}, input = '
   const saved = await p.look();
   const bests = await page.locator('#bests .sr-only').textContent();
   await page.reload();
+  await leaveHome(page);
   await page.evaluate(() => document.fonts.ready);
   await p.play(100);
   seen = await p.look();
@@ -1119,6 +1129,7 @@ async function stallFirst(browser, url, viewport, label, options = {}, input = '
   check(seen.carrying === 'none' && seen.bucket === 'Bucket: empty', 'Start over empties the paws');
   check(await page.locator('#bests').isHidden(), 'Start over forgets the biggest catches');
   await page.reload();
+  await leaveHome(page);
   await p.play(100);
   check((await p.look()).coins === 0, 'Start over is saved');
 
@@ -1341,6 +1352,18 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
   cat = await paws(p);
   check(seen.pose === 'alert' && cat.rodArm === 1, 'and the cat jumps at it as it does at a bite');
   check(seen.visitor === 'tiddler', 'only the size of the fish says it is not the one');
+  check(
+    await page.evaluate(() => {
+      const tiny = document.querySelector('[data-layer="approach"]').getBoundingClientRect();
+      return [...document.querySelectorAll('[data-swimmer]')].every((fish) => {
+        const r = fish.getBoundingClientRect();
+        return (
+          r.left > tiny.right || r.right < tiny.left || r.top > tiny.bottom || r.bottom < tiny.top
+        );
+      });
+    }),
+    'the school leaves the tiny shadow clear at a false bite',
+  );
   check(seen.alert === '', 'it is not announced as a bite');
   check(
     seen.status.includes('A tiny fish tugs the bobber under. Leave it.'),
@@ -1454,10 +1477,13 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
     'reeling the fish all the way in catches it',
   );
   check(
-    seen.label === 'Walk to the bucket' && seen.notReady,
-    'the main button names the bucket, and is not ready',
+    seen.label === 'Walk to the stall' && seen.notReady,
+    'the main button names the stall, and is not ready',
   );
-  check(seen.hint === 'New best! Take it to the bucket.', 'the hint cheers the new best');
+  check(
+    seen.hint === 'Take it to the stall or bucket',
+    'the hint offers both places to take the catch',
+  );
   check(
     seen.status.startsWith('You caught a minnow, 11 centimetres. New best!'),
     'the catch is read out with its size and the new best',
@@ -1477,12 +1503,12 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
   check(seen.top === fightTop, 'the main button did not move during the fight');
   await p.shot('11-catch');
 
-  // A tap on the button that names the bucket does nothing: the cat has to walk.
+  // A tap on the button that names the stall does nothing: the cat has to walk.
   await p.tap();
   seen = await p.look();
   check(
     seen.mode === 'go' && seen.place === 'edge' && !seen.walking && seen.line === 'none',
-    'a tap on "Walk to the bucket" neither walks nor casts',
+    'a tap on "Walk to the stall" neither walks nor casts',
   );
 
   // Carry the fish with the left arrow button.
@@ -1560,7 +1586,7 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
     'at the end of the dock the left arrow is marked unavailable',
   );
 
-  // The queue: two customers, each with an order bubble and a patience bar.
+  // The queue: two customers, each with an order bubble without a patience bar.
   await p.until({ waiting: 2 }, 60_000);
   seen = await p.look();
   check(
@@ -1573,10 +1599,9 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
   );
   check(
     (await p.count('[data-customer][data-state="waiting"] [data-part="wanted"]')) === 2 &&
-      (await p.count('[data-customer][data-state="waiting"] [data-bar]')) === 2,
-    'each customer shows an order and a patience bar',
+      (await p.count('[data-customer][data-state="waiting"] [data-bar]')) === 0,
+    'each customer shows an order without a patience bar',
   );
-  check(seen.patience < 1 && seen.patience > 0, 'the patience bar runs down');
   check((await p.count('#scene [data-customer] text')) === 0, 'the order bubbles have no words');
   await letteringIsReadable(page, 'queue', ['SELL', '×1', 'near']);
   await p.shot('15-queue');
@@ -2014,10 +2039,10 @@ async function boundaries(browser, url) {
   seen = await look();
   check(seen.mode === 'go' && seen.carrying === 'minnow', 'the fish is landed after all that');
 
-  // 10. With a fish in the paw the button names the bucket. It is not ready,
+  // 10. With a fish in the paw the button names the stall. It is not ready,
   //     and it does not cast.
   check(
-    seen.notReady && seen.label === 'Walk to the bucket',
+    seen.notReady && seen.label === 'Walk to the stall',
     'straight after a catch the main button is marked not ready',
   );
   await tap();
@@ -2061,41 +2086,23 @@ async function boundaries(browser, url) {
     'two taps on "Put in bucket" put one fish in',
   );
 
-  // 12. A customer runs out of patience between two frames. The press that
-  //     began on Sell for them does nothing: it does not serve the next one.
+  // Waiting has no deadline.
   await p.walkTo('stall');
-  await p.until({ mode: 'sell', ready: true, waiting: 2 }, 120_000);
-  await p.until({ patience: 0 }, 60_000);
+  await p.until({ mode: 'sell', ready: true, waiting: 2 }, 120000);
+  await play(62000);
   seen = await look();
-  check(
-    seen.mode === 'sell' && !seen.notReady && seen.waiting === 2,
-    'Sell is drawn for the customer at the front, who is about to give up',
-  );
-  const coinsBefore = seen.coins;
-  await pass(130);
+  check(seen.waiting === 2 && !seen.notReady, 'both customers still wait after a minute');
   await tap();
-  seen = await look();
-  check(
-    seen.coins === coinsBefore && seen.bucket === 'Bucket: 6 minnows',
-    'a tap on Sell just after that customer gave up sells nothing',
-  );
-  check(seen.waiting === 1, 'the customer has gone, and the one behind is still waiting');
-  check(seen.status.includes('A customer gave up and left.'), 'the customer leaving is read out');
-  check(
-    (await p.count('[data-customer][data-state="gone"]')) === 1,
-    'the customer who gave up walks off',
-  );
+  const coinsBefore = (await look()).coins;
   await draw();
-  seen = await look();
-  check(seen.mode === 'sell' && !seen.notReady, 'the next frame draws Sell for the one behind');
   await tap();
   seen = await look();
   check(
-    seen.coins === coinsBefore + 2 && seen.bucket === 'Bucket: 5 minnows',
-    'and a tap then serves them',
+    seen.coins === coinsBefore + 2 && seen.bucket === 'Bucket: 4 minnows',
+    'serve both patient customers',
   );
   await tap();
-  check((await look()).coins === coinsBefore + 2, 'a second tap with nobody waiting sells nothing');
+  check((await look()).coins === coinsBefore + 2, 'nothing sells without a customer');
 
   // 13. A customer reaches the counter between two frames. Sell was drawn as
   //     not ready, so the press does nothing.
@@ -2487,7 +2494,16 @@ async function animation(browser, url) {
   p = player(calm.page, 'reduced-motion');
   await p.play(100);
   const calmFirst = await calm.page.locator('#scene').screenshot();
+  const swimmer = calm.page.locator('[data-swimmer]').first();
+  const startX = await swimmer.evaluate((el) => el.transform.baseVal.getItem(0).matrix.e);
+  check(
+    (await calm.page.locator('[data-school="buttonfish"][visibility="visible"]').count()) === 0,
+    'Buttonfish stay hidden until the Longer Rod',
+  );
   values = await watchMotion(calm.page, p, 1200);
+  const distance =
+    (await swimmer.evaluate((el) => el.transform.baseVal.getItem(0).matrix.e)) - startX;
+  check(distance > 0 && distance < 16, 'reduced motion lets a school drift slowly');
   const calmSecond = await calm.page.locator('#scene').screenshot();
   check(
     values.seed === 1 && values.movingSeed === 1,
@@ -2550,6 +2566,14 @@ async function animation(browser, url) {
     calm.errors.length === 0,
     `no page errors${calm.errors.length ? `: ${calm.errors.join(' | ')}` : ''}`,
   );
+  const swimmerX = () => swimmer.evaluate((el) => el.transform.baseVal.getItem(0).matrix.e);
+  for (const reducedMotion of ['no-preference', 'reduce']) {
+    const x = await swimmerX();
+    await calm.page.emulateMedia({ reducedMotion });
+    await p.play(160);
+    const dx = (await swimmerX()) - x;
+    check(dx > 0 && dx < 6, `schools keep their place when motion changes to ${reducedMotion}`);
+  }
   await calm.context.close();
 }
 
@@ -2566,6 +2590,7 @@ async function onTheRealClock(browser, url) {
   const errors = [];
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.goto(url);
+  await leaveHome(page);
   await page.evaluate(() => document.fonts.ready);
   const action = page.locator('#action');
   const mode = () => action.getAttribute('data-mode');
@@ -2634,6 +2659,7 @@ async function onTheRealClock(browser, url) {
   await action.click();
   check((await page.locator('#coins').textContent()) === '2', 'the minnow sells for 2 coins');
   await page.reload();
+  await leaveHome(page);
   check(
     (await page.locator('#coins').textContent()) === '2',
     'the coins are saved across a reload',
@@ -2703,7 +2729,7 @@ async function farmFits(page, name) {
         farm.open &&
         farm.scrollHeight <= farm.clientHeight &&
         farm.scrollWidth <= farm.clientWidth &&
-        buttons.length >= 7 &&
+        buttons.length === 4 &&
         buttons.every((button) => {
           const r = button.getBoundingClientRect();
           return (
@@ -2730,6 +2756,7 @@ async function extras(browser, url) {
     const context = await browser.newContext({ viewport });
     const page = await context.newPage();
     await page.goto(url);
+    await leaveHome(page);
     await page.evaluate(() => document.fonts.ready);
     await fitsTheScreen(page, name);
     await letteringIsReadable(page, name, ['SELL', 'near', 'Longer Rod', 'opens this']);
@@ -2744,6 +2771,7 @@ async function extras(browser, url) {
   const smallest = await browser.newContext({ viewport: PHONE_SMALLEST });
   const smallPage = await smallest.newPage();
   await smallPage.goto(url);
+  await leaveHome(smallPage);
   await smallPage.evaluate(() => document.fonts.ready);
   await fitsTheScreen(smallPage, '667x375');
   await letteringIsReadable(smallPage, '667x375', ['SELL', 'near', 'Longer Rod', 'opens this'], 14);
@@ -2775,6 +2803,7 @@ async function extras(browser, url) {
   const uprightErrors = [];
   uprightPage.on('pageerror', (error) => uprightErrors.push(String(error)));
   await uprightPage.goto(url);
+  await leaveHome(uprightPage);
   await uprightPage.evaluate(() => document.fonts.ready);
   check(
     (await uprightPage.locator('#rotate').isVisible()) &&
@@ -2807,6 +2836,7 @@ async function extras(browser, url) {
   const turned = await browser.newContext({ viewport: PHONE_UPRIGHT });
   const turnedPage = await turned.newPage();
   await turnedPage.goto(url);
+  await leaveHome(turnedPage);
   check(await turnedPage.locator('#rotate').isVisible(), 'the note is there again on a new visit');
   await turnedPage.setViewportSize(PHONE_WIDE);
   check(await turnedPage.locator('#rotate').isHidden(), 'turning the phone puts the note away');
@@ -2816,6 +2846,7 @@ async function extras(browser, url) {
   const tablet = await browser.newContext({ viewport: TABLET });
   const page = await tablet.newPage();
   await page.goto(url);
+  await leaveHome(page);
   await page.evaluate(() => document.fonts.ready);
   check(
     await page.evaluate(() =>
@@ -2872,9 +2903,10 @@ async function extras(browser, url) {
     window.localStorage.setItem(key, JSON.stringify(save));
   }, SAVE_KEY);
   await page.reload();
+  await leaveHome(page);
   await page.evaluate(() => document.fonts.ready);
   check(
-    (await page.locator('#hint').textContent()) === 'Hold Space for deep!',
+    (await page.locator('#hint').textContent()) === 'Hold Shift or Space for deep!',
     'a save from version 1 loads, and the hint names the deep spot',
   );
   check(
@@ -2963,6 +2995,7 @@ async function extras(browser, url) {
   );
   const calmPage = await calm.newPage();
   await calmPage.goto(url);
+  await leaveHome(calmPage);
   await calmPage.locator('#action').click();
   const animationOf = (selector) =>
     calmPage.evaluate((target) => {
@@ -3036,6 +3069,7 @@ async function extras(browser, url) {
   const errors = [];
   blockedPage.on('pageerror', (error) => errors.push(String(error)));
   await blockedPage.goto(url);
+  await leaveHome(blockedPage);
   await blockedPage.keyboard.press('p');
   await blockedPage.locator('#guide[open]').waitFor();
   const still = await blockedPage.locator('#scene').innerHTML();
@@ -3133,13 +3167,32 @@ async function farmAndCasting(browser, url) {
   const { context, page, errors } = await openHandDriven(browser, url, {
     viewport: TABLET,
     hasTouch: true,
-    save: { ...SEASONED, hasRod: true, spot: 'deep', basket: { minnow: 2, buttonfish: 0 } },
+    home: true,
+    save: {
+      ...SEASONED,
+      coins: 4,
+      hasRod: true,
+      spot: 'deep',
+      basket: { minnow: 2, buttonfish: 0 },
+    },
   });
   const p = player(page, 'farm', { input: 'touch' });
+  await p.play(1400);
+  check(
+    (await page.locator('#farm').isVisible()) && !(await p.count('.beds button')),
+    'wake at the cottage before unlocking beds',
+  );
+  await p.shot('home');
+  await page.keyboard.press('ArrowRight');
+  await p.play(4400);
+  check(
+    (await p.look()).place === 'edge' && !(await page.locator('#farm').isVisible()),
+    'walk right from home to fishing',
+  );
   await p.play(100);
   check(
-    (await page.locator('#hint').textContent()) === 'Tap a ring, then Cast',
-    'touch players see how to select a casting ring',
+    (await page.locator('#hint').textContent()) === 'Tap near or deep, then Cast',
+    'touch players see how to select a casting spot',
   );
   await page.keyboard.down('Space');
   await p.play(200);
@@ -3153,7 +3206,14 @@ async function farmAndCasting(browser, url) {
       (await page.locator('#spot-near').getAttribute('aria-pressed')) === 'true',
     'short Space casts near even from deep',
   );
-  await p.play(500);
+  await p.play(650);
+  await page.focus('#action');
+  await page.keyboard.press('Shift+Tab');
+  check(
+    (await p.look()).mode === 'hook' && !(await page.locator('#action:focus').count()),
+    'Shift+Tab moves focus without striking',
+  );
+  await page.focus('#action');
   await page.keyboard.press('Space');
   await page.keyboard.down('Space');
   await p.play(560);
@@ -3175,6 +3235,20 @@ async function farmAndCasting(browser, url) {
   await page.keyboard.up('Space');
   check((await p.look()).mode === 'cast', 'losing focus cancels a cast in progress');
   await p.play(5000);
+  for (const key of ['ShiftLeft', 'ShiftRight']) {
+    await page.keyboard.down(key);
+    await p.play(key === 'ShiftLeft' ? 100 : 700);
+    await page.keyboard.up(key);
+    check(
+      (await p.look()).mode === 'hook' &&
+        (await page
+          .locator(key === 'ShiftLeft' ? '#spot-near' : '#spot-deep')
+          .getAttribute('aria-pressed')) === 'true',
+      'cast with ' + key,
+    );
+    await p.play(500);
+    await page.keyboard.press('Space');
+  }
   await p.shot('cow');
   await p.click('#pause');
   await p.game('hide', true);
@@ -3184,7 +3258,7 @@ async function farmAndCasting(browser, url) {
   await page.waitForSelector('#action:focus');
   await p.click('#visit');
   await p.play(50);
-  const kitty = page.locator('#land [data-kitty]');
+  const kitty = page.locator('#home-cat [data-kitty]');
   const doorway = await kitty.getAttribute('transform');
   await p.play(600);
   check(
@@ -3192,6 +3266,8 @@ async function farmAndCasting(browser, url) {
       (await page.locator('#farm').evaluate((el) => el.style.filter === '')),
     'after a tab switch while paused the farm brightens and the cat walks out',
   );
+  await p.click('#upgrade');
+  check((await p.count('.beds button')) === 8, 'upgrade opens all eight beds');
   await p.click('.beds button:first-child');
   await p.click('#melon');
   await p.click('.beds button:nth-child(2)');
@@ -3222,6 +3298,157 @@ async function farmAndCasting(browser, url) {
   await context.close();
 }
 
+async function specialCatches(browser, url) {
+  const pair = await openHandDriven(browser, url, {
+    viewport: DESKTOP,
+    save: {
+      ...SEASONED,
+      hasStall: true,
+      basket: { minnow: 1, buttonfish: 0 },
+      carrying: { fish: 'minnow', sizeCm: 6 },
+    },
+  });
+  const p = player(pair.page, 'direct');
+  await p.play(18000);
+  check(
+    (await p.sell('pair')) === 6 &&
+      (await p.look()).carrying === 'none' &&
+      (await p.look()).bucket === 'Bucket: empty',
+    'sell one minnow from the paw and one from the bucket',
+  );
+  await pair.context.close();
+  const royal = await openHandDriven(browser, url, {
+    viewport: TABLET,
+    save: {
+      ...SEASONED,
+      v: 5,
+      hasRod: true,
+      spot: 'deep',
+      caught: { minnow: 4, buttonfish: 2 },
+      best: { minnow: 6, buttonfish: 20 },
+      farm: {
+        day: 2,
+        sales: 0,
+        queen: false,
+        carrots: 0,
+        melons: 0,
+        harvested: 0,
+        plots: Array(8).fill(null),
+      },
+    },
+  });
+  const q = player(royal.page, 'queen');
+  await q.play(300);
+  check(
+    (await q.count('[data-school="buttonfish"][visibility="visible"]')) === 2,
+    'the Longer Rod reveals both Buttonfish schools',
+  );
+  const school = royal.page.locator('[data-swimmer]').first();
+  const before = await school.getAttribute('transform');
+  await q.play(1000);
+  check(
+    (await q.count('[data-swimmer]')) >= 20 && before !== (await school.getAttribute('transform')),
+    'schools swim before the cast',
+  );
+  await q.shot('schools');
+  await q.castForBite();
+  check(
+    (await q.count('[data-layer="approach"] [data-queen-shadow]')) === 1,
+    'the crowned Queen bites in deep water',
+  );
+  await q.shot('bite');
+  await q.play(200);
+  await q.tap();
+  await q.play(300);
+  check(
+    (await q.count('[data-layer="approach"] [data-queen-shadow]')) === 1 &&
+      (await q.look()).mode === 'reel',
+    'the Queen is on the line before landing',
+  );
+  await q.shot('fight');
+  await q.until({ mode: 'cast' }, 30000);
+  await royal.page.reload();
+  await q.play(1600);
+  check(
+    (await q.count('[data-royal] path')) === 0,
+    'an escaped Queen leaves the pond empty after reload',
+  );
+  await q.shot('empty');
+  await q.click('#dock');
+  await q.castForBite();
+  await q.play(200);
+  await q.tap();
+  await q.fight();
+  await q.play(550);
+  check(
+    (await q.count('[data-legend]')) === 1 && (await q.look()).carrying === 'none',
+    'the legendary Queen goes to the pond instead of the stall',
+  );
+  await q.shot('catch');
+  await royal.page.reload();
+  await q.play(1500);
+  check((await q.count('[data-royal] path')) > 0, 'the Queen lives at home after reload');
+  await q.shot('pond');
+  await q.click('#trail');
+  await q.play(950);
+  check(
+    await royal.page.locator('[data-kitty]').evaluate((cat) => {
+      const overlay = cat.closest('svg');
+      const r = cat.getBoundingClientRect();
+      overlay.style.pointerEvents = 'all';
+      const visible = overlay.contains(
+        document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 3),
+      );
+      overlay.style.pointerEvents = '';
+      return visible && getComputedStyle(overlay).pointerEvents === 'none';
+    }),
+    'the walking cat is drawn in front of the garden without blocking taps',
+  );
+  await q.shot('walking');
+  await q.play(3350);
+  check(
+    (await q.look()).place === 'edge' && !(await royal.page.locator('#farm').isVisible()),
+    'walk past eight beds and reach the edge',
+  );
+  await q.castForBite();
+  await q.play(200);
+  await q.tap();
+  await q.fight();
+  check((await q.look()).carrying === 'buttonfish', 'the next deep catch is a regular Buttonfish');
+  await q.stow();
+  await q.walkTo('edge');
+  for (const [spot, id, share] of [
+    ['deep', 'moon', 0.1],
+    ['near', 'comet', 0.04],
+  ]) {
+    await q.click('#spot-' + spot);
+    await q.rolls(0, 0, 0, share);
+    await q.tap();
+    await q.play(1040);
+    const layer = royal.page.locator('[data-layer="approach"]');
+    const first = await layer.getAttribute('transform');
+    check(
+      Number(await layer.getAttribute('opacity')) < 0.3,
+      'fish glides into view from the school',
+    );
+    await q.until({ line: 'biting' }, 3000);
+    check(
+      (await q.count('[data-layer="approach"] [data-' + id + '-shadow]')) === 1 &&
+        first !== (await layer.getAttribute('transform')),
+      id + ' swims to the bait',
+    );
+    await q.tap();
+    await q.fight();
+    await q.play(600);
+    await q.shot(id);
+  }
+  await royal.page.reload();
+  await q.play(1800);
+  check((await q.count('[data-pet]')) === 3, 'all three caught pets live together after reload');
+  await q.shot('pets');
+  check(!royal.errors.length && !pair.errors.length, 'special catches have no page errors');
+  await royal.context.close();
+}
 async function upgradeCottage(browser, url) {
   const { context, page, errors } = await openHandDriven(browser, url, {
     viewport: PHONE_SMALLEST,
@@ -3244,9 +3471,9 @@ async function upgradeCottage(browser, url) {
   await p.click('.beds button:first-child');
   await p.play(100);
   check(
-    (await p.count('.beds button')) === 4 &&
+    (await p.count('.beds button')) === 8 &&
       (await page.locator('#land').textContent()).includes('FISH'),
-    'six harvests unlock the Fish house and a fourth bed',
+    'an existing garden keeps its crops and gains eight beds',
   );
   check(
     await page
@@ -3268,6 +3495,7 @@ const browser = await chromium.launch({
 });
 
 try {
+  await specialCatches(browser, url);
   await upgradeCottage(browser, url);
   await farmAndCasting(browser, url);
   await tightLineAndQueue(browser, url);

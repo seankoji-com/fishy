@@ -1,3 +1,4 @@
+import { petNames } from './farm';
 /**
  * The one-line hint shown under the scene. It always names the next useful
  * thing to do, so a child can play without being coached.
@@ -96,6 +97,7 @@ export function hintFor(state: GameState, now: number, touch = false): Hint {
     const fight = fightAt(phase, now);
     if (fight.pulling) return PULLING;
     if (fight.tension >= TENSION_WARNING) return { id: 'tight', text: 'Line tight! Let go!' };
+    if (phase.pet) return { id: 'fight', text: `${petNames[phase.pet]}! Hold to reel.` };
     return beginner ? FIRST_FIGHT : FIGHT_ON;
   }
   if (phase.kind === 'biting') {
@@ -117,9 +119,14 @@ export function hintFor(state: GameState, now: number, touch = false): Hint {
 
   const place = standingAt(state);
 
-  // A fish in the paw comes before everything else: it goes in the bucket.
+  if (last?.kind === 'caught' && last.pet && now - last.at < 3500)
+    return { id: 'caught', text: `${petNames[last.pet]} joined your pond!` };
   if (state.carrying) {
     if (place === 'bucket') return { id: 'stow', text: 'Put it in the bucket!' };
+    if (servable(state, now))
+      return place === 'stall'
+        ? { id: 'serve', text: 'Tap Sell!' }
+        : { id: 'carry', text: 'Take it to the stall or bucket' };
     const fresh = last?.kind === 'caught' && now - last.at < CATCH_NOTICE_MS;
     if (fresh) {
       const cheer = last.newBest ? 'New best!' : 'Got one!';
@@ -149,12 +156,12 @@ export function hintFor(state: GameState, now: number, touch = false): Hint {
   if (customer) return { id: 'customer', text: 'A customer! Walk to the stall.' };
 
   if (state.hasRod && state.caught.buttonfish === 0 && state.spot === 'near') {
-    return { id: 'deep', text: touch ? 'Tap deep, then Cast' : 'Hold Space for deep!' };
+    return { id: 'deep', text: touch ? 'Tap deep, then Cast' : 'Hold Shift or Space for deep!' };
   }
 
   if (place === 'edge') {
-    if (state.hasRod && touch) return { id: 'cast', text: 'Tap a ring, then Cast' };
-    return { id: 'cast', text: state.hasRod ? 'Space · tap near, hold far' : 'Tap Cast' };
+    if (state.hasRod && touch) return { id: 'cast', text: 'Tap near or deep, then Cast' };
+    return { id: 'cast', text: state.hasRod ? 'Shift or Space · tap near, hold far' : 'Tap Cast' };
   }
   return { id: 'walk', text: 'Walk to the edge to fish' };
 }

@@ -103,12 +103,12 @@ function whereabouts(view: SceneView): string {
   return 'on the dock';
 }
 
-/** What is in the circle round the bobber, in words. */
+/** What is near the bobber, in words. */
 function describeVisitor(visitor: VisitorView | null): string {
   if (!visitor) return '';
-  if (visitor.kind === 'fish') return ' A fish is in the circle.';
-  if (visitor.kind === 'tiddler') return ' A tiny fish is in the circle.';
-  return ` A ${THING_NAME[visitor.kind]} is in the circle. It is not a fish.`;
+  if (visitor.kind === 'fish') return ' A fish is near the bobber.';
+  if (visitor.kind === 'tiddler') return ' A tiny fish is near the bobber.';
+  return ` A ${THING_NAME[visitor.kind]} is near the bobber. It is not a fish.`;
 }
 
 function describeScene(view: SceneView, visitor: VisitorView | null): string {
@@ -293,6 +293,8 @@ export function createApp(root: Document, handlers: AppHandlers): App {
   }
 
   let charging: number | null = null;
+  let castingKey = '';
+  const castKey = (event: KeyboardEvent) => event.code === 'Space' || event.key === 'Shift';
   let longRod = false;
 
   function down(source: string): void {
@@ -314,7 +316,7 @@ export function createApp(root: Document, handlers: AppHandlers): App {
   }
 
   function letGo(matches: (source: string) => boolean = () => true): void {
-    if (matches('key:Space')) charging = null;
+    if (matches('key:' + castingKey)) charging = null;
     for (const source of [...pressing]) if (matches(source)) pressing.delete(source);
     showPressed();
     if (presses.endWhere(matches)) handlers.release();
@@ -416,7 +418,7 @@ export function createApp(root: Document, handlers: AppHandlers): App {
   // focus, and when no control has it. With the focus on another control the
   // key belongs to that control.
   function ownsKey(event: KeyboardEvent): boolean {
-    if (event.key !== ' ' && event.key !== 'Enter') return false;
+    if (event.key !== ' ' && event.key !== 'Enter' && event.key !== 'Shift') return false;
     const target = event.target instanceof Element ? event.target : null;
     const control = target?.closest('button, a, input, select, textarea, [tabindex]') ?? null;
     return control === null || control === action;
@@ -438,6 +440,8 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     if (event.target instanceof Element && event.target.closest('dialog')) return;
     if (event.altKey || event.ctrlKey || event.metaKey) return;
 
+    if (event.key === 'Tab') charging = null;
+    if (event.key === 'Shift' && (shown.kind !== 'cast' || !shown.ready)) return;
     const direction = arrowOf(event);
     if (direction !== null) {
       if (!ownsArrow(event)) return;
@@ -476,7 +480,15 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     keyStamp = event.timeStamp;
     // A key held down repeats. The press began once.
     if (event.repeat) return;
-    if (event.code === 'Space' && longRod && shown.kind === 'cast' && shown.ready) {
+    // Defer Shift until release even on the short rod so Shift+Tab can move focus.
+    if (
+      castKey(event) &&
+      (longRod || event.key === 'Shift') &&
+      shown.kind === 'cast' &&
+      shown.ready
+    ) {
+      if (charging !== null) return;
+      castingKey = event.code;
       charging = handlers.now();
       return;
     }
@@ -489,7 +501,7 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       showWalkHeld();
       return;
     }
-    if (event.key !== ' ' && event.key !== 'Enter') return;
+    if (event.key !== ' ' && event.key !== 'Enter' && event.key !== 'Shift') return;
     if (walkButtonOf(event)) {
       event.preventDefault();
       keyStamp = event.timeStamp;
@@ -500,12 +512,12 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       event.preventDefault();
       keyStamp = event.timeStamp;
     }
-    if (event.code === 'Space' && charging !== null) {
+    if (event.code === castingKey && charging !== null) {
       const elapsed = handlers.now() - charging;
       charging = null;
       if (ownsKey(event) && shown.kind === 'cast' && shown.ready) {
-        handlers.spot(elapsed >= FAR_CAST_MS ? 'deep' : 'near');
-        down('key:Space');
+        if (longRod) handlers.spot(elapsed >= FAR_CAST_MS ? 'deep' : 'near');
+        down('key:' + event.code);
       }
     }
     // Wherever the focus is by now, the key is up: its press is over.
@@ -688,8 +700,9 @@ export function createApp(root: Document, handlers: AppHandlers): App {
 
       shown = shownAction(state, now);
       longRod = state.hasRod;
-      if (shown.kind !== 'cast' || !shown.ready || !longRod) charging = null;
-      const aim = charging === null ? null : now - charging >= FAR_CAST_MS ? 'Far' : 'Near';
+      if (shown.kind !== 'cast' || !shown.ready) charging = null;
+      const aim =
+        !longRod || charging === null ? null : now - charging >= FAR_CAST_MS ? 'Far' : 'Near';
       setAttr('scene', sceneArt, 'data-aim', aim ?? '');
       setAttr('action', action, 'data-aim', aim ?? '');
       if (charging !== null)

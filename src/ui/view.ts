@@ -1,3 +1,4 @@
+import type { Pet } from '../game/farm';
 /**
  * What the screen should show for a given state and time. Pure, so the
  * pose rules can be tested without a browser.
@@ -19,7 +20,6 @@ import {
   FIGHT_START,
   HOOK_SETTLE_MS,
   ORDERS,
-  PATIENCE_MS,
   SIZE_CM,
   SPOT_FISH,
   catX,
@@ -49,8 +49,6 @@ export const SERVE_SHOW_MS = 600;
 export const HANDOVER_MS = 450;
 /** How long a customer who has left is still drawn, walking off. */
 export const LEAVE_SHOW_MS = 2800;
-/** Below this share of their patience a customer's bar turns pink. */
-export const PATIENCE_WARNING = 0.3;
 /** How long a snagged thing dangles from the rod before the cat tosses it back. */
 export const SNAG_HANG_MS = 700;
 /** How long the rod stays up after a tiddler or a snag has gone back in the water. */
@@ -85,6 +83,8 @@ export type LineState =
 
 /** Something in the circle round the bobber, as the scene draws it. */
 export interface VisitorView {
+  readonly visibility?: number;
+  readonly pet?: Pet;
   /** A proper fish, a tiddler, or one of the things that are not fish. */
   readonly kind: 'fish' | 'tiddler' | ThingId;
   /**
@@ -106,8 +106,6 @@ export interface CustomerView {
   readonly slot: number | null;
   /** At the counter, with the order showing. */
   readonly ready: boolean;
-  /** Patience left, from 1 down to 0. */
-  readonly patience: number;
   readonly mood: Mood;
   /** Walking off with the fish in hand. */
   readonly holding: boolean;
@@ -127,6 +125,10 @@ export interface SceneView {
   readonly heldSize: number;
   /** True for the moment the size of a new catch is lettered by the cat. */
   readonly catchShown: boolean;
+  /** Queen arrival progress, or null outside the animation. */
+  readonly royal: number | null;
+  readonly fightingPet: Pet | null;
+  readonly landedPet: Pet | null;
   /** True while that catch is one that beat the personal best. */
   readonly newBest: boolean;
   /** True while the catch pops up out of the water. */
@@ -183,7 +185,6 @@ export function crowdView(state: GameState, now: number): CustomerView[] {
       order: each.order,
       slot,
       ready,
-      patience: ready ? Math.min(Math.max((each.leavesAt - now) / PATIENCE_MS, 0), 1) : 1,
       mood: 'calm',
       holding: false,
       leftFor: 0,
@@ -199,7 +200,6 @@ export function crowdView(state: GameState, now: number): CustomerView[] {
       order: customer.order,
       slot: null,
       ready: false,
-      patience: 0,
       mood: served ? 'happy' : 'sad',
       // The fish is in the air for a moment before it is in their hands.
       holding: served && leftFor >= HANDOVER_MS,
@@ -291,6 +291,12 @@ export function sceneView(state: GameState, now: number): SceneView {
     held: carrying?.fish ?? null,
     heldCm: carrying?.sizeCm ?? 0,
     heldSize: carrying ? (carrying.sizeCm - smallest) / (biggest - smallest) : 0,
+    fightingPet: phase.kind === 'fighting' ? (phase.pet ?? null) : null,
+    landedPet: last?.kind === 'caught' ? (last.pet ?? null) : null,
+    royal:
+      idle && last?.kind === 'caught' && last.pet && now - last.at < 2900
+        ? (now - last.at) / 2900
+        : null,
     catchShown,
     newBest: catchShown && (fresh?.newBest ?? false),
     lift: fresh !== null && now - fresh.at < LIFT_MS,
@@ -378,7 +384,7 @@ interface Spot {
 }
 
 /** Well outside the ring, where visitors come from and go back to. */
-const FAR: Spot = { x: 1.5, y: 0.4 };
+const FAR: Spot = { x: 2.8, y: 2.1 };
 /**
  * At the bait: nose to the bobber, body out to one side and a little below
  * it, clear of the splash, so the player can see how big the fish is while
@@ -436,7 +442,13 @@ function visitorSpot(visitor: Visitor, share: number): Spot {
  */
 export function visitorView(state: GameState, now: number, calm = false): VisitorView | null {
   const phase = state.phase;
-  if (phase.kind === 'biting') return { kind: 'fish', ...BAIT_SPOT.fish, facing: -1 };
+  if (phase.kind === 'biting')
+    return {
+      kind: 'fish',
+      ...(phase.pet ? { pet: phase.pet } : {}),
+      ...BAIT_SPOT.fish,
+      facing: -1,
+    };
   if (phase.kind !== 'waiting') return null;
 
   const here = visitorAt(phase, now);
@@ -444,7 +456,13 @@ export function visitorView(state: GameState, now: number, calm = false): Visito
     // The fish that will bite swims in just before it does.
     const through = (now - (phase.biteAt - APPROACH_MS)) / APPROACH_MS;
     if (!phase.bites || through < 0) return null;
-    return { kind: 'fish', ...(calm ? ORBIT : between(FAR, BAIT_SPOT.fish, through)), facing: -1 };
+    return {
+      kind: 'fish',
+      ...(phase.pet ? { pet: phase.pet } : {}),
+      ...(calm ? ORBIT : between(FAR, BAIT_SPOT.fish, through)),
+      visibility: calm ? 1 : Math.min(1, through * 2),
+      facing: -1,
+    };
   }
 
   const share = (now - here.from) / (here.to - here.from);
@@ -464,7 +482,7 @@ export function visitorView(state: GameState, now: number, calm = false): Visito
   const next = visitorSpot(here, Math.min(share + 0.01, 1));
   // It points the way it swims, and towards the bait while it stays put.
   const facing = next.x > at.x + 0.0001 ? 1 : -1;
-  return { kind, ...at, facing };
+  return { kind, ...at, facing, visibility: Math.min(1, share * 7, (1 - share) * 7) };
 }
 
 /**
