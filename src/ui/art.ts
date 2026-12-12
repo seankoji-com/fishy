@@ -7,7 +7,7 @@
  * colour that is drawn offset from the outline and multiplied over it, so it
  * spills past the lines the way a real highlighter does.
  */
-import type { FishId, OrderId } from '../game/rules';
+import type { FishId, OrderId, ThingId } from '../game/rules';
 import { ORDERS } from '../game/rules';
 
 export const INK = '#18181B';
@@ -287,6 +287,63 @@ export function fishShadow(id: FishId): string {
     return `<ellipse cx="10" cy="0" rx="30" ry="24"/><path d="${BUTTONFISH.tail} Z"/>`;
   }
   return `<path d="${MINNOW.body}"/><path d="${MINNOW.tail}"/>`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Things that are not fish                                            */
+/* ------------------------------------------------------------------ */
+
+/**
+ * What drifts into the circle and is not a fish: a leaf, an old boot, a
+ * bottle and a crab. Each is an outlined drawing afloat on the water, where
+ * a fish is only a shadow under it, so shape tells them apart and colour
+ * does not have to. Each fits a box about 30 wide, centred on (0, 0).
+ */
+export function thing(id: ThingId): Drawing {
+  if (id === 'leaf') {
+    const blade = 'M-14,1 C-7,-9 6,-9 14,-1 C7,8 -6,9 -14,1 Z';
+    return {
+      ink:
+        `<path class="p" data-part="leaf" d="${blade}"/>` +
+        `<path d="M-17,2 L12,-1 M-5,1 l4,-4.5 M2,0 l4,-4 M-4,1 l3,4.5 M3,0 l3,4"/>`,
+      wash: `<path d="${blade}" fill="${COLOUR.yellow}"/>`,
+    };
+  }
+  if (id === 'boot') {
+    const shape = 'M-10,-13 H0 V-1 H8 C14,-1 15,9 9,9 H-10 Z';
+    return {
+      ink:
+        `<path class="p" data-part="boot" d="${shape}"/>` +
+        `<path d="M-10,5 H13 M-10,-9 H0 M-5,-5 h3 M-5,-1.5 h3"/>`,
+      wash: `<path d="${shape}" fill="${COLOUR.dock}"/>`,
+    };
+  }
+  if (id === 'bottle') {
+    return {
+      ink:
+        `<path class="p" d="M7,-3 H14 V3 H7"/>` +
+        `<rect class="p" data-part="bottle" x="-14" y="-6.5" width="21" height="13" rx="4"/>` +
+        `<path d="M-8,-6.5 V6.5 M1,-6.5 V6.5 M14,-4.5 V4.5"/>`,
+      wash:
+        `<rect x="-14" y="-6.5" width="21" height="13" rx="4" fill="${COLOUR.minnow}"/>` +
+        `<rect x="-8" y="-6.5" width="9" height="13" fill="${COLOUR.yellow}"/>`,
+    };
+  }
+  return {
+    ink:
+      `<path d="M-7,4 l-6,5 M-3,6 l-2,6 M3,6 l2,6 M7,4 l6,5"/>` +
+      `<path d="M-8,-3 l-6,-5 M8,-3 l6,-5"/>` +
+      `<circle class="p" cx="-15" cy="-10" r="4"/><path d="M-15,-13 v4"/>` +
+      `<circle class="p" cx="15" cy="-10" r="4"/><path d="M15,-13 v4"/>` +
+      `<path d="M-4,-5 v-6 M4,-5 v-6"/>` +
+      `<circle class="k" cx="-4" cy="-12" r="1.7"/><circle class="k" cx="4" cy="-12" r="1.7"/>` +
+      `<ellipse class="p" data-part="crab" cx="0" cy="0" rx="10" ry="6.5"/>` +
+      `<path d="M-3,2 q3,2.5 6,0"/>`,
+    wash:
+      `<ellipse cx="0" cy="0" rx="10" ry="6.5" fill="${COLOUR.pinkSoft}"/>` +
+      `<circle cx="-15" cy="-10" r="4" fill="${COLOUR.pinkSoft}"/>` +
+      `<circle cx="15" cy="-10" r="4" fill="${COLOUR.pinkSoft}"/>`,
+  };
 }
 
 /* ------------------------------------------------------------------ */

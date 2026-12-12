@@ -6,9 +6,12 @@ import {
   FIRST_WAIT,
   MISS_NOTICE_MS,
   MISS_TEXT,
+  NOT_A_FISH,
   PULLING,
+  TOO_SMALL,
   WATCHING,
   hintFor,
+  missText,
 } from './hints';
 import {
   PLACE_X,
@@ -22,7 +25,16 @@ import {
   type GameState,
   type WaitingPhase,
 } from './rules';
-import { fightWell, fresh, goTo, half, low, seasoned, withCustomers } from './test-helpers';
+import {
+  castDice,
+  fightWell,
+  fresh,
+  goTo,
+  half,
+  low,
+  seasoned,
+  withCustomers,
+} from './test-helpers';
 
 function waitingPhase(state: GameState): WaitingPhase {
   if (state.phase.kind !== 'waiting') throw new Error('not waiting');
@@ -41,7 +53,7 @@ describe('hints', () => {
 
     const waiting = cast(start, 0, low);
     const { biteAt } = waitingPhase(waiting);
-    expect(hintFor(waiting, 100)).toEqual({ id: 'wait', text: 'Wait for it to go right under' });
+    expect(hintFor(waiting, 100)).toEqual({ id: 'wait', text: 'Only hook a big fish that bites!' });
     expect(hintFor(waiting, 100)).toBe(FIRST_WAIT);
 
     const biting = tick(waiting, biteAt);
@@ -96,7 +108,7 @@ describe('hints', () => {
     const waiting = cast(seasoned(), 0, low);
     const { biteAt } = waitingPhase(waiting);
     expect(hintFor(waiting, 100)).toBe(WATCHING);
-    expect(WATCHING.text).toBe('Watch the bobber…');
+    expect(WATCHING.text).toBe('Watch the water…');
 
     // The hint says the same thing during the bite: the bobber is the signal.
     const biting = tick(waiting, biteAt);
@@ -126,16 +138,21 @@ describe('hints', () => {
       away: 'It got away!',
       snapped: 'Snap! Let go when it pulls.',
       escaped: 'It got away! Keep reeling.',
+      small: 'Too small! Let it go.',
+      snag: 'Snagged! That was not a fish.',
+      nothing: "Nothing's biting. Cast again.",
     });
 
+    // `half`: one tiddler that nibbles, then the bite.
     const waiting = cast(seasoned(), 0, half);
-    const { nibbles, biteAt, biteEndsAt } = waitingPhase(waiting);
+    const { visitors, biteAt, biteEndsAt } = waitingPhase(waiting);
+    const nibbleAt = visitors[0]?.dip?.from ?? 0;
 
-    const spooked = hook(waiting, (nibbles[0] ?? 0) + 100, low);
-    expect(hintFor(spooked, (nibbles[0] ?? 0) + 100)).toEqual({
-      id: 'missed',
-      text: 'Too soon! It swam off.',
-    });
+    const spooked = hook(waiting, 1000, low);
+    expect(hintFor(spooked, 1000)).toEqual({ id: 'missed', text: 'Too soon! It swam off.' });
+
+    const small = hook(waiting, nibbleAt + 100, low);
+    expect(hintFor(small, nibbleAt + 100)).toEqual({ id: 'missed', text: 'Too small! Let it go.' });
 
     const away = tick(waiting, biteEndsAt);
     expect(hintFor(away, biteEndsAt)).toEqual({ id: 'missed', text: 'It got away!' });
@@ -227,5 +244,68 @@ describe('hints', () => {
     });
     expect(hintFor(fresh({ x: 70 }), 0).id).toBe('walk');
     expect(hintFor(walkTo(fresh(), 'stall', 0), 500).id).toBe('walk');
+  });
+});
+
+describe('hints about what comes to the circle', () => {
+  const novice = fresh({ caught: { minnow: 1, buttonfish: 0 } });
+
+  it('names what came up on a snag', () => {
+    const names = { leaf: 'a leaf', boot: 'a boot', bottle: 'a bottle', crab: 'a crab' } as const;
+    (['leaf', 'boot', 'bottle', 'crab'] as const).forEach((thing, index) => {
+      const waiting = cast(seasoned(), 0, castDice('minnow', [['thing', (index + 0.5) / 4]]));
+      const at = (waitingPhase(waiting).visitors[0]?.from ?? 0) + 100;
+      const snagged = hook(waiting, at, low);
+      expect(hintFor(snagged, at)).toEqual({ id: 'missed', text: `Snagged ${names[thing]}!` });
+      expect(hintFor(snagged, at + MISS_NOTICE_MS).id).toBe('cast');
+    });
+    // A snag with nothing named still says something.
+    expect(missText({ kind: 'missed', at: 0, why: 'snag' })).toBe('Snagged! That was not a fish.');
+    expect(missText({ kind: 'missed', at: 0, why: 'spooked' })).toBe(MISS_TEXT.spooked);
+  });
+
+  it('says when a cast ran out with no bite', () => {
+    const waiting = cast(seasoned(), 0, castDice('minnow', [], false));
+    const { biteAt } = waitingPhase(waiting);
+    const over = tick(waiting, biteAt);
+    expect(hintFor(over, biteAt)).toEqual({ id: 'missed', text: "Nothing's biting. Cast again." });
+  });
+
+  it('for the first few casts it names each visitor that is not worth hooking', () => {
+    // A novice gets one visitor at most. 0.999: a thing drifts in.
+    const drifting = cast(novice, 0, () => 0.999);
+    const thing = waitingPhase(drifting).visitors[0];
+    expect(thing?.kind).toBe('thing');
+    expect(hintFor(drifting, (thing?.from ?? 0) - 1)).toBe(WATCHING);
+    expect(hintFor(drifting, thing?.from ?? 0)).toBe(NOT_A_FISH);
+    expect(NOT_A_FISH.text).toBe('Not a fish. Leave it!');
+    expect(hintFor(drifting, thing?.to ?? 0)).toBe(WATCHING);
+
+    const nibbling = cast(novice, 0, half);
+    const tiddler = waitingPhase(nibbling).visitors[0];
+    expect(tiddler?.kind).toBe('tiddler');
+    expect(hintFor(nibbling, (tiddler?.from ?? 0) + 10)).toBe(TOO_SMALL);
+    expect(TOO_SMALL.text).toBe('Too small. Leave it!');
+
+    // A proper fish that only looks gets no warning: it may be the one.
+    const looking = cast(novice, 0, castDice('minnow', [['fish']]));
+    const looker = waitingPhase(looking).visitors[0];
+    expect(looker?.kind).toBe('fish');
+    expect(hintFor(looking, (looker?.from ?? 0) + 10)).toBe(WATCHING);
+  });
+
+  it('after a few catches the player is left to tell them apart', () => {
+    const drifting = cast(seasoned(), 0, castDice('minnow', [['thing']]));
+    const thing = waitingPhase(drifting).visitors[0];
+    expect(hintFor(drifting, (thing?.from ?? 0) + 10)).toBe(WATCHING);
+    const tugging = cast(seasoned(), 0, castDice('minnow', [['tiddler', 0.9]]));
+    const tiddler = waitingPhase(tugging).visitors[0];
+    expect(hintFor(tugging, (tiddler?.dip?.from ?? 0) + 10)).toBe(WATCHING);
+  });
+
+  it('the first bite is announced on the hint, and a first cast has nothing else to announce', () => {
+    const waiting = cast(fresh(), 0, () => 0.999);
+    expect(waitingPhase(waiting).visitors).toEqual([]);
+    expect(hintFor(waiting, 1000).text).toBe('Only hook a big fish that bites!');
   });
 });

@@ -4,7 +4,7 @@
  * cat, the dock and the shop. `update` is safe to call every frame; it only
  * touches the DOM where something has changed.
  */
-import type { Hint } from '../game/hints';
+import { THING_NAME, type Hint } from '../game/hints';
 import {
   ORDERS,
   PURCHASE_COST,
@@ -26,7 +26,6 @@ import {
   FISH_NAME,
   PLACE_NAME,
   TENSION_WARNING,
-  approachProgress,
   castProgress,
   countCoins,
   describeBasket,
@@ -34,8 +33,10 @@ import {
   describeQueue,
   fightView,
   sceneView,
+  visitorView,
   type CustomerView,
   type SceneView,
+  type VisitorView,
 } from './view';
 
 export interface AppHandlers {
@@ -99,15 +100,32 @@ function whereabouts(view: SceneView): string {
   return 'on the dock';
 }
 
-function describeScene(view: SceneView): string {
+/** What is in the circle round the bobber, in words. */
+function describeVisitor(visitor: VisitorView | null): string {
+  if (!visitor) return '';
+  if (visitor.kind === 'fish') return ' A fish is in the circle.';
+  if (visitor.kind === 'tiddler') return ' A tiny fish is in the circle.';
+  return ` A ${THING_NAME[visitor.kind]} is in the circle. It is not a fish.`;
+}
+
+function describeScene(view: SceneView, visitor: VisitorView | null): string {
   const queue = view.customers.some((each) => each.slot !== null)
     ? ` ${describeQueue(view.customers)}`
     : '';
   switch (view.line) {
     case 'casting':
     case 'waiting':
+    case 'bump':
     case 'nibble':
-      return `The cat is fishing at the ${view.spot} spot.${queue}`;
+      return `The cat is fishing at the ${view.spot} spot.${describeVisitor(visitor)}${queue}`;
+    case 'dunk':
+      return 'A tiny fish pulls the bobber under. It is too small to keep.';
+    case 'snagged':
+      return `The cat has hooked a ${THING_NAME[view.snag ?? 'leaf']}, not a fish.`;
+    case 'released':
+      return view.thrownBack?.what === 'tiddler'
+        ? 'The cat lets a tiny fish go.'
+        : 'The cat throws it back.';
     case 'biting':
       return 'The bobber goes right under. A fish is biting!';
     case 'fighting':
@@ -614,16 +632,12 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       const calm = reducedMotion.matches;
       const view = sceneView(state, now);
       const fight = fightView(state, now, calm);
+      const visitor = visitorView(state, now, calm);
       scene.update(view);
-      scene.frame(view, {
-        approach: approachProgress(state, now, calm),
-        cast: castProgress(state, now, calm),
-        fight,
-        now,
-        calm,
-      });
-      setAttr('scene', sceneArt, 'aria-label', describeScene(view));
+      scene.frame(view, { visitor, cast: castProgress(state, now, calm), fight, now, calm });
+      setAttr('scene', sceneArt, 'aria-label', describeScene(view, visitor));
       setAttr('scene', sceneArt, 'data-line', view.line);
+      setAttr('scene', sceneArt, 'data-visitor', visitor?.kind ?? 'none');
       setAttr('scene', sceneArt, 'data-place', view.place ?? 'between');
       setAttr('scene', sceneArt, 'data-walking', String(view.walking));
       setAttr('scene', sceneArt, 'data-carrying', view.held ?? 'none');

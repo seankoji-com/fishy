@@ -2,19 +2,30 @@
  * What the screen should show for a given state and time. Pure, so the
  * pose rules can be tested without a browser.
  */
-import type { Basket, FishId, GameState, OrderId, PlaceId, SpotId } from '../game/rules';
+import { THING_NAME } from '../game/hints';
+import type {
+  Basket,
+  FishId,
+  GameState,
+  OrderId,
+  PlaceId,
+  SpotId,
+  ThingId,
+  Visitor,
+} from '../game/rules';
 import {
+  APPROACH_MS,
   FIGHT_START,
   HOOK_SETTLE_MS,
-  NIBBLE_MS,
   ORDERS,
   PATIENCE_MS,
   SIZE_CM,
   SPOT_FISH,
   catX,
+  dipAt,
   fightAt,
-  isNibbling,
   standingAt,
+  visitorAt,
 } from '../game/rules';
 import type { CatPose, Mood } from './art';
 
@@ -41,17 +52,50 @@ export const HANDOVER_MS = 450;
 export const LEAVE_SHOW_MS = 2800;
 /** Below this share of their patience a customer's bar turns pink. */
 export const PATIENCE_WARNING = 0.3;
+/** How long a snagged thing dangles from the rod before the cat tosses it back. */
+export const SNAG_HANG_MS = 700;
+/** How long the rod stays up after a tiddler or a snag has gone back in the water. */
+export const RELEASE_SHOW_MS = 1100;
 
 /**
  * - `casting`: the bobber is in the air.
  * - `waiting`: the bobber rocks on still water.
+ * - `bump`: something drifting past knocks the bobber. Not a bite.
  * - `nibble`: the bobber twitches. Not a bite.
- * - `biting`: the bobber is right under.
+ * - `dunk`: a tiddler has pulled the bobber right under. It looks like a
+ *   bite, and only the size of the fish says it is not one worth hooking.
+ * - `biting`: a proper fish has the bobber right under.
  * - `fighting`: a fish is on the line.
  * - `snapped`: the line has just broken.
+ * - `snagged`: something that is not a fish dangles from the rod.
+ * - `released`: the cat has just let a tiddler go, or tossed a snag back.
  */
 export type LineState =
-  'none' | 'casting' | 'waiting' | 'nibble' | 'biting' | 'fighting' | 'snapped';
+  | 'none'
+  | 'casting'
+  | 'waiting'
+  | 'bump'
+  | 'nibble'
+  | 'dunk'
+  | 'biting'
+  | 'fighting'
+  | 'snapped'
+  | 'snagged'
+  | 'released';
+
+/** Something in the circle round the bobber, as the scene draws it. */
+export interface VisitorView {
+  /** A proper fish, a tiddler, or one of the things that are not fish. */
+  readonly kind: 'fish' | 'tiddler' | ThingId;
+  /**
+   * Where it is, with the bobber at (0, 0) and the rim of the ring about 1
+   * away. Past 1 it is on its way in or out.
+   */
+  readonly x: number;
+  readonly y: number;
+  /** Which way it points: 1 to the right, -1 to the left. */
+  readonly facing: -1 | 1;
+}
 
 /** One customer as the scene draws it: in the queue, or walking off. */
 export interface CustomerView {
@@ -94,6 +138,10 @@ export interface SceneView {
   /** The fish dropping into the bucket right now, and when it left the paw. */
   readonly stowing: { readonly fish: FishId; readonly at: number } | null;
   readonly line: LineState;
+  /** What hangs from the rod while the line is `snagged`. */
+  readonly snag: ThingId | null;
+  /** What is going back in the water right now, and when it left the rod. */
+  readonly thrownBack: { readonly what: 'tiddler' | ThingId; readonly at: number } | null;
   /** The fish on the line, or the one that lives at the selected spot. */
   readonly target: FishId;
   /** Where the cat is along the dock, and which way it faces. */
@@ -172,16 +220,28 @@ export function sceneView(state: GameState, now: number): SceneView {
   const serving =
     place === 'stall' && sale?.served === true && now >= sale.at && now - sale.at < SERVE_SHOW_MS;
 
+  // A tiddler or a snag comes up on the line, and goes back in the water.
+  const since = idle && last?.kind === 'missed' && now >= last.at ? now - last.at : -1;
+  const small = last?.kind === 'missed' && last.why === 'small' && since >= 0;
+  const snagged = last?.kind === 'missed' && last.why === 'snag' && since >= 0 ? last : null;
+  const hanging = snagged !== null && since < SNAG_HANG_MS;
+  const tossed = snagged !== null && !hanging && since < SNAG_HANG_MS + RELEASE_SHOW_MS;
+  const letGo = small && since < RELEASE_SHOW_MS;
+
   let pose: CatPose = 'stand';
   let line: LineState = 'none';
   if (phase.kind === 'waiting') {
     pose = 'fish';
-    line =
-      now - phase.castAt < HOOK_SETTLE_MS
-        ? 'casting'
-        : isNibbling(phase, now)
-          ? 'nibble'
-          : 'waiting';
+    const dip = dipAt(phase, now);
+    if (now - phase.castAt < HOOK_SETTLE_MS) {
+      line = 'casting';
+    } else if (dip === 'under') {
+      // The cat cannot tell a tiddler's tug from a bite either.
+      pose = 'alert';
+      line = 'dunk';
+    } else {
+      line = dip ?? 'waiting';
+    }
   } else if (phase.kind === 'biting') {
     pose = 'alert';
     line = 'biting';
@@ -193,6 +253,12 @@ export function sceneView(state: GameState, now: number): SceneView {
   } else if (snapped) {
     pose = 'alert';
     line = 'snapped';
+  } else if (hanging) {
+    pose = 'alert';
+    line = 'snagged';
+  } else if (tossed || letGo) {
+    pose = 'fish';
+    line = 'released';
   } else if (serving) {
     pose = 'serve';
   }
@@ -225,6 +291,13 @@ export function sceneView(state: GameState, now: number): SceneView {
     bucket: bucketFish(inBucket),
     stowing,
     line,
+    snag: line === 'snagged' ? (snagged?.thing ?? 'leaf') : null,
+    thrownBack:
+      line !== 'released' || !last
+        ? null
+        : tossed
+          ? { what: snagged?.thing ?? 'leaf', at: last.at + SNAG_HANG_MS }
+          : { what: 'tiddler', at: last.at },
     target: phase.kind === 'idle' ? SPOT_FISH[state.spot] : phase.fish,
     x: catX(state, now),
     facing: state.facing,
@@ -269,11 +342,6 @@ export function fightView(state: GameState, now: number, calm = false): FightVie
   return { distance, tension, pulling: reading.pulling, holding: phase.holding };
 }
 
-/** How long before a nibble or a bite the fish swims in, and out again after a nibble. */
-const DART_MS = 350;
-/** How close the fish gets for a nibble. At the bite it is right at the bobber. */
-const NIBBLE_CLOSENESS = 0.9;
-
 function smooth(t: number): number {
   const clamped = Math.min(Math.max(t, 0), 1);
   return clamped * clamped * (3 - 2 * clamped);
@@ -292,35 +360,121 @@ export function castProgress(state: GameState, now: number, calm = false): numbe
   return calm ? 1 : Math.max(through, 0);
 }
 
-/**
- * How close the fish shadow is to the bobber: 0 far off, 1 at the bobber.
- * Null when there is no shadow to draw.
- *
- * During the wait the fish idles nearby. It darts in for each nibble and
- * for the bite alike, so the shadow says that something is about to happen
- * but not what: the player still has to read the bobber.
- *
- * With `calm` set (reduced motion) the shadow holds still during the wait
- * and is at the bobber for the bite.
- */
-export function approachProgress(state: GameState, now: number, calm = false): number | null {
-  const phase = state.phase;
-  if (phase.kind === 'biting') return 1;
-  if (phase.kind !== 'waiting') return null;
-  if (calm) return 0;
+interface Spot {
+  readonly x: number;
+  readonly y: number;
+}
 
-  // Idling: a slow wander that never comes close.
-  const idle = 0.2 + 0.12 * Math.sin((now - phase.castAt) / 700);
-  let closeness = idle;
-  for (const at of phase.nibbles) {
-    const through =
-      now < at
-        ? smooth((now - (at - DART_MS)) / DART_MS)
-        : 1 - smooth((now - (at + NIBBLE_MS)) / DART_MS);
-    closeness = Math.max(closeness, idle + (NIBBLE_CLOSENESS - idle) * through);
+/** Well outside the ring, where visitors come from and go back to. */
+const FAR: Spot = { x: 1.5, y: 0.4 };
+/**
+ * At the bait: nose to the bobber, body out to one side and a little below
+ * it, clear of the splash, so the player can see how big the fish is while
+ * the bobber is under. A tiddler is
+ * shorter, so it sits closer in.
+ */
+export const BAIT_SPOT: Readonly<Record<'fish' | 'tiddler', Spot>> = {
+  fish: { x: 0.55, y: 0.55 },
+  tiddler: { x: 0.35, y: 0.6 },
+};
+/** Where a fish that only looks starts and ends its turn round the bobber. */
+const ORBIT: Spot = { x: 0.85, y: 0 };
+/** Where a tiddler hangs back before it goes for the bait. */
+const HANG_BACK: Spot = { x: 0.95, y: -0.3 };
+
+function between(a: Spot, b: Spot, share: number): Spot {
+  const t = smooth(share);
+  return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+}
+
+/** Where a visitor is, `share` of the way through its visit. */
+function visitorSpot(visitor: Visitor, share: number): Spot {
+  const lasts = visitor.to - visitor.from;
+  if (visitor.kind === 'thing') {
+    // It drifts straight through, over the bobber half way.
+    return { x: 1.3 - 2.4 * share, y: -0.25 + 0.5 * share };
   }
-  const closing = smooth((now - (phase.biteAt - DART_MS)) / DART_MS);
-  return Math.max(closeness, idle + (1 - idle) * closing);
+  if (visitor.kind === 'fish') {
+    if (share < 0.2) return between(FAR, ORBIT, share / 0.2);
+    if (share > 0.8) return between(ORBIT, FAR, (share - 0.8) / 0.2);
+    // Once round the bobber. A fish that sniffs the bait closes in half way.
+    const angle = ((share - 0.2) / 0.6) * 2 * Math.PI;
+    const radius = ORBIT.x - (visitor.dip ? 0.6 : 0) * Math.sin(angle / 2) ** 2;
+    return { x: radius * Math.cos(angle), y: 0.75 * radius * Math.sin(angle) };
+  }
+  // A tiddler darts in, hangs back, goes for the bait and darts off.
+  const goesAt = visitor.dip ? (visitor.dip.from - visitor.from) / lasts : 0.4;
+  const leavesAt = visitor.dip ? (visitor.dip.to - visitor.from) / lasts : 0.7;
+  if (share < 0.12) return between(FAR, HANG_BACK, share / 0.12);
+  if (share < goesAt - 0.1) return HANG_BACK;
+  const bait = BAIT_SPOT.tiddler;
+  if (share < goesAt) return between(HANG_BACK, bait, (share - (goesAt - 0.1)) / 0.1);
+  if (share < leavesAt) return bait;
+  return between(bait, { x: FAR.x, y: -0.2 }, (share - leavesAt) / (1 - leavesAt));
+}
+
+/**
+ * What is in the circle round the bobber, and where. Null while the water
+ * is empty.
+ *
+ * A proper fish and a tiddler are both shadows, and a tiddler pulls the
+ * bobber under just as a bite does: the player has to see which one is at
+ * the bait. With `calm` set (reduced motion) a fish does not circle: it
+ * holds off to one side and is at the bait when it moves the bobber.
+ */
+export function visitorView(state: GameState, now: number, calm = false): VisitorView | null {
+  const phase = state.phase;
+  if (phase.kind === 'biting') return { kind: 'fish', ...BAIT_SPOT.fish, facing: -1 };
+  if (phase.kind !== 'waiting') return null;
+
+  const here = visitorAt(phase, now);
+  if (!here) {
+    // The fish that will bite swims in just before it does.
+    const through = (now - (phase.biteAt - APPROACH_MS)) / APPROACH_MS;
+    if (!phase.bites || through < 0) return null;
+    return { kind: 'fish', ...(calm ? ORBIT : between(FAR, BAIT_SPOT.fish, through)), facing: -1 };
+  }
+
+  const share = (now - here.from) / (here.to - here.from);
+  if (here.kind === 'thing') {
+    return { kind: here.thing ?? 'leaf', ...visitorSpot(here, share), facing: 1 };
+  }
+  const kind = here.kind;
+  if (calm) {
+    const atBait = here.dip !== null && now >= here.dip.from && now < here.dip.to;
+    return {
+      kind,
+      ...(atBait ? BAIT_SPOT[kind] : kind === 'fish' ? ORBIT : HANG_BACK),
+      facing: -1,
+    };
+  }
+  const at = visitorSpot(here, share);
+  const next = visitorSpot(here, Math.min(share + 0.01, 1));
+  // It points the way it swims, and towards the bait while it stays put.
+  const facing = next.x > at.x + 0.0001 ? 1 : -1;
+  return { kind, ...at, facing };
+}
+
+/**
+ * What a screen reader user is told about the circle, with a key that
+ * changes when there is something new to say: one short line as each
+ * visitor comes, and one more if a tiddler pulls the bobber under. The real
+ * bite is not here: it is an alert.
+ */
+export function waterNews(state: GameState, now: number): { key: string; text: string } | null {
+  const phase = state.phase;
+  const here = visitorAt(phase, now);
+  if (phase.kind !== 'waiting' || !here) return null;
+  const key = `${phase.castAt}:${here.from}`;
+  if (here.kind === 'thing') {
+    const name = THING_NAME[here.thing ?? 'leaf'];
+    return { key, text: here.thing === 'crab' ? 'A crab pokes up.' : `A ${name} drifts in.` };
+  }
+  if (here.kind === 'fish') return { key, text: 'A fish is circling.' };
+  const tugging = here.dip?.how === 'under' && now >= here.dip.from;
+  return tugging
+    ? { key: `${key}:under`, text: 'A tiny fish tugs the bobber under. Leave it.' }
+    : { key, text: 'A tiny fish nibbles.' };
 }
 
 export const FISH_NAME: Readonly<Record<FishId, string>> = {

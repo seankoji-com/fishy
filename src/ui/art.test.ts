@@ -4,10 +4,11 @@ import {
   FIGHT_ESCAPE,
   FIGHT_START,
   HOOK_SETTLE_MS,
-  NIBBLE_MS,
   PATIENCE_MS,
   PLACE_X,
+  RELEASE_MS,
   SIZE_CM,
+  THINGS,
   cast,
   holdStart,
   hook,
@@ -20,7 +21,16 @@ import {
   type GameState,
   type WaitingPhase,
 } from '../game/rules';
-import { fightWell, fresh, goTo, half, low, withCustomers } from '../game/test-helpers';
+import {
+  castDice,
+  fightWell,
+  fresh,
+  goTo,
+  half,
+  low,
+  seasoned,
+  withCustomers,
+} from '../game/test-helpers';
 import { actionLabel } from './app';
 import {
   BUCKET_SLOTS,
@@ -37,21 +47,34 @@ import {
   minnow,
   orderBubble,
   sketch,
+  thing,
   type CatPose,
 } from './art';
-import { BUCKET_X, LETTER_SIZE, QUEUE_X, SCENE, SPOTS, dockX, fishPoint } from './scene';
 import {
+  BUCKET_X,
+  FISH_SIZE,
+  LETTER_SIZE,
+  QUEUE_X,
+  SCENE,
+  SPOTS,
+  TIDDLER_SIZE,
+  dockX,
+  fishPoint,
+} from './scene';
+import {
+  BAIT_SPOT,
   BLINK_EVERY_MS,
   BLINK_MS,
   CAUGHT_SHOW_MS,
   HANDOVER_MS,
   LEAVE_SHOW_MS,
   LIFT_MS,
+  RELEASE_SHOW_MS,
   SERVE_SHOW_MS,
+  SNAG_HANG_MS,
   SNAP_SHOW_MS,
   STEP_MS,
   STOW_MS,
-  approachProgress,
   bucketFish,
   castProgress,
   catchLabel,
@@ -62,6 +85,8 @@ import {
   describeQueue,
   fightView,
   sceneView,
+  visitorView,
+  waterNews,
 } from './view';
 
 function count(haystack: string, needle: string): number {
@@ -284,6 +309,39 @@ describe('customers, their orders and the bucket', () => {
   });
 });
 
+describe('things that are not fish', () => {
+  it('there is a drawing for each one, and each is its own shape', () => {
+    expect(THINGS).toEqual(['leaf', 'boot', 'bottle', 'crab']);
+    const drawings = THINGS.map((id) => thing(id));
+    expect(new Set(drawings.map((each) => each.ink)).size).toBe(THINGS.length);
+    for (const id of THINGS) {
+      const { ink, wash } = thing(id);
+      expect(ink).toContain(`data-part="${id}"`);
+      // An outline that hides what is behind it, and some highlighter.
+      expect(ink).toContain('class="p"');
+      expect(wash).toContain('fill=');
+      // No words: the shape says what it is.
+      expect(ink).not.toContain('<text');
+    }
+  });
+
+  it('a tiddler is drawn well under half the size of either proper fish', () => {
+    // The minnow's shadow is 43 long and the Buttonfish's 72.
+    const tiddler = 43 * TIDDLER_SIZE;
+    expect(tiddler).toBeLessThan(43 * FISH_SIZE.minnow * 0.5);
+    expect(tiddler).toBeLessThan(72 * FISH_SIZE.buttonfish * 0.5);
+  });
+
+  it('none of them is drawn like a fish', () => {
+    for (const id of THINGS) {
+      const { ink } = thing(id);
+      expect(ink).not.toContain(BUTTONFISH.tail);
+      expect(ink).not.toBe(minnow().ink);
+      expect(ink).not.toBe(buttonfish().ink);
+    }
+  });
+});
+
 describe('sketch', () => {
   it('draws black ink first and the highlighter offset on top', () => {
     const svg = sketch(minnow(), { at: 'translate(10 20) scale(2)', scale: 2 });
@@ -307,11 +365,12 @@ describe('sketch', () => {
 });
 
 describe('what the scene shows', () => {
-  // A seasoned player: `half` gives one nibble before the bite.
+  // A seasoned player: `half` gives one tiddler that nibbles before the bite.
   const start: GameState = fresh({ caught: { minnow: 3, buttonfish: 0 } });
   const waiting = cast(start, 0, half);
-  const { nibbles, biteAt, biteEndsAt } = waitingPhase(waiting);
-  const nibbleAt = nibbles[0] ?? 0;
+  const { visitors, biteAt, biteEndsAt } = waitingPhase(waiting);
+  const nibble = visitors[0]?.dip ?? { from: 0, to: 0 };
+  const nibbleAt = nibble.from;
   const biting = tick(waiting, biteAt);
   const HOOKED = biteAt + 100;
   const fight = hook(biting, HOOKED, low);
@@ -337,8 +396,8 @@ describe('what the scene shows', () => {
   it('a nibble twitches the bobber and leaves the cat as it was', () => {
     expect(sceneView(waiting, nibbleAt - 1)).toMatchObject({ pose: 'fish', line: 'waiting' });
     expect(sceneView(waiting, nibbleAt)).toMatchObject({ pose: 'fish', line: 'nibble' });
-    expect(sceneView(waiting, nibbleAt + NIBBLE_MS - 1).line).toBe('nibble');
-    expect(sceneView(waiting, nibbleAt + NIBBLE_MS).line).toBe('waiting');
+    expect(sceneView(waiting, nibble.to - 1).line).toBe('nibble');
+    expect(sceneView(waiting, nibble.to).line).toBe('waiting');
   });
 
   it('the bobber flies out for a moment after the cast, then sits on the water', () => {
@@ -494,31 +553,245 @@ describe('what the scene shows', () => {
     expect(Number.isInteger((c?.tension ?? 0) * 10)).toBe(true);
   });
 
-  it('reduced motion: the fish shadow holds still during the wait', () => {
-    expect(approachProgress(waiting, 100, true)).toBe(0);
-    expect(approachProgress(waiting, nibbleAt + 50, true)).toBe(0);
-    expect(approachProgress(waiting, biteAt - 1, true)).toBe(0);
-    expect(approachProgress(biting, biteAt, true)).toBe(1);
+  it('the fish that will bite swims in just before it does, and is at the bait for the bite', () => {
+    expect(visitorView(start, 0)).toBeNull();
+    expect(visitorView(fight, HOOKED + 10)).toBeNull();
+    // Empty water between the tiddler leaving and the fish coming.
+    expect(visitorView(waiting, (visitors[0]?.to ?? 0) + 10)).toBeNull();
+    const coming = visitorView(waiting, biteAt - 250);
+    expect(coming?.kind).toBe('fish');
+    expect(coming?.x).toBeGreaterThan(0.3);
+    const there = visitorView(waiting, biteAt - 1);
+    expect(there?.x).toBeCloseTo(BAIT_SPOT.fish.x, 1);
+    expect(visitorView(biting, biteAt + 5)).toEqual({
+      kind: 'fish',
+      ...BAIT_SPOT.fish,
+      facing: -1,
+    });
   });
 
-  it('the fish shadow idles, then darts in for a nibble and for the bite alike', () => {
-    expect(approachProgress(start, 0)).toBeNull();
-    expect(approachProgress(fight, HOOKED + 10)).toBeNull();
-    // Idling, it keeps its distance.
-    for (const at of [0, 400, 900, nibbleAt - 400]) {
-      expect(approachProgress(waiting, at)).toBeLessThan(0.4);
+  it('a tiddler darts in, hangs back, goes for the bait and darts off', () => {
+    const tiddler = visitors[0];
+    if (!tiddler) throw new Error('no tiddler came');
+    const at = (time: number) => visitorView(waiting, time);
+    expect(at(tiddler.from)?.kind).toBe('tiddler');
+    expect(at(tiddler.from)?.x).toBeGreaterThan(1.2);
+    // Hanging back, it stays put.
+    expect(at(tiddler.from + 250)).toEqual(at(tiddler.from + 300));
+    expect(at(tiddler.from + 250)?.x).toBeCloseTo(0.95);
+    // At the bait while it nibbles.
+    expect(at(nibbleAt + 10)).toMatchObject(BAIT_SPOT.tiddler);
+    expect(at(nibble.to - 1)).toMatchObject(BAIT_SPOT.tiddler);
+    // Then it is off, and gone.
+    expect(at(tiddler.to - 1)?.x).toBeGreaterThan(1.2);
+    expect(at(tiddler.to)).toBeNull();
+  });
+
+  it('a fish that only looks goes once round the bobber, closer if it sniffs the bait', () => {
+    for (const variety of [0, 0.9]) {
+      const looking = cast(seasoned(), 0, castDice('minnow', [['fish', variety]]));
+      const looker = waitingPhase(looking).visitors[0];
+      if (!looker) throw new Error('no fish came');
+      const lasts = looker.to - looker.from;
+      const at = (share: number) => visitorView(looking, looker.from + lasts * share);
+      expect(at(0)?.kind).toBe('fish');
+      expect(at(0)?.x).toBeCloseTo(1.5);
+      // Half way round it is on the far side of the bobber, facing the way it swims.
+      const half = at(0.5);
+      expect(half?.x).toBeLessThan(0);
+      expect(half?.x).toBeCloseTo(looker.dip ? -0.25 : -0.85);
+      // It goes round: above the bobber on the way out, below on the way back.
+      expect(Math.sign(at(0.35)?.y ?? 0)).toBe(-Math.sign(at(0.65)?.y ?? 0));
+      expect(at(0.3)?.facing).toBe(-1);
+      expect(at(0.7)?.facing).toBe(1);
+      expect(at(0.999)?.x).toBeGreaterThan(1.4);
+      // The cat does not react, and the line is as it was.
+      expect(sceneView(looking, looker.from + lasts * 0.3)).toMatchObject({
+        pose: 'fish',
+        line: 'waiting',
+      });
     }
-    // It comes in for the nibble, and goes back out afterwards.
-    expect(approachProgress(waiting, nibbleAt)).toBeCloseTo(0.9);
-    expect(approachProgress(waiting, nibbleAt + NIBBLE_MS / 2)).toBeCloseTo(0.9);
-    expect(approachProgress(waiting, nibbleAt + NIBBLE_MS + 400)).toBeLessThan(0.4);
-    // It comes in the same way for the bite: the shadow does not tell them apart.
-    const beforeNibble = approachProgress(waiting, nibbleAt - 100) ?? 0;
-    const beforeBite = approachProgress(waiting, biteAt - 100) ?? 0;
-    expect(beforeNibble).toBeGreaterThan(0.5);
-    expect(beforeBite).toBeGreaterThan(0.5);
-    expect(approachProgress(waiting, biteAt)).toBeCloseTo(1);
-    expect(approachProgress(biting, biteAt + 5)).toBe(1);
+  });
+
+  it('a thing that is not a fish drifts straight through, over the bobber, and bumps it', () => {
+    THINGS.forEach((id, index) => {
+      const drifting = cast(seasoned(), 0, castDice('minnow', [['thing', (index + 0.5) / 4]]));
+      const drifter = waitingPhase(drifting).visitors[0];
+      if (!drifter?.dip) throw new Error('nothing drifted in');
+      const lasts = drifter.to - drifter.from;
+      const at = (share: number) => visitorView(drifting, drifter.from + lasts * share);
+      expect(at(0)).toMatchObject({ kind: id, x: 1.3 });
+      expect(at(0.25)?.x).toBeGreaterThan(at(0.5)?.x ?? 9);
+      expect(at(0.5)?.x).toBeCloseTo(0.1);
+      expect(at(0.999)?.x).toBeLessThan(-1);
+      expect(sceneView(drifting, drifter.dip.from)).toMatchObject({ pose: 'fish', line: 'bump' });
+      expect(sceneView(drifting, drifter.dip.to).line).toBe('waiting');
+    });
+  });
+
+  it("a tiddler's tug looks like a bite on the bobber and on the cat: only the fish differs", () => {
+    const tugging = cast(seasoned(), 0, castDice('minnow', [['tiddler', 0.9]]));
+    const wait = waitingPhase(tugging);
+    const tug = wait.visitors[0]?.dip ?? { from: 0, to: 0 };
+    expect(sceneView(tugging, tug.from)).toMatchObject({ pose: 'alert', line: 'dunk' });
+    expect(sceneView(tugging, tug.to)).toMatchObject({ pose: 'fish', line: 'waiting' });
+    expect(visitorView(tugging, tug.from + 10)).toMatchObject({
+      kind: 'tiddler',
+      ...BAIT_SPOT.tiddler,
+    });
+    // The real bite: the same pose, the same bobber, a different fish.
+    const bite = tick(tugging, wait.biteAt);
+    expect(sceneView(bite, wait.biteAt)).toMatchObject({ pose: 'alert', line: 'biting' });
+    expect(visitorView(bite, wait.biteAt)).toMatchObject({ kind: 'fish', ...BAIT_SPOT.fish });
+    // Both have the nose at the bobber and the body out to the side, where
+    // the splash does not hide how big they are.
+    expect(BAIT_SPOT.fish.x).toBeGreaterThan(BAIT_SPOT.tiddler.x);
+    expect(BAIT_SPOT.tiddler.x).toBeGreaterThan(0.2);
+  });
+
+  it('reduced motion: visitors hold still off to one side and are at the bait when they move the bobber', () => {
+    const tiddler = visitors[0];
+    if (!tiddler) throw new Error('no tiddler came');
+    expect(visitorView(waiting, tiddler.from + 100, true)).toEqual(
+      visitorView(waiting, tiddler.from + 500, true),
+    );
+    expect(visitorView(waiting, tiddler.from + 100, true)).toMatchObject({
+      kind: 'tiddler',
+      x: 0.95,
+    });
+    expect(visitorView(waiting, nibbleAt + 10, true)).toMatchObject(BAIT_SPOT.tiddler);
+    expect(visitorView(waiting, biteAt - 300, true)).toEqual(
+      visitorView(waiting, biteAt - 1, true),
+    );
+    expect(visitorView(biting, biteAt, true)).toMatchObject({ kind: 'fish', ...BAIT_SPOT.fish });
+
+    const looking = cast(seasoned(), 0, castDice('minnow', [['fish', 0]]));
+    const looker = waitingPhase(looking).visitors[0];
+    expect(visitorView(looking, (looker?.from ?? 0) + 200, true)).toEqual(
+      visitorView(looking, (looker?.from ?? 0) + 1200, true),
+    );
+    // A thing still drifts through: that is how the player sees it come and go.
+    const drifting = cast(seasoned(), 0, castDice('minnow', [['thing']]));
+    const drifter = waitingPhase(drifting).visitors[0];
+    expect(visitorView(drifting, (drifter?.from ?? 0) + 200, true)?.x).toBeGreaterThan(
+      visitorView(drifting, (drifter?.from ?? 0) + 1200, true)?.x ?? 9,
+    );
+  });
+
+  it('tells a screen reader who has come to the circle, once each', () => {
+    expect(waterNews(start, 0)).toBeNull();
+    expect(waterNews(waiting, 1000)).toBeNull();
+    const tiddler = visitors[0];
+    const first = waterNews(waiting, tiddler?.from ?? 0);
+    expect(first?.text).toBe('A tiny fish nibbles.');
+    // The same words for the whole visit: nothing new to say.
+    expect(waterNews(waiting, nibbleAt + 10)).toEqual(first);
+    expect(waterNews(waiting, (tiddler?.to ?? 0) - 1)).toEqual(first);
+    expect(waterNews(waiting, tiddler?.to ?? 0)).toBeNull();
+    // The bite is an alert of its own, not news.
+    expect(waterNews(biting, biteAt)).toBeNull();
+
+    const tugging = cast(seasoned(), 0, castDice('minnow', [['tiddler', 0.9]]));
+    const tug = waitingPhase(tugging).visitors[0]?.dip ?? { from: 0, to: 0 };
+    const before = waterNews(tugging, tug.from - 1);
+    const during = waterNews(tugging, tug.from);
+    expect(before?.text).toBe('A tiny fish nibbles.');
+    expect(during?.text).toBe('A tiny fish tugs the bobber under. Leave it.');
+    expect(during?.key).not.toBe(before?.key);
+
+    const looking = cast(seasoned(), 0, castDice('minnow', [['fish']]));
+    expect(waterNews(looking, 1600)?.text).toBe('A fish is circling.');
+    const texts = THINGS.map((_, index) => {
+      const drifting = cast(seasoned(), 0, castDice('minnow', [['thing', (index + 0.5) / 4]]));
+      return waterNews(drifting, 1600)?.text;
+    });
+    expect(texts).toEqual([
+      'A leaf drifts in.',
+      'A boot drifts in.',
+      'A bottle drifts in.',
+      'A crab pokes up.',
+    ]);
+    // Two visitors on one cast have different keys, so both are said.
+    const two = cast(seasoned(), 0, castDice('minnow', [['thing'], ['thing']]));
+    const [a, b] = waitingPhase(two).visitors;
+    expect(waterNews(two, a?.from ?? 0)?.key).not.toBe(waterNews(two, b?.from ?? 0)?.key);
+  });
+
+  it('a snag hangs from the rod for a moment, then the cat throws it back', () => {
+    const drifting = cast(seasoned(), 0, castDice('minnow', [['thing', 0.3]]));
+    const at = (waitingPhase(drifting).visitors[0]?.from ?? 0) + 200;
+    const snagged = hook(drifting, at, low);
+    expect(snagged.lastOutcome).toMatchObject({ why: 'snag', thing: 'boot' });
+
+    expect(sceneView(snagged, at)).toMatchObject({
+      pose: 'alert',
+      line: 'snagged',
+      snag: 'boot',
+      thrownBack: null,
+    });
+    expect(sceneView(snagged, at + SNAG_HANG_MS - 1).line).toBe('snagged');
+    expect(sceneView(snagged, at + SNAG_HANG_MS)).toMatchObject({
+      pose: 'fish',
+      line: 'released',
+      snag: null,
+      thrownBack: { what: 'boot', at: at + SNAG_HANG_MS },
+    });
+    expect(sceneView(snagged, at + SNAG_HANG_MS + RELEASE_SHOW_MS - 1).line).toBe('released');
+    expect(sceneView(snagged, at + SNAG_HANG_MS + RELEASE_SHOW_MS)).toMatchObject({
+      pose: 'stand',
+      line: 'none',
+      thrownBack: null,
+    });
+    // The thing is on its way back before Cast is ready again.
+    expect(SNAG_HANG_MS).toBeLessThanOrEqual(RELEASE_MS);
+    // A new cast replaces it.
+    expect(sceneView(cast(snagged, at + RELEASE_MS, low), at + RELEASE_MS + 10).line).toBe(
+      'casting',
+    );
+  });
+
+  it('a tiddler comes up on the hook and goes straight back in the water', () => {
+    const small = hook(waiting, nibbleAt + 100, low);
+    const at = nibbleAt + 100;
+    expect(small.lastOutcome).toMatchObject({ why: 'small' });
+    expect(sceneView(small, at)).toMatchObject({
+      pose: 'fish',
+      line: 'released',
+      snag: null,
+      held: null,
+      thrownBack: { what: 'tiddler', at },
+    });
+    expect(sceneView(small, at + RELEASE_SHOW_MS - 1).line).toBe('released');
+    expect(sceneView(small, at + RELEASE_SHOW_MS)).toMatchObject({ pose: 'stand', line: 'none' });
+  });
+
+  it('one paw stays on the chest through a snag and a release: the other holds the rod', () => {
+    const small = hook(waiting, nibbleAt + 100, low);
+    const drifting = cast(seasoned(), 0, castDice('minnow', [['thing']]));
+    const snagged = hook(drifting, 1700, low);
+    const poses = [
+      sceneView(small, nibbleAt + 110).pose,
+      sceneView(snagged, 1710).pose,
+      sceneView(snagged, 1700 + SNAG_HANG_MS + 10).pose,
+    ];
+    expect(poses).toEqual(['fish', 'alert', 'fish']);
+    for (const pose of poses) {
+      const { ink } = cat(pose);
+      expect(count(ink, CAT.rodArm)).toBe(1);
+      expect(count(ink, CAT.pawLeft)).toBe(1);
+      expect(ink).not.toContain(CAT.pawRight);
+    }
+  });
+
+  it('a cast where nothing bites leaves the cat standing, with nothing on the line', () => {
+    const empty = cast(seasoned(), 0, castDice('minnow', [], false));
+    const { biteAt: endsAt } = waitingPhase(empty);
+    const over = tick(empty, endsAt);
+    expect(sceneView(over, endsAt)).toMatchObject({
+      pose: 'stand',
+      line: 'none',
+      thrownBack: null,
+    });
   });
 
   it('draws the fish closer to the dock as it is reeled in, and keeps it on the paper', () => {

@@ -258,7 +258,7 @@ p {
 
 /* The fish by the line is the one to watch, so it shows a little more. */
 .shadow--line {
-  opacity: 0.3;
+  opacity: 0.45;
 }
 
 .drift {
@@ -290,6 +290,35 @@ p {
 .bob--nibble {
   transform: translateY(3px);
   animation: twitch 0.2s ease-in-out infinite alternate;
+}
+
+/* Something drifting past knocks the bobber: a big slow wobble, still afloat. */
+.bob--bump {
+  transform: rotate(16deg);
+  animation: wobble 0.26s ease-in-out infinite alternate;
+}
+
+@keyframes wobble {
+  from {
+    transform: rotate(-20deg);
+  }
+  to {
+    transform: rotate(20deg);
+  }
+}
+
+/* A snag swings from the tip of the rod. */
+.swing {
+  animation: swing 0.42s ease-in-out infinite alternate;
+}
+
+@keyframes swing {
+  from {
+    transform: rotate(-16deg);
+  }
+  to {
+    transform: rotate(16deg);
+  }
 }
 
 /* The bite: pulled down under the water, where it is only a pale shape. */

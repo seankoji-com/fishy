@@ -30,7 +30,7 @@ import {
 } from './game/rules';
 import { clearSave, loadGame, saveGame, toSave, type StorageLike } from './game/save';
 import { createApp } from './ui/app';
-import { FISH_NAME, countCoins, describeBasket, describeOrder } from './ui/view';
+import { FISH_NAME, countCoins, describeBasket, describeOrder, waterNews } from './ui/view';
 
 /** How long a notice ("Finish this cast first.") stays in place of the hint. */
 const NOTICE_MS = 2200;
@@ -213,9 +213,18 @@ function commit(next: GameState, onChange?: (next: GameState) => void): void {
   render();
 }
 
+/** The last thing said about the circle round the bobber, so it is said once. */
+let waterKey = '';
+
 function render(): void {
   const now = clock.now();
   if (notice && now >= notice.until) notice = null;
+  // Who has come to the circle: one short line each, for screen readers.
+  const water = waterNews(state, now);
+  if (water && water.key !== waterKey) {
+    waterKey = water.key;
+    news.push(water.text);
+  }
   const hint = hintFor(state, now);
   app.update(state, now, hint, notice?.text ?? null);
   speak(hint);
