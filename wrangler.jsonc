@@ -4,6 +4,10 @@
 {
   "name": "fishy",
   "compatibility_date": "2026-12-01",
+  // Serve the game only at the custom domain: no *.workers.dev address and no
+  // Preview URLs. Wrangler turns both on when these are left unset.
+  "workers_dev": false,
+  "preview_urls": false,
   "assets": {
     "directory": "./dist",
     "not_found_handling": "404-page"
