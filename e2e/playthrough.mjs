@@ -2769,6 +2769,73 @@ async function farmFits(page, name) {
   await page.locator('#dock').click();
 }
 
+async function reefAndFocus(browser, url) {
+  for (const viewport of [...TARGETS, PHONE_WIDE, PHONE_SMALLEST]) {
+    const { page, context } = await openHandDriven(browser, url, {
+      viewport,
+      deviceScaleFactor: 1,
+      save: {
+        ...SEASONED,
+        hasRod: true,
+        hasStall: true,
+        ordersFilled: 1,
+        best: { minnow: 6, buttonfish: 25 },
+        caught: { minnow: 6, buttonfish: 3 },
+        basket: { minnow: 2, buttonfish: 1 },
+      },
+    });
+    const p = player(page, 'reef');
+    await p.play(18000);
+    const label = viewport.width;
+    await page.screenshot({ path: join(shots, `reef-${label}.png`) });
+    check(
+      await page.evaluate(() => {
+        const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+        const r = box('[data-reef]');
+        return (
+          r.width > 0 &&
+          ['.notes', '#meter', '#action'].every((selector) => {
+            const b = box(selector);
+            return r.right <= b.left || r.left >= b.right || r.bottom <= b.top;
+          })
+        );
+      }),
+      `reef clear of controls at ${label}`,
+    );
+    await page.focus('#walk-right');
+    await page.keyboard.press('Tab');
+    check(
+      await page.evaluate(
+        () =>
+          document.activeElement.id === 'reset' &&
+          parseFloat(getComputedStyle(document.activeElement).fontSize) >= 14 &&
+          getComputedStyle(document.querySelector('.foot')).clipPath === 'none',
+      ),
+      `visible reset focus at ${label}`,
+    );
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('p');
+    check(
+      await page.evaluate(
+        () => !document.querySelector('#guide').open && document.activeElement.id === 'reset-no',
+      ),
+      `pause respects reset at ${label}`,
+    );
+    if (viewport.width === PHONE_SMALLEST.width) {
+      const visit = page.locator('#visit');
+      const before = await visit.textContent();
+      await p.play(2500);
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(60);
+      await p.play(100);
+      check((await visit.textContent()) === before, 'reset stops the fishing clock');
+      await p.play(2000);
+      check((await visit.textContent()) !== before, 'Escape resumes fishing time');
+    }
+    await context.close();
+  }
+}
+
 async function extras(browser, url) {
   console.log('\nEvery screen the game is made for');
   for (const viewport of TARGETS) {
@@ -2812,6 +2879,16 @@ async function extras(browser, url) {
       `the full pause guide fits at ${viewport.width}x${viewport.height}`,
     );
     await smallPage.screenshot({ path: join(shots, `guide-${viewport.width}.png`) });
+    for (const id of ['resume', 'sound', 'music']) {
+      await smallPage.keyboard.press('Tab');
+      await smallPage.focus('#' + id);
+      check(
+        await smallPage.evaluate(
+          () => getComputedStyle(document.activeElement).outlineWidth === '3px',
+        ),
+        `visible focus on ${id}`,
+      );
+    }
     await smallPage.locator('#resume').click();
   }
   await smallest.close();
@@ -2836,6 +2913,8 @@ async function extras(browser, url) {
   );
   await noSidewaysScroll(uprightPage, 'held upright, nothing scrolls or spills over');
   await uprightPage.screenshot({ path: join(shots, 'phone-upright-turn-sideways.png') });
+  await uprightPage.keyboard.press('p');
+  check(!(await uprightPage.locator('#guide').isVisible()), 'pause respects the rotation prompt');
   await uprightPage.locator('#rotate-dismiss').click();
   check(await uprightPage.locator('#rotate').isHidden(), '"Play this way" puts the note away');
   check(
@@ -2994,6 +3073,9 @@ async function extras(browser, url) {
   );
   check(await page.locator('#reset').isVisible(), 'Start over is offered again afterwards');
   check(await lettered(page, 'SELL'), 'and the game is new');
+  await page.reload();
+  await leaveHome(page);
+  check(await lettered(page, 'SELL'), 'the old stall stays gone after reload');
   await tablet.close();
 
   const calm = await browser.newContext({
@@ -3797,6 +3879,7 @@ const browser = await chromium.launch({
 });
 
 try {
+  await reefAndFocus(browser, url);
   await twoTabs(browser, url);
   await eggDinner(browser, url);
   await diveAndCook(browser, url);

@@ -174,14 +174,16 @@ const app = createApp(document, {
       if (next.spot === id) news.push(id === 'deep' ? 'Deep spot chosen.' : 'Near spot chosen.');
     });
   },
+  pauseFor,
   reset() {
+    saveChanged();
+    if (changed.open) return;
     clearSave(storage);
     stored = storedSnapshot();
     notice = null;
     app.letGo();
-    commit(startShift(withCrowd(initialState(clock.now())), clock.now()), () =>
-      news.push('Started over.'),
-    );
+    const fresh = startShift(withCrowd(initialState(clock.now())), clock.now());
+    commit(fresh, () => news.push('Started over.'));
   },
 });
 
@@ -390,7 +392,7 @@ const yard = createFarm(
   yardClock.now,
 );
 function visitFarm() {
-  if (guide.open || yard.dialog.open || cannotWalk()) return;
+  if (document.querySelector('dialog[open]') || cannotWalk()) return;
   if (state.carrying) return say('Sell or store your fish first.');
   app.letGo();
   clock.pause();
@@ -403,14 +405,19 @@ function visitFarm() {
   yard.open();
 }
 visit.addEventListener('click', visitFarm);
-function pause() {
-  if (guide.open || yard.dialog.open) return;
+const resetDialog = document.querySelector<HTMLDialogElement>('#reset-confirm')!;
+function pauseFor(dialog: HTMLDialogElement) {
+  if (
+    document.querySelector('dialog[open]') ||
+    document.querySelector('#rotate')!.getClientRects().length
+  )
+    return;
   app.letGo();
   clock.pause();
-  guide.showModal();
+  dialog.showModal();
   sound.pause(true);
 }
-document.querySelector('#pause')!.addEventListener('click', pause);
+document.querySelector('#pause')!.addEventListener('click', () => pauseFor(guide));
 document.addEventListener('keydown', (event) => {
   if (
     changed.open ||
@@ -422,18 +429,24 @@ document.addEventListener('keydown', (event) => {
   )
     return;
   if (guide.open) guide.close();
-  else pause();
+  else pauseFor(guide);
 });
-guide.addEventListener('close', () => {
-  if (guide.open || document.hidden) return;
+function paused() {
+  return document.hidden || guide.open || resetDialog.open || changed.open;
+}
+function resumeDock(event: Event) {
+  if (paused() || yard.dialog.open) return;
   sound.pause(false);
-  document.querySelector<HTMLButtonElement>('#action')!.focus({ preventScroll: true });
+  if (event.target === guide)
+    document.querySelector<HTMLButtonElement>('#action')!.focus({ preventScroll: true });
   clock.resume();
   startLoop();
-});
+}
+guide.addEventListener('close', resumeDock);
+resetDialog.addEventListener('close', resumeDock);
 
 function frame(): void {
-  if (document.hidden || guide.open || changed.open) {
+  if (paused()) {
     looping = false;
     return;
   }
@@ -471,7 +484,7 @@ document.addEventListener('visibilitychange', () => {
     sound.pause(true);
   } else {
     yardClock.resume();
-    if (guide.open) return;
+    if (paused()) return;
     sound.pause(false);
     if (!yard.dialog.open) clock.resume();
     startLoop();

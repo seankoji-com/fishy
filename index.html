@@ -128,11 +128,11 @@
           <button type="button" class="btn action" id="action" data-mode="cast">Cast</button>
         </div>
 
-        <div class="confirm" id="reset-confirm" hidden>
+        <dialog class="confirm" id="reset-confirm" aria-labelledby="reset-question">
           <p id="reset-question">Erase your coins, fish, shops and farm?</p>
           <button type="button" class="plain" id="reset-yes">Yes, start over</button>
-          <button type="button" class="plain" id="reset-no">No, keep playing</button>
-        </div>
+          <button type="button" class="plain" id="reset-no" autofocus>No, keep playing</button>
+        </dialog>
       </main>
 
       <!-- A phone held upright: the dock is drawn for a wide screen. The game

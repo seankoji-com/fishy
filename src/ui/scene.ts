@@ -731,7 +731,7 @@ export function createScene(svg: SVGSVGElement): Scene {
   svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
   svg.innerHTML =
     defs() +
-    `<rect width="${SCENE.width}" height="${SCENE.height}" fill="${PAPER}"/>` +
+    `<rect x="${-BLEED.side}" width="${SCENE.width + 2 * BLEED.side}" height="${SCENE.height + BLEED.below}" fill="${PAPER}"/>` +
     sun() +
     CLOUDS.map(
       (each, index) =>

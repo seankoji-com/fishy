@@ -57,6 +57,7 @@ export interface AppHandlers {
   go(place: PlaceId): void;
   buy(item: PurchaseId): void;
   spot(id: SpotId): void;
+  pauseFor(dialog: HTMLDialogElement): void;
   reset(): void;
 }
 
@@ -188,7 +189,7 @@ export function createApp(root: Document, handlers: AppHandlers): App {
   const status = need<HTMLElement>(root, '#status');
   const urgent = need<HTMLElement>(root, '#alert');
   const reset = need<HTMLButtonElement>(root, '#reset');
-  const confirm = need<HTMLElement>(root, '#reset-confirm');
+  const confirm = need<HTMLDialogElement>(root, '#reset-confirm');
   const resetYes = need<HTMLButtonElement>(root, '#reset-yes');
   const resetNo = need<HTMLButtonElement>(root, '#reset-no');
   const walkButtons: ReadonlyArray<{ button: HTMLButtonElement; direction: Direction }> = [
@@ -559,20 +560,16 @@ export function createApp(root: Document, handlers: AppHandlers): App {
   }
 
   function closeConfirm(): void {
-    confirm.hidden = true;
-    reset.hidden = false;
+    confirm.close();
     reset.focus();
   }
   reset.addEventListener('click', () => {
-    confirm.hidden = false;
-    reset.hidden = true;
-    resetNo.focus();
+    handlers.pauseFor(confirm);
   });
   resetNo.addEventListener('click', closeConfirm);
   resetYes.addEventListener('click', () => {
     handlers.reset();
-    confirm.hidden = true;
-    reset.hidden = false;
+    confirm.close();
     // A new game starts at the edge of the dock: hand the focus to Cast.
     action.focus({ preventScroll: true });
   });

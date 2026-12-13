@@ -1,4 +1,4 @@
-import { COLOUR, sketch } from './art';
+import { COLOUR, sketch, WASH_OFFSET } from './art';
 
 // A shallow shelf under the pier. Keep all wildlife clear of both casting rings.
 function paint(shape: string, color: string, details = '', at = '') {
@@ -43,13 +43,14 @@ export function animateReef(svg: SVGSVGElement, base: number, depth: number) {
   const root = svg.querySelector('[data-reef]')!;
   root.setAttribute(
     'transform',
-    `translate(219 ${base - 49}) scale(${Math.min(0.76, depth / 190)})`,
+    `translate(192 ${base - 94}) scale(${Math.min(0.58, depth / 220)})`,
   );
   const unlocks = root.querySelectorAll('[data-unlock]');
   const kelp = root.querySelectorAll('[data-current]');
   const bubbles = root.querySelectorAll('[data-bubble]');
   const horse = root.querySelector('[data-horse]')!;
   const turtle = root.querySelector('[data-turtle]')!;
+  const washes = turtle.querySelectorAll('.wash');
   const fin = root.querySelector('[data-fin]')!;
   let last = -1,
     level = -1;
@@ -71,12 +72,18 @@ export function animateReef(svg: SVGSVGElement, base: number, depth: number) {
       'transform',
       `translate(97 ${-51 + 5 * Math.sin(t * 2)}) rotate(${6 * Math.sin(t)}) scale(.78)`,
     );
-    const x = 179 + 45 * Math.sin(t * 0.42);
+    const x = 197 + 19 * Math.sin(t * 0.42);
     const turn = Math.max(-1, Math.min(1, Math.cos(t * 0.42) * 6));
     turtle.setAttribute(
       'transform',
       `translate(${x} ${-66 + 5 * Math.cos(t * 2)}) scale(${turn} 1)`,
     );
+    for (const wash of washes) {
+      wash.setAttribute(
+        'transform',
+        `translate(${Math.sign(turn) * WASH_OFFSET.x} ${WASH_OFFSET.y})`,
+      );
+    }
     fin.setAttribute('transform', `rotate(${32 * Math.sin(t * 4)} 1 3)`);
     bubbles.forEach((el, i) => {
       const u = (t * 0.24 + i * 0.37) % 1;
