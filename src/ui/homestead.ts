@@ -1,4 +1,4 @@
-import { cat, sketch, COLOUR, LETTER_SIZE } from './art';
+import { cat, sketch, CAT_SCALE, COLOUR, LETTER_SIZE } from './art';
 import { capacity, ROW_SIZE, type Crop, type Farm, type Plot, type Pet } from '../game/farm';
 
 function paint(d: string, colour: string) {
@@ -323,16 +323,22 @@ export interface KittyView {
   readonly t: number;
 }
 
+/** The cat at home is smaller than on the dock. */
+const YARD_CAT_SCALE = 0.62;
+
 export function drawKitty(kitty: SVGGElement, view: KittyView) {
   const key = `${view.step}-${view.blink}-${view.facing}`;
   if (kitty.dataset.pose !== key) {
     kitty.dataset.pose = key;
-    kitty.innerHTML = sketch(cat('stand', null, 0.5, { step: view.step, blink: view.blink }), {
-      scale: 0.62,
-      at: 'scale(.62)',
+    // Drawn as on the dock, then shrunk whole, so the marker line and the
+    // highlighter keep the same size against the cat as they have there.
+    const drawn = sketch(cat('stand', null, 0.5, { step: view.step, blink: view.blink }), {
+      scale: CAT_SCALE,
+      at: `scale(${CAT_SCALE})`,
       mirror: view.facing < 0,
       filter: '',
     });
+    kitty.innerHTML = `<g transform="scale(${round(YARD_CAT_SCALE / CAT_SCALE)})">${drawn}</g>`;
   }
   const { size } = view;
   const breath = 1 + 0.012 * Math.sin(view.t * 4);
