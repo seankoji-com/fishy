@@ -22,6 +22,7 @@ import {
   ORDERS,
   SIZE_CM,
   SPOT_FISH,
+  FISH_IDS,
   catX,
   dipAt,
   fightAt,
@@ -167,10 +168,9 @@ const BUCKET_SHOWN = 4;
 /** Which fish poke out of the bucket: Buttonfish first, they are bigger. */
 export function bucketFish(basket: Basket): FishId[] {
   const shown: FishId[] = [];
-  for (let i = 0; i < basket.buttonfish && shown.length < BUCKET_SHOWN; i += 1) {
-    shown.push('buttonfish');
+  for (const id of [...FISH_IDS.slice(1), 'minnow'] as const) {
+    for (let i = 0; i < (basket[id] ?? 0) && shown.length < BUCKET_SHOWN; i++) shown.push(id);
   }
-  for (let i = 0; i < basket.minnow && shown.length < BUCKET_SHOWN; i += 1) shown.push('minnow');
   return shown;
 }
 
@@ -277,7 +277,7 @@ export function sceneView(state: GameState, now: number): SceneView {
       : null;
   // While a fish drops into the bucket it does not show over the rim yet.
   const inBucket = stowing
-    ? { ...state.basket, [stowing.fish]: Math.max(state.basket[stowing.fish] - 1, 0) }
+    ? { ...state.basket, [stowing.fish]: Math.max((state.basket[stowing.fish] ?? 0) - 1, 0) }
     : state.basket;
 
   const [smallest, biggest] = carrying ? SIZE_CM[carrying.fish] : [0, 1];
@@ -510,6 +510,12 @@ export function waterNews(state: GameState, now: number): { key: string; text: s
 export const FISH_NAME: Readonly<Record<FishId, string>> = {
   minnow: 'minnow',
   buttonfish: 'Buttonfish',
+  mousefish: 'Sharp-nose Mousefish',
+  flying: 'Flying Fish',
+  parrot: 'Parrotfish',
+  eel: 'Zebra Eel',
+  barracuda: 'Striped Barracuda',
+  angler: 'Anglerfish',
 };
 
 export const PLACE_NAME: Readonly<Record<PlaceId, string>> = {
@@ -526,22 +532,23 @@ export function catchLabel(fish: FishId, sizeCm: number): [name: string, size: s
 
 /** "1 minnow", "2 minnows", "3 Buttonfish". */
 export function countFish(fish: FishId, count: number): string {
-  if (fish === 'buttonfish') return `${count} Buttonfish`;
-  return `${count} ${count === 1 ? 'minnow' : 'minnows'}`;
+  const plural = count !== 1 && (fish === 'minnow' || fish === 'eel' || fish === 'barracuda');
+  return `${count} ${FISH_NAME[fish]}${plural ? 's' : ''}`;
 }
 
 export function describeBasket(basket: Basket): string {
   const parts: string[] = [];
-  if (basket.minnow > 0) parts.push(countFish('minnow', basket.minnow));
-  if (basket.buttonfish > 0) parts.push(countFish('buttonfish', basket.buttonfish));
+  for (const id of FISH_IDS) {
+    const n = basket[id];
+    if (n) parts.push(countFish(id, n));
+  }
   return parts.length === 0 ? 'empty' : parts.join(' and ');
 }
 
 /** "minnow 9 centimetres and Buttonfish 24 centimetres", or null with no bests yet. */
 export function describeBests(best: Basket): string | null {
   const parts: string[] = [];
-  if (best.minnow > 0) parts.push(`${FISH_NAME.minnow} ${best.minnow} centimetres`);
-  if (best.buttonfish > 0) parts.push(`${FISH_NAME.buttonfish} ${best.buttonfish} centimetres`);
+  for (const id of FISH_IDS) if (best[id]) parts.push(`${FISH_NAME[id]} ${best[id]} centimetres`);
   return parts.length === 0 ? null : parts.join(' and ');
 }
 

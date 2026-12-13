@@ -10,6 +10,8 @@
 import { APPLES, BED_COUNT, DAY_MS, newFarm, validFarm, type Farm } from './farm';
 import {
   SIZE_CM,
+  FISH_IDS,
+  isFish,
   initialState,
   type Basket,
   type Catch,
@@ -24,7 +26,7 @@ export const SAVE_KEY = 'fishy.save.v1';
  * paw. Version 3 predates the farm. Version 4 gardens
  * keep their progress and receive the expanded patch.
  */
-export const SAVE_VERSION = 10;
+export const SAVE_VERSION = 11;
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -36,6 +38,7 @@ export interface SaveData {
   readonly farm: Farm;
   readonly v: number;
   readonly coins: number;
+  readonly dockSpend: number;
   readonly basket: Basket;
   readonly hasStall: boolean;
   readonly hasRod: boolean;
@@ -53,13 +56,14 @@ export function toSave(state: GameState): SaveData {
     v: SAVE_VERSION,
     farm: state.farm,
     coins: state.coins,
-    basket: { minnow: state.basket.minnow, buttonfish: state.basket.buttonfish },
+    dockSpend: state.dockSpend,
+    basket: { ...state.basket },
     hasStall: state.hasStall,
     hasRod: state.hasRod,
     spot: state.spot,
-    caught: { minnow: state.caught.minnow, buttonfish: state.caught.buttonfish },
+    caught: { ...state.caught },
     ordersFilled: state.ordersFilled,
-    best: { minnow: state.best.minnow, buttonfish: state.best.buttonfish },
+    best: { ...state.best },
     carrying: state.carrying ? { fish: state.carrying.fish, sizeCm: state.carrying.sizeCm } : null,
   };
 }
@@ -80,6 +84,7 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
       raw.v !== 7 &&
       raw.v !== 8 &&
       raw.v !== 9 &&
+      raw.v !== 10 &&
       raw.v !== SAVE_VERSION)
   )
     return null;
@@ -98,7 +103,14 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
     if (!validFarm(raw.farm, 5)) return null;
     const { queen, ...rest } = raw.farm as Farm & { queen: boolean };
     farm = { ...rest, pets: queen ? ['queen'] : [] };
-  } else if (raw.v === 6 || raw.v === 7 || raw.v === 8 || raw.v === 9 || raw.v === SAVE_VERSION) {
+  } else if (
+    raw.v === 6 ||
+    raw.v === 7 ||
+    raw.v === 8 ||
+    raw.v === 9 ||
+    raw.v === 10 ||
+    raw.v === SAVE_VERSION
+  ) {
     if (!validFarm(raw.farm, raw.v)) return null;
     farm = raw.farm;
   }
@@ -133,6 +145,15 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
   const best = raw.v === 1 ? { minnow: 0, buttonfish: 0 } : readBasket(raw.best);
   if (!isCount(raw.coins) || !isCount(raw.ordersFilled) || !basket || !caught || !best) return null;
   if (typeof raw.hasStall !== 'boolean' || typeof raw.hasRod !== 'boolean') return null;
+  // Older players paid six for each upgrade. Preserve that credit on the reef.
+  const upgrades = Number(raw.hasStall) + Number(raw.hasRod);
+  const dockSpend = raw.v < 11 ? upgrades * 6 : raw.dockSpend;
+  if (
+    !isCount(dockSpend) ||
+    (dockSpend !== upgrades * 6 && !(upgrades > 0 && dockSpend === upgrades * 6 - 3))
+  )
+    return null;
+  if (upgrades < 2 && farm.pets.some((id) => id === 'king' || id === 'octopus')) return null;
   if (raw.spot !== 'near' && raw.spot !== 'deep') return null;
   // Buttonfish and the deep spot both need the rod; a save that says
   // otherwise has been edited or damaged.
@@ -140,16 +161,25 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
   const carrying = raw.v >= 3 ? readCatch(raw.carrying) : null;
   if (carrying === undefined) return null;
   // A carried fish was caught, and a Buttonfish needs the rod.
-  if (carrying && caught[carrying.fish] === 0) return null;
+  if (carrying && !caught[carrying.fish]) return null;
   if (carrying?.fish === 'buttonfish' && !raw.hasRod) return null;
   // A best needs a catch behind it, and no fish is bigger than its kind gets.
-  for (const fish of ['minnow', 'buttonfish'] as const) {
-    if (best[fish] > SIZE_CM[fish][1] || (best[fish] > 0 && caught[fish] === 0)) return null;
+  for (const fish of FISH_IDS) {
+    const size = best[fish] ?? 0;
+    if (size > SIZE_CM[fish][1] || (size > 0 && !caught[fish])) return null;
+    if (
+      fish !== 'minnow' &&
+      fish !== 'buttonfish' &&
+      (basket[fish] || caught[fish]) &&
+      upgrades < 2
+    )
+      return null;
   }
   return {
     ...initialState(now),
     farm,
     coins: raw.coins,
+    dockSpend,
     basket,
     hasStall: raw.hasStall,
     hasRod: raw.hasRod,
@@ -164,7 +194,7 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
 /** The carried fish, null for none, or undefined if the save is damaged. */
 function readCatch(raw: unknown): Catch | null | undefined {
   if (raw === null) return null;
-  if (!isRecord(raw) || (raw.fish !== 'minnow' && raw.fish !== 'buttonfish')) return undefined;
+  if (!isRecord(raw) || !isFish(raw.fish)) return undefined;
   const [smallest, biggest] = SIZE_CM[raw.fish];
   if (!isCount(raw.sizeCm) || raw.sizeCm < smallest || raw.sizeCm > biggest) return undefined;
   return { fish: raw.fish, sizeCm: raw.sizeCm };
@@ -172,7 +202,17 @@ function readCatch(raw: unknown): Catch | null | undefined {
 
 function readBasket(raw: unknown): Basket | null {
   if (!isRecord(raw) || !isCount(raw.minnow) || !isCount(raw.buttonfish)) return null;
-  return { minnow: raw.minnow, buttonfish: raw.buttonfish };
+  const result: { -readonly [K in keyof Basket]: Basket[K] } = {
+    minnow: raw.minnow,
+    buttonfish: raw.buttonfish,
+  };
+  for (const id of FISH_IDS) {
+    if (!Object.hasOwn(raw, id)) continue;
+    const count = raw[id];
+    if (!isCount(count)) return null;
+    result[id] = count;
+  }
+  return result;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

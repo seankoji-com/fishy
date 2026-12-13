@@ -50,10 +50,10 @@ describe('Farm days', () => {
     const closed = { ...waiting, farm: { ...waiting.farm, remainingMs: 0 } };
     expect(serve(closed, 1, 0)).toBe(closed);
     const first = serve(waiting, 1, 0);
-    expect(first.coins).toBe(7);
+    expect(first.coins).toBe(6);
     expect(first.farm).toMatchObject({ carrots: 1, melons: 0, sales: 1 });
     const second = serve(first, 2, 1);
-    expect(second.coins).toBe(12);
+    expect(second.coins).toBe(10);
     expect(second.farm).toMatchObject({ carrots: 0, melons: 0, sales: 2 });
   });
   it('saves the second paid row and rejects malformed crops', () => {

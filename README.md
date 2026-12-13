@@ -25,10 +25,10 @@ The dock has three places. The cat fishes from the edge, over the water on the r
    About one cast in sixteen ends with no bite at all ("Nothing's biting. Cast again.").
 
 4. Hold the reel button to pull the fish towards the dock. Let go when the fish pulls or you see "Line tight!" A heavy Buttonfish can strain the line even in calm water. Wait for "Hold to reel" before you pull again. If the tension meter fills, the line snaps. If you wait too long, the fish swims away.
-5. Reel the fish all the way in and the cat holds it up, with its length lettered beside it, such as "Minnow" and "7 cm!". The dock keeps your biggest minnow and your biggest Buttonfish, and a bigger one gets a "New best!".
+5. Reel the fish all the way in and the cat holds it up, with its length lettered beside it, such as "Minnow" and "7 cm!". The dock remembers your biggest catch of each kind, and a bigger one gets a "New best!".
 6. Walk left or tap the stall to sell straight from the cat’s paw. To save the fish for later, stop at the bucket and choose **Put in bucket**.
-7. Customers wait as long as you need. Check their pictures and press **Sell** at the stall. One minnow pays 2 coins and a Buttonfish pays 3. A pair can come from the bucket or from one minnow in the bucket and one in the cat’s paw. If neither customer in a full queue can buy anything, the second one asks for a fish you have.
-8. With 6 coins, buy one of two things in the shop:
+7. Customers wait as long as you need. Check their pictures and press **Sell** at the stall. One minnow pays 1 coin and a Buttonfish pays 3. A pair can come from the bucket or from one minnow in the bucket and one in the cat’s paw. If neither customer in a full queue can buy anything, the second one asks for a fish you have.
+8. Your first dock upgrade costs 3 coins. The other costs 6.
    - The **Fish Stall** replaces the market crate. It brings customers more often, and some of them pay 6 coins for 2 minnows. Customers who want one fish still come.
    - The **Longer Rod** opens the deep spot, where the Buttonfish live, and customers start to ask for them. Tap near or deep on the water to choose where the next cast goes. The near spot stays open.
 
@@ -37,6 +37,15 @@ Away from the place it is needed, the main button names that place, such as "Wal
 A lost cast costs nothing. The bucket and the coins stay as they were, and you can cast again straight away, or after the second it takes the cat to let a tiddler or a snag go.
 
 Three minnows pay for the first purchase. Using the stall's two-minnow customers or the new deep spot, two more catches pay for the other one.
+
+Once you own both dock upgrades, six more fish start biting. The second customer in line will ask for one you have. They prefer the fish in your paw, then the most valuable new fish in your bucket.
+
+| Share of sellable bites | Near                 | Coins | Deep              | Coins |
+| ----------------------- | -------------------- | ----- | ----------------- | ----- |
+| 55%                     | Minnow               | 1     | Buttonfish        | 3     |
+| 20%                     | Sharp-nose Mousefish | 2     | Zebra Eel         | 3     |
+| 15%                     | Flying Fish          | 3     | Striped Barracuda | 4     |
+| 10%                     | Parrotfish           | 4     | Anglerfish        | 5     |
 
 The first fish is easier than the rest. Nothing else comes to the bait, it gives you three seconds to hook it, and it pulls gently enough to land with the button held down the whole time. The next two casts bring one visitor at most, and the hint names it ("Not a fish. Leave it!"). From the third catch on a cast can bring two visitors at the near spot and three at the deep spot. After that a minnow takes about three seconds to land and a Buttonfish about six. A Buttonfish is heavy: the line loads all the while you reel it, so after a long calm stretch there is little left for the pull. Ease off for a moment in the calm and it comes in.
 
@@ -54,13 +63,13 @@ You start with a cushion and a fishbowl. Tap **Farm** and buy a house for 4 coin
 
 Buy a row of four garden beds for 6 coins. A second row costs another 6. Select a seed and tap an empty bed to pay for it. A carrot seed costs 1 coin and grows overnight. A melon seed costs 2 coins and takes two nights. Until you own a restaurant, picking a crop sells it immediately for 1 coin more than the seed cost. With a restaurant, picked crops become side dishes. Each fish sale uses one side, starting with melons. A carrot adds 3 coins to the sale and a melon adds 5.
 
-Open **Upgrades** to buy more space for rare fish. The bowl holds one fish, the garden pond holds two (12 coins), and the large pond holds four (28 more coins). Older saves get enough room for every fish you already have.
+Open **Upgrades** to buy more space for rare fish. The bowl holds one fish, the garden pond holds two (12 coins), and the large pond holds six (28 more coins). Older saves get enough room for every fish you already have.
 
 Buy the diving suit for 24 coins to **Dive the reef** once a day. Tap ingredients to swim to them. Save air for the return trip. If you run out or reload underwater, you keep only the first catch. The Longer Rod adds six seconds of air and the Fish Stall adds a fourth bag slot.
 
 At night, sell your haul for one coin per catch. Once you own the suit, you can buy the restaurant for 36 coins. Check the special before diving, then tap **Serve dinner** at night to cook your haul. The special pays a two-coin tip. Make broth with leftover ingredients, then sleep to refill your tank.
 
-Buy the house and catch two ordinary fish at a spot to attract rare visitors there. Look for the forked tail of a Cometfin near the dock. In deep water, watch for the tall fins of a Whiskerfin, the wide wings of a Moonray or the crown of the legendary Queen Fish. Hook a visitor and reel it all the way in to bring it home. If it escapes, it can visit again.
+Buy the house and catch two ordinary fish at a spot to attract rare visitors there. Look for the forked tail of a Cometfin near the dock. In deep water, watch for the tall fins of a Whiskerfin, the wide wings of a Moonray or the crown of the legendary Queen Fish. With both dock upgrades, two more legends can visit. Look for the eight arms of the One-toothed Octopus near the dock and the crown and open jaws of King Chompy-fish in deep water. Leave room in the pond for them. Each has a 6% chance of taking an eligible bite at its spot. Hook a visitor and reel it all the way in to bring it home. If it escapes, it can visit again.
 
 ## Grow the reef
 
@@ -97,7 +106,7 @@ CI runs the same checks on every pull request.
 
 ## How the code is laid out
 
-- `src/game/` holds the rules. They are pure functions of the state, the time and a random source, so the tests can play whole games without a browser. `rules.ts` covers casting, the visitors to the bait, the bite, hooking, the fight, walking the dock, the bucket, the customers, selling and buying, and holds every number that sets the difficulty. `hints.ts` picks the hint under the scene. `clock.ts` is a game clock that stops while the tab is hidden. `farm.ts` tracks home upgrades, crop growth and side dishes. `rules.ts` charges for seeds and pays for harvests. `dive.ts` handles swimming, air and dinner. `save.ts` reads older saves and writes time left, earnings, upgrades, farm and dive progress, eggs and laying schedules in version 10. `test-helpers.ts` is shared by the tests.
+- `src/game/` holds the rules. They are pure functions of the state, the time and a random source, so the tests can play whole games without a browser. `rules.ts` covers casting, the visitors to the bait, the bite, hooking, the fight, walking the dock, the bucket, the customers, selling and buying, and holds every number that sets the difficulty. `hints.ts` picks the hint under the scene. `clock.ts` is a game clock that stops while the tab is hidden. `farm.ts` tracks home upgrades, crop growth and side dishes. `rules.ts` charges for seeds and pays for harvests. `dive.ts` handles swimming, air and dinner. `save.ts` reads older saves and writes time left, earnings, upgrades, farm and dive progress, eggs and laying schedules and dock spending in version 11. `test-helpers.ts` is shared by the tests.
 - `src/ui/` draws the game. `art.ts` has the cat, the customers, the fish, the things that are not fish and the other drawings as SVG. `scene.ts` builds the dock scene and moves everything in it: the cat, the customers, the line, the fish and the weather. `view.ts` works out what to draw from the state. `presses.ts` keeps track of which mouse button, finger or key is holding the main button or an arrow. `app.ts` updates the rest of the page. `src/styles.css` lays the page out round the drawing and sizes everything from the size of the drawing.
 - `src/main.ts` connects the rules to the page.
 
