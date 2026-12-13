@@ -27,8 +27,10 @@ export function breedingOpen(state: GameState): boolean {
 /**
  * The box a new fish of `kind` goes in, first match wins: one where it makes
  * a pair that can still breed, one with more of its kind that can still
- * breed, an empty box where its kind has not used up its births, any empty
- * box, then any box with room. Null when every box is full.
+ * breed, an empty box where its kind has not used up its births, any box
+ * where its kind has not used them up, then any empty box and any box with
+ * room. A box where its kind is used up only takes it when nothing else can.
+ * Null when every box is full.
  */
 export function boxFor(boxes: readonly Box[], kind: FishId): number | null {
   const room = (box: Box) => boxCount(box) < BOX_SIZE;
@@ -38,6 +40,7 @@ export function boxFor(boxes: readonly Box[], kind: FishId): number | null {
     (box) => brood(box)?.count === 1 && fertile(box),
     (box) => (brood(box)?.count ?? 0) > 0 && fertile(box),
     (box) => boxCount(box) === 0 && fertile(box),
+    (box) => fertile(box),
     (box) => boxCount(box) === 0,
     () => true,
   ];

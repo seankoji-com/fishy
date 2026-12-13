@@ -133,6 +133,24 @@ describe('the fish breeding centre', () => {
     expect(boxFor([spent, { broods: [] }], 'parrot')).toBe(1);
     // Only used-up boxes left: the fish still goes somewhere with room.
     expect(boxFor([history], 'parrot')).toBe(0);
+    // A shared box where parrots can still breed beats an empty used-up one,
+    // and the second of a pair follows the first there.
+    const shared: Box = {
+      broods: [
+        { kind: 'minnow', count: 1, births: 0, due: 2 },
+        { kind: 'parrot', count: 0, births: 1, due: 2 },
+      ],
+    };
+    const emptySpent: Box = { broods: [{ kind: 'parrot', count: 0, births: MAX_BIRTHS, due: 2 }] };
+    const pair = bagFish(
+      bagFish(veteran({ farm: { ...initialState().farm, boxes: [shared, emptySpent] } }), 'parrot'),
+      'parrot',
+    );
+    expect(kinds(pair.farm.boxes[0])).toEqual([
+      ['minnow', 1],
+      ['parrot', 2],
+    ]);
+    expect(kinds(pair.farm.boxes[1])).toEqual([['parrot', 0]]);
   });
 
   it('a save with something other than fish in a box does not load', () => {
