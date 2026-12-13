@@ -26,7 +26,7 @@ export const SAVE_KEY = 'fishy.save.v1';
  * paw. Version 3 predates the farm. Version 4 gardens
  * keep their progress and receive the expanded patch.
  */
-export const SAVE_VERSION = 11;
+export const SAVE_VERSION = 12;
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -85,6 +85,7 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
       raw.v !== 8 &&
       raw.v !== 9 &&
       raw.v !== 10 &&
+      raw.v !== 11 &&
       raw.v !== SAVE_VERSION)
   )
     return null;
@@ -109,6 +110,7 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
     raw.v === 8 ||
     raw.v === 9 ||
     raw.v === 10 ||
+    raw.v === 11 ||
     raw.v === SAVE_VERSION
   ) {
     if (!validFarm(raw.farm, raw.v)) return null;
@@ -140,6 +142,12 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
     // Stagger existing hens without rolling new dice on every reload.
     farm = { ...farm, eggs: 0, layIn: Array.from({ length: farm.chickens }, (_, i) => i + 1) };
   }
+  // Before version 12 eggs went straight into the cat's basket at dawn, and
+  // the garden grew only carrots and melons.
+  if (raw.v < 12)
+    farm = { ...farm, laid: 0, capsicums: 0, cucumbers: 0, bananas: 0, boxes: [{ broods: [] }] };
+  // Only real fish live in the breeding boxes.
+  if (farm.boxes.some((box) => box.broods.some((brood) => !isFish(brood.kind)))) return null;
   const basket = readBasket(raw.basket);
   const caught = readBasket(raw.caught);
   const best = raw.v === 1 ? { minnow: 0, buttonfish: 0 } : readBasket(raw.best);

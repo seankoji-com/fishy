@@ -483,6 +483,12 @@ function shoalArt() {
 
 const REEL_INK = `<circle class="p" cx="${REEL.x}" cy="${REEL.y}" r="3.6"/>`;
 const REEL_WASH = `<circle cx="${REEL.x}" cy="${REEL.y}" r="4" fill="${COLOUR.yellow}"/>`;
+/** The bolt on the lightning rod, just up the rod from the reel. */
+const BOLT = `M${REEL.x + 2} ${REEL.y - 26}l-7 11h6l-6 12l12 -15h-6l5 -8Z`;
+const LIGHTNING: Drawing = {
+  ink: `<path class="p" data-part="lightning" d="${BOLT}"/>`,
+  wash: `<path d="${BOLT}" fill="${COLOUR.yellow}"/>`,
+};
 
 /** The rod and line while nothing moves by the frame. A fight draws its own. */
 function tackle(view: SceneView): string {
@@ -775,6 +781,7 @@ export function createScene(svg: SVGSVGElement): Scene {
     `<g data-layer="stall"></g>` +
     `<g data-layer="tackle"></g>` +
     `<g data-layer="fight" display="none">${fightParts()}</g>` +
+    `<g data-layer="lightning"></g>` +
     `<g data-layer="cast" display="none">${castParts()}</g>` +
     `<g data-layer="bobber"></g>` +
     `<g data-layer="cat"></g>` +
@@ -1409,6 +1416,9 @@ export function createScene(svg: SVGSVGElement): Scene {
         tackle(view),
       );
       draw('bobber', `${view.line}|${view.spot}`, () => bobberInWater(view));
+      // The lightning rod wears a yellow bolt by the reel while it is in the cat's paw.
+      const charged = view.lightning && view.line !== 'none';
+      draw('lightning', String(charged), () => (charged ? sketch(LIGHTNING) : ''));
       const catKey = `${view.pose}|${view.held ?? ''}|${view.heldCm}|${view.step}|${view.blink}|${view.facing}|${view.lift}`;
       if (
         draw('cat', catKey, () => {

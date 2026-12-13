@@ -9,12 +9,12 @@ import {
   CUSTOMER_LOOKS,
   DOCK_LENGTH,
   FIRST_CUSTOMER_MS,
-  NEXT_CUSTOMER_MS,
   ORDERS,
   ORDER_MIX,
   PLACE_X,
   QUEUE_MAX,
   REACH,
+  RUN_SPEED,
   WALK_IN_MS,
   WALK_SPEED,
   buy,
@@ -31,6 +31,7 @@ import {
   rollCrowd,
   servable,
   serve,
+  setRunning,
   shownAction,
   standingAt,
   stow,
@@ -78,7 +79,7 @@ describe('walking the dock', () => {
 
   it('a held arrow walks at a steady speed', () => {
     const walking = walkStart(fresh(), -1, 1000);
-    expect(walking.walk).toEqual({ from: 100, since: 1000, to: 0 });
+    expect(walking.walk).toEqual({ from: 100, since: 1000, to: 0, run: false });
     expect(walking.facing).toBe(-1);
     expect(standingAt(walking)).toBeNull();
     expect(catX(walking, 1000)).toBe(100);
@@ -86,6 +87,28 @@ describe('walking the dock', () => {
     expect(catX(walking, 2000)).toBeCloseTo(100 - WALK_SPEED);
     // A clock that reads early cannot walk the cat backwards.
     expect(catX(walking, 0)).toBe(100);
+  });
+
+  it('runs with Shift held, from wherever the cat is when Shift changes', () => {
+    expect(RUN_SPEED).toBeGreaterThan(WALK_SPEED);
+    const running = walkStart(fresh(), -1, 0, true);
+    expect(catX(running, 500)).toBeCloseTo(100 - RUN_SPEED / 2);
+    // Shift comes up half a second in: the rest is a walk.
+    const walking = setRunning(running, false, 500);
+    expect(walking.walk).toEqual({ from: 100 - RUN_SPEED / 2, since: 500, to: 0, run: false });
+    expect(catX(walking, 1500)).toBeCloseTo(100 - RUN_SPEED / 2 - WALK_SPEED);
+    // And back down again.
+    const again = setRunning(walking, true, 1500);
+    expect(catX(again, 1600)).toBeCloseTo(100 - RUN_SPEED / 2 - WALK_SPEED - RUN_SPEED / 10);
+    // Shift with nobody walking changes nothing, and a held arrow pressed again keeps the pace.
+    const still = fresh();
+    expect(setRunning(still, true, 0)).toBe(still);
+    expect(setRunning(running, true, 100)).toBe(running);
+    expect(walkStart(running, -1, 100, true)).toBe(running);
+    // A walk that ends near a place takes its last steps at the same pace.
+    const ending = walkEnd(running, ((100 - PLACE_X.bucket - 5) / RUN_SPEED) * 1000);
+    expect(ending.walk?.run).toBe(true);
+    expect(ending.walk?.to).toBe(PLACE_X.bucket);
   });
 
   it('stops at the end of the dock, where the cat turns to its customers', () => {
@@ -163,7 +186,7 @@ describe('walking the dock', () => {
   it('the other arrow turns the cat round from where it has got to', () => {
     const left = walkStart(fresh(), -1, 0);
     const right = walkStart(left, 1, 500);
-    expect(right.walk).toEqual({ from: 77.5, since: 500, to: 100 });
+    expect(right.walk).toEqual({ from: 77.5, since: 500, to: 100, run: false });
     expect(right.facing).toBe(1);
     // The same arrow again is the same walk.
     expect(walkStart(right, 1, 600)).toBe(right);
@@ -343,32 +366,22 @@ describe('customers', () => {
     expect(queen.state.carrying).toBeNull();
     expect(deep(queen.state, queen.now + 4000).state.carrying?.fish).toBe('buttonfish');
   });
-  it('the stall can take a pair even if both customers arrived before the second catch', () => {
-    const start = withCustomers(
-      seasoned({ hasRod: true, hasStall: true, basket: { minnow: 1, buttonfish: 0 } }),
-      0,
-      'minnow',
-      'buttonfish',
-    );
-    const waiting = cast(start, 0, low);
-    if (waiting.phase.kind !== 'waiting') throw new Error('unable to cast');
-    const at = waiting.phase.biteAt + 100;
-    const landed = fightWell(hook(waiting, at, low), at);
-    expect(servable(landed.state, landed.now)?.order).toBe('pair');
-  });
-  it('a full queue with no matching order adapts to a new catch', () => {
-    const start = withCustomers(
-      seasoned({ hasRod: true, hasStall: true }),
-      0,
-      'pair',
-      'buttonfish',
-    );
-    const waiting = cast(start, 0, low);
-    if (waiting.phase.kind !== 'waiting') throw new Error('unable to cast');
-    const at = waiting.phase.biteAt + 100;
-    const landed = fightWell(hook(waiting, at, low), at);
-    expect(landed.state.crowd.queue.map((c) => c.order)).toEqual(['pair', 'minnow']);
-    expect(servable(landed.state, landed.now)?.order).toBe('minnow');
+  it('a catch never changes what the waiting customers asked for', () => {
+    for (const [basket, orders] of [
+      [{ minnow: 1, buttonfish: 0 }, ['minnow', 'buttonfish']],
+      [{ minnow: 0, buttonfish: 0 }, ['pair', 'buttonfish']],
+    ] as const) {
+      const start = withCustomers(seasoned({ hasRod: true, hasStall: true, basket }), 0, ...orders);
+      const waiting = cast(start, 0, low);
+      if (waiting.phase.kind !== 'waiting') throw new Error('unable to cast');
+      const at = waiting.phase.biteAt + 100;
+      const landed = fightWell(hook(waiting, at, low), at);
+      expect(landed.state.carrying?.fish).toBe('minnow');
+      expect(landed.state.crowd.queue.map((c) => c.order)).toEqual(orders);
+      const stowed = goTo(landed.state, 'bucket', landed.now);
+      const kept = tick(stow(stowed.state, stowed.now), stowed.now + 60_000);
+      expect(kept.crowd.queue.map((c) => c.order)).toEqual(orders);
+    }
   });
 
   it('the first customer steps onto the dock a few seconds into the game', () => {
@@ -422,9 +435,12 @@ describe('customers', () => {
     expect(waiting.crowd.left).toEqual([]);
     const served = serve(waiting, 1, 600_000);
     expect(served.coins).toBe(1);
-    const later = tick(served, 610_000);
+    expect(tick(served, 600_000 + CUSTOMER_GAP_MS.crate[0] - 1).crowd.queue).toHaveLength(1);
+    const later = tick(served, 600_000 + CUSTOMER_GAP_MS.crate[1]);
     expect(later.crowd.queue).toHaveLength(QUEUE_MAX);
-    expect(later.crowd.queue[1]?.readyAt).toBe(600_000 + NEXT_CUSTOMER_MS + WALK_IN_MS);
+    expect(later.crowd.queue[1]?.readyAt).toBeGreaterThanOrEqual(
+      600_000 + CUSTOMER_GAP_MS.crate[0] + WALK_IN_MS,
+    );
   });
 
   it('the queue is the same however often the clock is read', () => {
@@ -667,15 +683,26 @@ describe('manning the stall', () => {
     expect(press(once, shown, 15, low)).toBe(once);
   });
 
-  it('a served customer makes room: the next one is not far behind', () => {
-    const start = { ...initialState(0), basket: { minnow: 3, buttonfish: 0 }, x: PLACE_X.stall };
-    const first = tick(start, FIRST_CUSTOMER_MS).crowd.queue[0];
-    if (!first) throw new Error('nobody came');
-    const served = serve(tick(start, first.readyAt), first.id, first.readyAt);
-    expect(served.coins).toBe(1);
-    expect(served.crowd.nextAt).toBeGreaterThanOrEqual(first.readyAt + NEXT_CUSTOMER_MS);
-    const later = tick(served, FIRST_CUSTOMER_MS + CUSTOMER_GAP_MS.crate[1] + NEXT_CUSTOMER_MS);
-    expect(later.crowd.queue[0]?.id).toBe(2);
+  it('after a sale the dock goes quiet for a gap before the next customer', () => {
+    for (const hasStall of [false, true]) {
+      const [min, max] = CUSTOMER_GAP_MS[hasStall ? 'stall' : 'crate'];
+      for (let seed = 1; seed <= 20; seed += 1) {
+        const start = rollCrowd(
+          { ...initialState(0), hasStall, basket: { minnow: 3, buttonfish: 0 }, x: PLACE_X.stall },
+          seeded(seed),
+        );
+        const first = tick(start, FIRST_CUSTOMER_MS).crowd.queue[0];
+        if (!first) throw new Error('nobody came');
+        const served = serve(tick(start, first.readyAt), first.id, first.readyAt);
+        expect(served.coins).toBeGreaterThan(0);
+        expect(served.crowd.queue).toEqual([]);
+        const gap = (served.crowd.nextAt ?? 0) - first.readyAt;
+        expect(gap).toBeGreaterThanOrEqual(min);
+        expect(gap).toBeLessThanOrEqual(max);
+        expect(tick(served, first.readyAt + min - 1).crowd.queue).toEqual([]);
+        expect(tick(served, first.readyAt + max).crowd.queue[0]?.id).toBe(2);
+      }
+    }
   });
 });
 

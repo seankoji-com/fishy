@@ -51,8 +51,13 @@ export interface AppHandlers {
   now(): number;
   /** The last press that began on "Hold to reel" ended. */
   release(): void;
-  /** An arrow is held: walk that way. Null: the last arrow came up, so stop. */
-  walk(direction: Direction | null): void;
+  /**
+   * An arrow is held: walk that way, running if Shift is down. Null: the last
+   * arrow came up, so stop.
+   */
+  walk(direction: Direction | null, run: boolean): void;
+  /** Shift went down or came up while the cat may be walking. */
+  run(on: boolean): void;
   explainBlockedWalk(): void;
   /** An arrow button was clicked with no press behind it: walk to the next place that way. */
   stride(direction: Direction): void;
@@ -350,6 +355,8 @@ export function createApp(root: Document, handlers: AppHandlers): App {
   // for each arrow that is down, so two arrows held at once cannot leave the
   // cat walking after both have come up.
   const walkHolds = createWalkHolds();
+  /** True while Shift is held: a walk is a run. */
+  let running = false;
 
   function walkDown(source: string, direction: Direction): void {
     const arrow = walkButtons.find((each) => each.direction === direction);
@@ -357,16 +364,24 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       handlers.explainBlockedWalk();
       return;
     }
+    // Shift held to run must not also cast when it comes up.
+    charging = null;
     walkHolds.begin(source, direction);
-    handlers.walk(direction);
+    handlers.walk(direction, running);
   }
 
   function walkUp(source: string): void {
-    if (walkHolds.end(source)) handlers.walk(walkHolds.direction());
+    if (walkHolds.end(source)) handlers.walk(walkHolds.direction(), running);
   }
 
   function walkLetGo(matches: (source: string) => boolean = () => true): void {
-    if (walkHolds.endWhere(matches)) handlers.walk(walkHolds.direction());
+    if (walkHolds.endWhere(matches)) handlers.walk(walkHolds.direction(), running);
+  }
+
+  function setRun(on: boolean): void {
+    if (running === on) return;
+    running = on;
+    handlers.run(on);
   }
 
   function showWalkHeld(): void {
@@ -445,10 +460,16 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
 
     if (event.key === 'Tab') charging = null;
+    if (event.key === 'Shift') {
+      setRun(true);
+      // While an arrow is held Shift runs, and does not charge a cast.
+      if (walkHolds.direction() !== null) return;
+    }
     if (event.key === 'Shift' && (shown.kind !== 'cast' || !shown.ready)) return;
     const direction = arrowOf(event);
     if (direction !== null) {
       if (!ownsArrow(event)) return;
+      running = event.shiftKey;
       // The arrows walk the cat. They must not scroll the page as well.
       event.preventDefault();
       // A key held down repeats. The walk began once.
@@ -499,6 +520,7 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     down(`key:${event.code}`);
   });
   root.addEventListener('keyup', (event) => {
+    if (event.key === 'Shift') setRun(false);
     if (arrowOf(event) !== null) {
       // Wherever the focus is by now, the key is up: its walk is over.
       walkUp(`key:${event.code}`);
@@ -532,6 +554,7 @@ export function createApp(root: Document, handlers: AppHandlers): App {
   // When the window loses the player no key-up or pointer-up may ever come.
   window.addEventListener('blur', () => {
     letGo();
+    setRun(false);
     walkLetGo();
     showWalkHeld();
   });

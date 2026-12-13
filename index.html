@@ -149,13 +149,27 @@
       <p class="sr-only" id="alert" role="alert"></p>
     </div>
 
-    <dialog id="farm" aria-labelledby="farm-title">
+    <dialog id="farm" aria-labelledby="farm-title" tabindex="-1">
       <div class="yard-frame">
         <div class="yard">
           <svg id="land" viewBox="0 0 640 400" aria-hidden="true"></svg>
           <button type="button" hidden id="pick-apple"></button>
           <button type="button" hidden id="sell-egg"></button>
           <div class="beds"></div>
+          <div class="eggs"></div>
+          <div class="boxes"></div>
+          <button
+            type="button"
+            hidden
+            id="bag"
+            aria-label="Bag to the fish breeding centre"
+          ></button>
+          <button
+            type="button"
+            hidden
+            id="portal"
+            aria-label="Portal to the fish breeding centre"
+          ></button>
           <svg id="home-cat" viewBox="0 0 640 400" aria-hidden="true">
             <g fill="none" class="ink" stroke-width="2.2"><g data-kitty></g></g>
           </svg>
@@ -172,11 +186,12 @@
         <p id="farm-news" role="status"></p>
         <div class="tools">
           <button id="upgrade" type="button">Upgrade house</button>
-          <button id="carrot" type="button">Carrot</button>
-          <button id="melon" type="button">Melon</button>
+          <button id="seed" type="button">Carrot</button>
           <button id="sleep" type="button">Go home</button>
           <button type="button" id="trail">Walk →</button>
           <button id="dock" type="button">Go fishing →</button>
+          <button id="buy-box" type="button" hidden>Box · 50 coins</button>
+          <button id="home-portal" type="button" hidden>Portal home</button>
         </div>
       </footer>
     </dialog>

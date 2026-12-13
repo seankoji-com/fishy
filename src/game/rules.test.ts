@@ -1,6 +1,17 @@
 import { useEgg } from './dive';
 import { describe, expect, it } from 'vitest';
-import { DAY_MS, capacity, sleep } from './farm';
+import {
+  CROPS,
+  DAY_MS,
+  capacity,
+  crops,
+  newFarm,
+  pickEgg,
+  serveDish,
+  sideDish,
+  sleep,
+  type Farm,
+} from './farm';
 import { fromSave, toSave } from './save';
 import { reef } from './reef';
 import {
@@ -160,19 +171,45 @@ describe('Timed days and home upgrades', () => {
       sleep({ ...farm, remainingMs: 0 }, () => rolls.shift()!);
     expect(sleep(flock.farm, () => rolls.shift()!)).toBe(flock.farm);
     const first = dawn(flock.farm);
-    expect(first).toMatchObject({ eggs: 1, layIn: [3, 1, 2] });
+    expect(first).toMatchObject({ eggs: 0, laid: 1, layIn: [3, 1, 2] });
     const saved = fromSave(toSave({ ...flock, farm: first }))!;
     expect(saved.farm).toEqual(first);
     const second = dawn(saved.farm);
-    expect(second).toMatchObject({ eggs: 2, layIn: [2, 2, 1] });
+    expect(second).toMatchObject({ laid: 2, layIn: [2, 2, 1] });
     const third = dawn(second);
-    expect(third).toMatchObject({ eggs: 3, layIn: [1, 1, 1] });
-    expect(sleep({ ...third, remainingMs: 0 }, low)).toMatchObject({ eggs: 6, layIn: [1, 1, 1] });
+    expect(third).toMatchObject({ laid: 3, layIn: [1, 1, 1] });
+    expect(sleep({ ...third, remainingMs: 0 }, low)).toMatchObject({ laid: 6, layIn: [1, 1, 1] });
     const v9 = { ...toSave(flock), v: 9 };
-    expect(fromSave(v9)?.farm).toMatchObject({ eggs: 0, layIn: [1, 2, 3] });
-    for (const invalid of [{ layIn: [1, 2] }, { layIn: [0, 1, 4] }, { eggs: -1 }]) {
+    expect(fromSave(v9)?.farm).toMatchObject({ eggs: 0, laid: 0, layIn: [1, 2, 3] });
+    for (const invalid of [
+      { layIn: [1, 2] },
+      { layIn: [0, 1, 4] },
+      { eggs: -1 },
+      { laid: -1 },
+      { laid: 1.5 },
+    ]) {
       expect(fromSave({ ...toSave(flock), farm: { ...first, ...invalid } })).toBeNull();
     }
+  });
+  it('leaves eggs in the barn until the cat picks them up, one at a time', () => {
+    const hen = improve(
+      improve(buyHouse({ ...initialState(), coins: 77 }), 'barn'),
+      'chicken',
+      low,
+    );
+    const morning = sleep({ ...hen.farm, remainingMs: 0 }, low);
+    expect(morning).toMatchObject({ laid: 1, eggs: 0 });
+    expect(useEgg({ ...hen, farm: morning }, 'sell').farm).toBe(morning);
+    const picked = pickEgg(morning);
+    expect(picked).toMatchObject({ laid: 0, eggs: 1 });
+    expect(pickEgg(picked)).toBe(picked);
+    expect(useEgg({ ...hen, farm: picked }, 'sell')).toMatchObject({ coins: hen.coins + 1 });
+    // A version 11 save had no eggs on the floor; its basket of eggs is kept.
+    const old: Partial<typeof picked> = { ...picked, eggs: 2 };
+    delete old.laid;
+    const v11 = fromSave({ ...toSave(hen), v: 11, farm: old });
+    expect(v11?.farm).toMatchObject({ eggs: 2, laid: 0 });
+    expect(fromSave({ ...toSave(hen), farm: { ...newFarm(), laid: 1 } })).toBeNull();
   });
   it('sells an egg or serves it at night, never both, without spending dive ingredients', () => {
     const hen = improve(
@@ -180,7 +217,7 @@ describe('Timed days and home upgrades', () => {
       'chicken',
       low,
     );
-    const ripe = { ...hen, farm: sleep({ ...hen.farm, remainingMs: 0 }, low) };
+    const ripe = { ...hen, farm: pickEgg(sleep({ ...hen.farm, remainingMs: 0 }, low)) };
     const closed = { ...ripe, farm: { ...ripe.farm, remainingMs: 0 } };
     expect(useEgg(closed, 'omelette')).toBe(closed);
     const ready = improve(improve(ripe, 'suit'), 'restaurant');
@@ -206,6 +243,51 @@ describe('Timed days and home upgrades', () => {
     const sold = tend({ ...picked, farm: sleep({ ...picked.farm, sales: 1 }, low) }, 1, 'carrot');
     expect(sold.coins).toBe(5);
     expect(sold.farm).toMatchObject({ carrots: 0, melons: 0, harvested: 2, earnings: 3 });
+  });
+  it('grows capsicums in 2 nights, cucumbers in 3 and a bunch of 6 bananas in 5', () => {
+    expect(CROPS).toEqual(['carrot', 'capsicum', 'melon', 'cucumber', 'banana']);
+    expect([crops.capsicum.nights, crops.cucumber.nights, crops.banana.nights]).toEqual([2, 3, 5]);
+    expect(crops.banana.yield).toBe(6);
+    const row = improve(buyHouse({ ...initialState(), coins: 22 }), 'garden');
+    let state = tend(tend(tend(row, 0, 'capsicum'), 1, 'cucumber'), 2, 'banana');
+    expect(state.coins).toBe(22 - 4 - 6 - 2 - 3 - 4);
+    const night = (s: typeof state) => ({ ...s, farm: sleep({ ...s.farm, sales: 1 }, low) });
+    const ripeAfter = (s: typeof state) => s.farm.plots.slice(0, 3).map((p) => p?.nights === 0);
+    const seen: boolean[][] = [];
+    for (let n = 1; n <= 5; n++) {
+      state = night(state);
+      seen.push(ripeAfter(state));
+    }
+    expect(seen.map((r) => r.indexOf(true) >= 0 && r)).toEqual([
+      false,
+      [true, false, false],
+      [true, true, false],
+      [true, true, false],
+      [true, true, true],
+    ]);
+    // Without a restaurant each picking sells at once: a bunch of bananas for 12 coins.
+    const sold = tend(state, 2, 'carrot');
+    expect(sold.coins - state.coins).toBe(12);
+    expect(sold.farm).toMatchObject({ bananas: 0, harvested: 1 });
+    expect(tend(state, 0, 'carrot').coins - state.coins).toBe(crops.capsicum.sells);
+    expect(tend(state, 1, 'carrot').coins - state.coins).toBe(crops.cucumber.sells);
+    // With one they are kept: all six bananas, and the best side dish goes first.
+    const kitchen = { ...state, farm: { ...state.farm, owned: ['suit', 'restaurant'] as const } };
+    const kept = tend(tend(tend(kitchen, 2, 'carrot'), 1, 'carrot'), 0, 'carrot');
+    expect(kept.coins).toBe(kitchen.coins);
+    expect(kept.farm).toMatchObject({ bananas: 6, cucumbers: 1, capsicums: 1, harvested: 3 });
+    expect(sideDish(kept.farm)).toBe('cucumber');
+    const served = serveDish(serveDish(kept.farm));
+    expect(served).toMatchObject({ cucumbers: 0, capsicums: 0, bananas: 6 });
+    expect(sideDish(served)).toBe('banana');
+    expect(fromSave(toSave({ ...kept, farm: served }))?.farm).toEqual(served);
+    // A save from before version 12 cannot hold the new crops, and gets none.
+    const v11 = { ...toSave(row), v: 11, farm: { ...row.farm } } as { farm: Partial<Farm> };
+    delete v11.farm.bananas;
+    expect(fromSave({ ...v11, v: 11 })?.farm).toMatchObject({ bananas: 0, cucumbers: 0 });
+    const bad = { ...row.farm, plots: [{ crop: 'banana', nights: 0 }, null, null, null] };
+    expect(fromSave({ ...toSave(row), v: 11, farm: bad })).toBeNull();
+    expect(fromSave({ ...toSave(row), farm: { ...row.farm, bananas: 7 } })).toBeNull();
   });
   it('sells one apple per pick and refills the tree only at dawn', () => {
     const tree = improve(buyHouse({ ...initialState(), coins: 12 }), 'tree');
@@ -1688,6 +1770,26 @@ describe('selling', () => {
 
 describe('fish after both dock upgrades', () => {
   const start = seasoned({ hasStall: true, hasRod: true, dockSpend: 9 });
+  it('the lightning rod costs 100 coins and adds 10% to each uncommon and rare fish', () => {
+    const share = (lightning: boolean) => {
+      const counts = { minnow: 0, mousefish: 0, flying: 0, parrot: 0 } as Record<string, number>;
+      for (let i = 0; i < 1000; i++) counts[biteFish('near', (i + 0.5) / 1000, lightning)]! += 1;
+      return Object.values(counts).map((n) => n / 1000);
+    };
+    expect(share(false)).toEqual([0.55, 0.2, 0.15, 0.1]);
+    expect(share(true)).toEqual([0.25, 0.3, 0.25, 0.2]);
+    const home = buyHouse({ ...start, coins: 104 });
+    expect(improve({ ...home, coins: 99 }, 'lightning').farm.owned).not.toContain('lightning');
+    const charged = improve(home, 'lightning');
+    expect(charged.coins).toBe(home.coins - 100);
+    expect(charged.farm.owned).toContain('lightning');
+    expect(fromSave(toSave(charged))?.farm.owned).toContain('lightning');
+    // The same roll that would be a minnow brings a Mousefish on the lightning rod.
+    const plain = cast({ ...home, spot: 'near' }, 0, rolls(0, 0, 0, 0.5));
+    const lit = cast({ ...charged, spot: 'near' }, 0, rolls(0, 0, 0, 0.5));
+    expect(plain.phase).toMatchObject({ fish: 'minnow' });
+    expect(lit.phase).toMatchObject({ fish: 'mousefish' });
+  });
   it('keeps the original catch until the second purchase, then shares the spot', () => {
     for (const [spot, ids] of [
       ['near', ['minnow', 'mousefish', 'flying', 'parrot']],
@@ -1724,28 +1826,37 @@ describe('fish after both dock upgrades', () => {
       const saved = fromSave(toSave(stow(atBucket.state, atBucket.now)));
       if (!saved) throw new Error('lost stock');
       expect(basketCount(saved.basket)).toBe(1);
-      const open = tick({ ...saved, x: PLACE_X.stall }, 20000);
-      expect(open.crowd.queue[1]?.order).toBe(id);
-      const sold = serve(open, open.crowd.queue[1]!.id, 20000);
+      const open = tick({ ...saved, x: PLACE_X.stall }, 40000);
+      expect(open.crowd.queue[0]?.order).toBe(id);
+      const sold = serve(open, open.crowd.queue[0]!.id, 40000);
       expect(sold.coins).toBe(price);
       expect(basketCount(sold.basket)).toBe(0);
       expect(sold.caught[id]).toBe(1);
     }
   });
-  it('offers the paw before the most valuable special, even with two patient customers', () => {
+  it('asks a newcomer for the paw before the most valuable special, and a catch changes no order', () => {
     const stock = {
       ...start,
       crowd: initialState().crowd,
       basket: { minnow: 0, buttonfish: 0, angler: 1, parrot: 1 },
     };
-    expect(tick(stock, 20000).crowd.queue[1]?.order).toBe('angler');
+    // The first asks for the dearest rare fish, the next for another nobody has asked for.
+    expect(tick(stock, 40000).crowd.queue.map((c) => c.order)).toEqual(['angler', 'parrot']);
     expect(
-      tick({ ...stock, carrying: { fish: 'eel', sizeCm: 35 } }, 20000).crowd.queue[1]?.order,
-    ).toBe('eel');
+      tick({ ...stock, carrying: { fish: 'eel', sizeCm: 35 } }, 40000).crowd.queue.map(
+        (c) => c.order,
+      ),
+    ).toEqual(['eel', 'angler']);
+    // One rare fish is asked for once; the next newcomer wants an ordinary fish.
+    const one = { ...stock, basket: { minnow: 0, buttonfish: 0, parrot: 1 } };
+    const line2 = tick(one, 40000).crowd.queue.map((c) => c.order);
+    expect(line2[0]).toBe('parrot');
+    expect(['pair', 'buttonfish', 'minnow']).toContain(line2[1]);
     const full = withCustomers(start, 0, 'pair', 'buttonfish');
     const line = cast(full, 0, rolls(0, 0, 0, 0.75));
     const landed = fightWell(hook(line, 1600, low), 1600).state;
-    expect(landed.crowd.queue.map((c) => c.order)).toEqual(['pair', 'flying']);
+    expect(landed.carrying?.fish).toBe('flying');
+    expect(landed.crowd.queue.map((c) => c.order)).toEqual(['pair', 'buttonfish']);
   });
   it('counts each species at its own spot and takes each legend home once', () => {
     const home = {

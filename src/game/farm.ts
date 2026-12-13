@@ -22,6 +22,7 @@ export const improvements = {
   largePond: { name: 'Large pond', cost: 28, detail: 'Room for all 6 fish' },
   suit: { name: 'Diving suit', cost: 24, detail: 'Dive daily and sell your haul' },
   restaurant: { name: 'Restaurant', cost: 36, detail: 'Cook dinner and earn tips' },
+  lightning: { name: 'Lightning rod', cost: 100, detail: '+10% for each rare fish' },
 } as const;
 export type Improvement = keyof typeof improvements;
 export const shopItems = Object.keys(improvements) as Improvement[];
@@ -42,16 +43,46 @@ export function lockedReason(farm: Farm, item: Improvement) {
 }
 export const HOUSE_COST = 4;
 export const BED_COUNT = 8;
+/**
+ * What each crop costs to plant, how many nights it takes, how many come off
+ * one bed (`yield`), what each one sells for when picked and what each one
+ * adds to a fish sale as a side dish once the restaurant is open.
+ */
 export const crops = {
-  carrot: { nights: 1, cost: 1, bonus: 3 },
-  melon: { nights: 2, cost: 2, bonus: 5 },
+  carrot: { name: 'Carrot', nights: 1, cost: 1, sells: 2, bonus: 3, yield: 1 },
+  capsicum: { name: 'Capsicum', nights: 2, cost: 2, sells: 3, bonus: 4, yield: 1 },
+  melon: { name: 'Melon', nights: 2, cost: 2, sells: 3, bonus: 5, yield: 1 },
+  cucumber: { name: 'Cucumber', nights: 3, cost: 3, sells: 5, bonus: 6, yield: 1 },
+  // Bananas grow slowly and come in a bunch of six.
+  banana: { name: 'Banana', nights: 5, cost: 4, sells: 2, bonus: 2, yield: 6 },
 } as const;
 export type Crop = keyof typeof crops;
+export const CROPS = Object.keys(crops) as Crop[];
+/** Where the farm keeps each crop once picked. Carrots and melons came first. */
+const STORE = {
+  carrot: 'carrots',
+  capsicum: 'capsicums',
+  melon: 'melons',
+  cucumber: 'cucumbers',
+  banana: 'bananas',
+} as const satisfies Record<Crop, keyof Farm>;
+export function inStore(farm: Farm, crop: Crop): number {
+  return farm[STORE[crop]] ?? 0;
+}
+export function store(farm: Farm, crop: Crop, change: number): Farm {
+  return { ...farm, [STORE[crop]]: inStore(farm, crop) + change };
+}
+function stored(farm: Farm): number {
+  return CROPS.reduce((sum, crop) => sum + inStore(farm, crop), 0);
+}
 export type Plot = { crop: Crop; nights: number } | null;
 export interface Farm {
   house: boolean;
   chickens: number;
+  /** Eggs the cat has picked up, ready to sell or cook. */
   eggs: number;
+  /** Eggs lying in the barn, waiting to be picked up. Since version 12. */
+  laid: number;
   layIn: readonly number[];
   apples: number;
   seedSpend: number;
@@ -71,6 +102,101 @@ export interface Farm {
   plots: readonly Plot[];
   carrots: number;
   melons: number;
+  /** Since version 12. */
+  capsicums: number;
+  cucumbers: number;
+  bananas: number;
+  /** The boxes at the fish breeding centre. Since version 12. */
+  boxes: readonly Box[];
+}
+
+/** Fish of one kind in a breeding box. */
+export interface Brood {
+  /** A fish id: see `FISH_IDS` in the rules. */
+  readonly kind: string;
+  readonly count: number;
+  /** Babies born so far. A kind stops at `MAX_BIRTHS` in each box. */
+  readonly births: number;
+  /** Nights until the next baby, while two or more are together. */
+  readonly due: number;
+}
+export interface Box {
+  readonly broods: readonly Brood[];
+}
+
+/** A box holds this many fish. */
+export const BOX_SIZE = 10;
+/** The centre starts with one box and has room for this many. */
+export const MAX_BOXES = 8;
+export const BOX_COST = 50;
+/** Two of a kind in a box have a baby every this many nights. */
+export const BREED_NIGHTS = 2;
+export const MAX_BIRTHS = 10;
+
+export function boxCount(box: Box): number {
+  return box.broods.reduce((sum, brood) => sum + brood.count, 0);
+}
+
+/** A night at the breeding centre: pairs count down, and a baby is born when due. */
+export function breedNight(box: Box): Box {
+  let room = BOX_SIZE - boxCount(box);
+  const broods = box.broods.map((brood) => {
+    if (brood.count < 2 || brood.births >= MAX_BIRTHS) return brood;
+    if (brood.due > 1) return { ...brood, due: brood.due - 1 };
+    if (room <= 0) return { ...brood, due: 1 };
+    room -= 1;
+    return { ...brood, count: brood.count + 1, births: brood.births + 1, due: BREED_NIGHTS };
+  });
+  return { broods };
+}
+
+/** Put one fish of `kind` in a box. A second of a kind starts a pair. */
+export function addToBox(box: Box, kind: string): Box {
+  const found = box.broods.find((brood) => brood.kind === kind);
+  if (!found) return { broods: [...box.broods, { kind, count: 1, births: 0, due: BREED_NIGHTS }] };
+  return {
+    broods: box.broods.map((brood) =>
+      brood === found
+        ? { ...brood, count: brood.count + 1, due: brood.count < 2 ? BREED_NIGHTS : brood.due }
+        : brood,
+    ),
+  };
+}
+
+/** Take one fish of `kind` out of a box. A pair split up starts again when it meets. */
+export function takeFromBox(box: Box, kind: string): Box {
+  return {
+    broods: box.broods
+      .map((brood) =>
+        brood.kind === kind
+          ? {
+              ...brood,
+              count: brood.count - 1,
+              due: brood.count - 1 < 2 ? BREED_NIGHTS : brood.due,
+            }
+          : brood,
+      )
+      .filter((brood) => brood.count > 0),
+  };
+}
+
+function validBox(box: unknown): box is Box {
+  if (!box || typeof box !== 'object' || !Array.isArray((box as Box).broods)) return false;
+  const broods = (box as Box).broods;
+  const whole = (n: unknown, max: number, min = 0) =>
+    Number.isSafeInteger(n) && (n as number) >= min && (n as number) <= max;
+  return (
+    broods.every(
+      (b) =>
+        !!b &&
+        typeof b.kind === 'string' &&
+        whole(b.count, BOX_SIZE, 1) &&
+        whole(b.births, MAX_BIRTHS) &&
+        whole(b.due, BREED_NIGHTS, 1),
+    ) &&
+    new Set(broods.map((b) => b.kind)).size === broods.length &&
+    boxCount(box as Box) <= BOX_SIZE
+  );
 }
 
 export function newFarm(): Farm {
@@ -78,6 +204,7 @@ export function newFarm(): Farm {
     house: false,
     chickens: 0,
     eggs: 0,
+    laid: 0,
     layIn: [],
     apples: 0,
     seedSpend: 0,
@@ -93,6 +220,10 @@ export function newFarm(): Farm {
     plots: [],
     carrots: 0,
     melons: 0,
+    capsicums: 0,
+    cucumbers: 0,
+    bananas: 0,
+    boxes: [{ broods: [] }],
   };
 }
 
@@ -114,7 +245,7 @@ export function sleep(farm: Farm, random: () => number): Farm {
   return {
     ...farm,
     day: farm.day + 1,
-    eggs: farm.eggs + farm.layIn.filter((days) => days === 1).length,
+    laid: farm.laid + farm.layIn.filter((days) => days === 1).length,
     layIn: farm.layIn.map((days) => (days === 1 ? layingInterval(random) : days - 1)),
     apples: farm.owned.includes('tree') ? APPLES : 0,
     remainingMs: DAY_MS,
@@ -122,25 +253,31 @@ export function sleep(farm: Farm, random: () => number): Farm {
     haul: null,
     sales: 0,
     plots: farm.plots.map((p) => p && { ...p, nights: Math.max(0, p.nights - 1) }),
+    boxes: farm.boxes.map(breedNight),
   };
 }
 
+/** Pick up one egg from the barn floor. */
+export function pickEgg(farm: Farm): Farm {
+  if (!farm.laid) return farm;
+  return { ...farm, laid: farm.laid - 1, eggs: farm.eggs + 1 };
+}
+
+/** The side dish that goes with the next fish sale: the one that adds most. */
 export function sideDish(farm: Farm): Crop | null {
-  return farm.melons ? 'melon' : farm.carrots ? 'carrot' : null;
+  let best: Crop | null = null;
+  for (const crop of CROPS)
+    if (inStore(farm, crop) && (!best || crops[crop].bonus > crops[best].bonus)) best = crop;
+  return best;
 }
 
 export function serveDish(farm: Farm, pays = 0): Farm {
   const side = sideDish(farm);
-  return {
-    ...farm,
-    sales: farm.sales + 1,
-    earnings: farm.earnings + pays,
-    carrots: farm.carrots - Number(side === 'carrot'),
-    melons: farm.melons - Number(side === 'melon'),
-  };
+  const served = { ...farm, sales: farm.sales + 1, earnings: farm.earnings + pays };
+  return side ? store(served, side, -1) : served;
 }
 
-export function validFarm(value: unknown, legacy: number = 10): value is Farm {
+export function validFarm(value: unknown, legacy: number = 12): value is Farm {
   if (!value || typeof value !== 'object') return false;
   const f = value as Farm;
   const home = legacy >= 9 ? f.house : Array.isArray(f.plots) && f.plots.length > 0;
@@ -150,7 +287,14 @@ export function validFarm(value: unknown, legacy: number = 10): value is Farm {
     ) ||
     !f.day ||
     (legacy < 8 && f.sales > 6) ||
-    f.carrots + f.melons > f.harvested ||
+    (legacy < 12 && f.carrots + f.melons > f.harvested) ||
+    (legacy >= 12 &&
+      (![f.capsicums, f.cucumbers, f.bananas].every((n) => Number.isSafeInteger(n) && n >= 0) ||
+        stored(f) > f.harvested * crops.banana.yield ||
+        !Array.isArray(f.boxes) ||
+        f.boxes.length < 1 ||
+        f.boxes.length > MAX_BOXES ||
+        !f.boxes.every(validBox))) ||
     !Array.isArray(f.plots) ||
     (legacy >= 7 && (!validHaul(f.haul) || (f.haul !== null && !home))) ||
     (legacy === 4
@@ -195,6 +339,8 @@ export function validFarm(value: unknown, legacy: number = 10): value is Farm {
       f.layIn.some((days) => !Number.isInteger(days) || days < 1 || days > 3))
   )
     return false;
+  if (legacy >= 12 && (!Number.isSafeInteger(f.laid) || f.laid < 0 || (f.laid > 0 && !f.chickens)))
+    return false;
   if (
     legacy >= 8 &&
     (!Number.isSafeInteger(f.remainingMs) ||
@@ -218,7 +364,8 @@ export function validFarm(value: unknown, legacy: number = 10): value is Farm {
           (legacy >= 9
             ? f.chickens * improvements.chicken.cost +
               (f.plots.length / ROW_SIZE) * improvements.garden.cost
-            : 0) ||
+            : 0) +
+          (legacy >= 12 ? (f.boxes.length - 1) * BOX_COST : 0) ||
       (f.owned.length && !home) ||
       (f.owned.includes('largePond') && !f.owned.includes('pond')) ||
       (f.owned.includes('restaurant') && !f.owned.includes('suit')) ||
@@ -229,7 +376,7 @@ export function validFarm(value: unknown, legacy: number = 10): value is Farm {
     (p: Plot) =>
       p === null ||
       (!!p &&
-        (p.crop === 'carrot' || p.crop === 'melon') &&
+        (legacy >= 12 ? CROPS.includes(p.crop) : p.crop === 'carrot' || p.crop === 'melon') &&
         Number.isInteger(p.nights) &&
         p.nights >= 0 &&
         p.nights <= crops[p.crop].nights),

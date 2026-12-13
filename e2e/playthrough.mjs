@@ -879,13 +879,14 @@ async function firstThreeCoins(page, p, { screenshots }) {
           .evaluate((el) => el.style.getPropertyValue('--landed') === '100%'),
         'a landed catch completes the reel progress',
       );
+      // The first customer is not on the dock yet, so the catch goes in the bucket.
       check(
-        seen.hint === 'Take it to the stall or bucket',
-        'the catch says "Take it to the stall or bucket"',
+        seen.anyWaiting === false && /Take it to the bucket/.test(seen.hint),
+        'before the first customer the catch says "Take it to the bucket"',
       );
       check(
-        seen.mode === 'go' && seen.label === 'Walk to the stall' && seen.notReady,
-        'with a fish in the paw the main button names the stall and is not ready',
+        seen.mode === 'go' && seen.label === 'Walk to the bucket' && seen.notReady,
+        'with a fish in the paw and nobody waiting the main button names the bucket',
       );
       const lifted = page.locator('[data-part="held-fish"]');
       const firstY = (await lifted.boundingBox()).y;
@@ -1045,6 +1046,11 @@ async function stallFirst(browser, url, viewport, label, options = {}, input = '
   await p.catchFish();
   await p.rolls(0, 0, 0, 0);
   await p.catchFish();
+  // Orders never change, so a line that came for other fish keeps wanting
+  // them. Customers are not saved: a reload starts a fresh line.
+  await page.reload();
+  await p.play(1600);
+  await p.click('#dock');
   await p.walkTo('stall');
   await p.until({ mode: 'sell', ready: true, orderPair: true }, 300_000);
   await p.shot('12-two-minnow-order');
@@ -1084,10 +1090,13 @@ async function stallFirst(browser, url, viewport, label, options = {}, input = '
   );
   await p.shot('day');
   await p.click('#dock');
+  // A new day's line keeps the orders it came with: catch for the pair it wants.
   await p.rolls(0, 0, 0, 0);
   await p.catchFish();
-  check((await p.sell('minnow')) === 1, 'a single minnow still sells for 1 coin');
-  check((await p.look()).coins === 10, 'a regular sale still pays 1 coin for a minnow');
+  await p.rolls(0, 0, 0, 0);
+  await p.catchFish();
+  check((await p.sell('pair')) === 6, 'the new day’s two-minnow customer pays 6 coins');
+  check((await p.look()).coins === 15, 'the day starts from the coins saved overnight');
 
   // Let a bite go by on purpose.
   await p.rolls(0, 0, 0, 0);
@@ -3292,8 +3301,11 @@ async function farmAndCasting(browser, url) {
     'start with a cushion and no apple tree',
   );
   await p.shot('home');
-  await page.keyboard.press('ArrowRight');
-  await p.play(4400);
+  // Holding the right arrow walks the cat off the yard and along the dock.
+  await page.keyboard.down('ArrowRight');
+  await p.play(600);
+  await page.keyboard.up('ArrowRight');
+  await p.play(3800);
   check(
     (await p.look()).place === 'edge' && !(await page.locator('#farm').isVisible()),
     'walk right from home to fishing',
@@ -3418,9 +3430,25 @@ async function paidGarden(browser, url) {
     check((await p.count('[data-barn] [data-chicken]')) === i, `paid chicken ${i} appears`);
   }
   await p.click('#market-back');
+  const henAt = () => page.locator('[data-chicken="0"]').getAttribute('transform');
+  const henBefore = await henAt();
+  await p.play(800);
+  check((await henAt()) !== henBefore, 'the hens potter about the barn');
+  let clucked = false;
+  for (let i = 0; i < 12 && !clucked; i++) {
+    await p.play(500);
+    clucked = (await page.locator('[data-cluck][opacity="1"]').count()) > 0;
+  }
+  check(clucked, 'a hen clucks now and then');
   check((await p.count('.beds button')) === 8, 'the second row expands to eight beds');
   await p.click('.beds button:first-child');
-  await p.click('#melon');
+  // The seed button moves on a crop each press: carrot, capsicum, melon.
+  await p.click('#seed');
+  await p.click('#seed');
+  check(
+    (await page.locator('#seed').getAttribute('data-seed')) === 'melon',
+    'the seed button picks a melon',
+  );
   await p.click('.beds button:nth-child(2)');
   await p.click('#sleep');
   check(await page.locator('#dock').isVisible(), 'the player needs a sale before sleeping');
@@ -3437,21 +3465,38 @@ async function paidGarden(browser, url) {
     'one night ripens a carrot but not a melon',
   );
   check(
-    (await page.locator('#sell-egg').textContent()).includes('Eggs · 1'),
-    'the first hen lays at dawn',
+    (await p.count('.eggs button')) === 1 &&
+      (await page.locator('#sell-egg').textContent()).includes('Eggs · 0'),
+    'the first hen lays at dawn, and the egg waits in the barn',
   );
   await p.shot('morning');
-  await p.click('#pick-apple');
+  await p.click('.eggs button');
+  check(
+    !(await p.count('.eggs button')) &&
+      (await page.locator('#sell-egg').textContent()).includes('Eggs · 1'),
+    'tapping the egg picks it up',
+  );
+  // The cat steps out of the door. Walk it to the tree and pick with Space.
+  await page.keyboard.down('ArrowLeft');
+  await p.play(700);
+  await page.keyboard.up('ArrowLeft');
+  await page.keyboard.press(' ');
   check(
     (await page.locator('#upgrades').textContent()).includes('2 coins'),
-    'picking an apple pays one coin',
+    'Space by the tree picks an apple for one coin',
   );
   await p.click('.beds button:first-child');
   check(
     (await page.locator('#upgrades').textContent()).includes('4 coins'),
     'a ripe carrot immediately sells for two coins',
   );
-  await p.click('#dock');
+  // Shift and the right arrow run the cat off the yard to the dock.
+  await page.keyboard.down('Shift');
+  await page.keyboard.down('ArrowRight');
+  await p.play(2600);
+  await page.keyboard.up('ArrowRight');
+  await page.keyboard.up('Shift');
+  check(!(await page.locator('#farm').isVisible()), 'running right from the yard reaches the dock');
   check((await p.sell('minnow')) === 1, 'an auto-sold carrot cannot pay twice');
   await p.play(210);
   check(
@@ -3569,7 +3614,11 @@ async function expandedFishing(browser, url, viewport, calm = false) {
       );
       await p.shot(id + '-label');
     }
-    await p.until({ waiting: 2 });
+    // Orders never change, so a line that came for other fish keeps wanting
+    // them. Customers are not saved: after a reload the line starts empty and
+    // the first newcomer asks for the rare fish in the paw.
+    await page.reload();
+    await p.until({ waiting: 1 }, 60_000);
     await p.shot(id);
     check(
       (await p.count('[data-state="waiting"] [data-part="wanted"] [data-fish="' + id + '"]')) === 1,
@@ -3683,8 +3732,10 @@ async function specialCatches(browser, url) {
   await q.click('[data-buy="largePond"]');
   await q.click('#market-back');
   check((await q.count('[data-pond="6"]')) === 1, 'the large pond fits six');
-  await q.click('#trail');
+  // The cat comes up the path from the dock onto the garden. Walk it across the beds.
+  await royal.page.keyboard.down('ArrowLeft');
   await q.play(950);
+  await royal.page.keyboard.up('ArrowLeft');
   check(
     await royal.page.locator('[data-kitty]').evaluate((cat) => {
       const overlay = cat.closest('svg');
@@ -3699,7 +3750,9 @@ async function specialCatches(browser, url) {
     'the walking cat is drawn in front of the garden without blocking taps',
   );
   await q.shot('walking');
-  await q.play(3350);
+  // The Walk button takes the cat on to the dock from wherever it stands.
+  await q.click('#trail');
+  await q.play(4350);
   check(
     (await q.look()).place === 'edge' && !(await royal.page.locator('#farm').isVisible()),
     'walk past eight beds and reach the edge',
@@ -3897,7 +3950,7 @@ async function diveAndCook(browser, url) {
     await page
       .locator('#market')
       .evaluate((el) => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth),
-    'all eight upgrades fit a landscape phone',
+    'all nine upgrades fit a landscape phone',
   );
   await p.shot('upgrades');
   await p.click('[data-buy="restaurant"]');
@@ -3993,6 +4046,127 @@ async function upgradeCottage(browser, url) {
   await context.close();
 }
 
+/** A cat with a hundred catches: the bag, the portal and the breeding centre are open. */
+async function breedingCentre(browser, url, viewport) {
+  const name = `centre-${viewport.width}`;
+  const { context, page, errors } = await openHandDriven(browser, url, {
+    viewport,
+    hasTouch: true,
+    home: true,
+    save: {
+      ...SEASONED,
+      v: 12,
+      coins: 160,
+      dockSpend: 12,
+      hasStall: true,
+      hasRod: true,
+      caught: { minnow: 60, buttonfish: 40, parrot: 2 },
+      basket: { minnow: 1, buttonfish: 0, parrot: 2 },
+      farm: {
+        house: true,
+        housePaid: true,
+        chickens: 0,
+        eggs: 0,
+        laid: 0,
+        layIn: [],
+        apples: 0,
+        seedSpend: 0,
+        owned: [],
+        upgradeSpend: 6,
+        remainingMs: 0,
+        earnings: 0,
+        haul: null,
+        pets: [],
+        day: 4,
+        sales: 2,
+        harvested: 0,
+        plots: Array(4).fill(null),
+        carrots: 0,
+        melons: 0,
+        capsicums: 0,
+        cucumbers: 0,
+        bananas: 0,
+        boxes: [{ broods: [] }, { broods: [{ kind: 'eel', count: 2, births: 0, due: 1 }] }],
+      },
+    },
+  });
+  const p = player(page, name, { input: 'touch' });
+  await p.play(1600);
+  check(
+    (await page.locator('#bag').isVisible()) && (await page.locator('#portal').isVisible()),
+    `${name}: a hundred catches bring the bag and the portal to the yard`,
+  );
+  const seeds = [];
+  for (let i = 0; i < 5; i++) {
+    seeds.push(await page.locator('#seed').getAttribute('data-seed'));
+    await p.click('#seed');
+  }
+  check(
+    seeds.join() === 'carrot,capsicum,melon,cucumber,banana',
+    `${name}: the seed button offers all five crops`,
+  );
+  await p.click('#bag');
+  await p.click('#wares button:has-text("Parrotfish")');
+  await p.click('#wares button:has-text("Parrotfish")');
+  check(
+    (await page.locator('#wares button').count()) === 1,
+    `${name}: both parrotfish go in the bag, and the minnow is left`,
+  );
+  await p.click('#market-back');
+  await p.click('#portal');
+  await p.play(400);
+  check(
+    (await page.locator('#farm-title').textContent()) === 'Fish breeding centre' &&
+      (await page.locator('.boxes button').first().textContent()).includes('2/10'),
+    `${name}: the portal leads to the centre, where both parrotfish share a box`,
+  );
+  await p.shot('centre');
+  check(
+    await page.locator('#farm').evaluate((farm) =>
+      [...farm.querySelectorAll('button:not([hidden])')].every((button) => {
+        const r = button.getBoundingClientRect();
+        return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
+      }),
+    ),
+    `${name}: every button in the centre is on the screen`,
+  );
+  await p.click('#buy-box');
+  check((await page.locator('.boxes button').count()) === 3, `${name}: another box costs 50 coins`);
+  await p.click('.boxes button:first-child');
+  check(
+    (await page.locator('#wares').textContent()).includes('Baby in 2 nights'),
+    `${name}: a pair in a box is due a baby in two nights`,
+  );
+  await p.click('#market-back');
+  await p.click('#home-portal');
+  await p.play(400);
+  check(
+    (await page.locator('#farm-title').textContent()).includes('Good night'),
+    `${name}: the portal home brings the cat back to the yard`,
+  );
+  await p.click('#sleep');
+  await p.play(400);
+  await p.click('#portal');
+  await p.play(400);
+  check(
+    (await page.locator('.boxes button').nth(1).textContent()).includes('3/10'),
+    `${name}: the eels that were due have their baby overnight`,
+  );
+  await p.click('.boxes button:first-child');
+  check(
+    (await page.locator('#wares').textContent()).includes('Baby in 1 night'),
+    `${name}: one night on, the parrotfish baby is due tomorrow`,
+  );
+  await p.click('#wares button:has-text("Parrotfish")');
+  check(
+    (await page.locator('#wares').textContent()).includes('Needs a pair'),
+    `${name}: taking a parrotfish to the bucket leaves one waiting for a pair`,
+  );
+  await p.click('#market-back');
+  check(!errors.length, `${name}: no errors at the breeding centre`);
+  await context.close();
+}
+
 await mkdir(shots, { recursive: true });
 const server = await serve();
 const address = server.address();
@@ -4002,6 +4176,8 @@ const browser = await chromium.launch({
 });
 
 try {
+  await breedingCentre(browser, url, DESKTOP);
+  await breedingCentre(browser, url, PHONE_SMALLEST);
   await expandedFishing(browser, url, DESKTOP);
   await expandedFishing(browser, url, { width: 667, height: 375 }, true);
   await reefAndFocus(browser, url);

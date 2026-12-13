@@ -1,0 +1,89 @@
+/**
+ * The fish breeding centre. It opens once the cat has caught `BREEDING_AT`
+ * fish. A bag in the yard sends fish from the dock bucket to the centre, a
+ * portal takes the cat there, and two fish of a kind in one box have a baby
+ * every few nights (see `breedNight` in the farm). Babies go back to the
+ * bucket to be sold.
+ */
+import { BOX_COST, BOX_SIZE, MAX_BOXES, addToBox, boxCount, takeFromBox, type Box } from './farm';
+import { FISH_IDS, basketCount, isFish, type Basket, type FishId, type GameState } from './rules';
+
+/** Lifetime catches that open the breeding centre. */
+export const BREEDING_AT = 100;
+
+export function breedingOpen(state: GameState): boolean {
+  return basketCount(state.caught) >= BREEDING_AT;
+}
+
+/**
+ * The box a new fish of `kind` goes in: one where it makes a pair, then an
+ * empty one, then any with room. Null when every box is full.
+ */
+export function boxFor(boxes: readonly Box[], kind: FishId): number | null {
+  const room = (box: Box) => boxCount(box) < BOX_SIZE;
+  const pairs = boxes.findIndex(
+    (box) => room(box) && box.broods.some((b) => b.kind === kind && b.count === 1),
+  );
+  if (pairs >= 0) return pairs;
+  const same = boxes.findIndex((box) => room(box) && box.broods.some((b) => b.kind === kind));
+  if (same >= 0) return same;
+  const empty = boxes.findIndex((box) => box.broods.length === 0);
+  if (empty >= 0) return empty;
+  const any = boxes.findIndex(room);
+  return any >= 0 ? any : null;
+}
+
+function addFish(basket: Basket, fish: FishId, count: number): Basket {
+  return { ...basket, [fish]: (basket[fish] ?? 0) + count };
+}
+
+/** The kinds of fish in the bucket that the bag can send, most valuable last. */
+export function baggable(state: GameState): FishId[] {
+  return FISH_IDS.filter((id) => (state.basket[id] ?? 0) > 0);
+}
+
+/** Put one fish from the bucket in the bag. It turns up in a box at the centre. */
+export function bagFish(state: GameState, kind: FishId): GameState {
+  if (!breedingOpen(state) || !(state.basket[kind] ?? 0)) return state;
+  const index = boxFor(state.farm.boxes, kind);
+  if (index === null) return state;
+  return {
+    ...state,
+    basket: addFish(state.basket, kind, -1),
+    farm: {
+      ...state.farm,
+      boxes: state.farm.boxes.map((box, i) => (i === index ? addToBox(box, kind) : box)),
+    },
+  };
+}
+
+/** Take one fish out of a box and send it to the bucket on the dock, to sell. */
+export function takeFish(state: GameState, index: number, kind: string): GameState {
+  const box = state.farm.boxes[index];
+  if (!box || !isFish(kind) || !box.broods.some((b) => b.kind === kind)) return state;
+  return {
+    ...state,
+    basket: addFish(state.basket, kind, 1),
+    farm: {
+      ...state.farm,
+      boxes: state.farm.boxes.map((each, i) => (i === index ? takeFromBox(each, kind) : each)),
+    },
+  };
+}
+
+export function canBuyBox(state: GameState): boolean {
+  return breedingOpen(state) && state.farm.boxes.length < MAX_BOXES && state.coins >= BOX_COST;
+}
+
+export function buyBox(state: GameState): GameState {
+  if (!canBuyBox(state)) return state;
+  return {
+    ...state,
+    coins: state.coins - BOX_COST,
+    farm: {
+      ...state.farm,
+      upgradeSpend: state.farm.upgradeSpend + BOX_COST,
+      boxes: [...state.farm.boxes, { broods: [] }],
+    },
+  };
+}

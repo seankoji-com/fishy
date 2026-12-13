@@ -1,0 +1,110 @@
+import { describe, expect, it } from 'vitest';
+import {
+  BREEDING_AT,
+  bagFish,
+  boxFor,
+  breedingOpen,
+  buyBox,
+  canBuyBox,
+  takeFish,
+} from './breeding';
+import { BOX_COST, BOX_SIZE, BREED_NIGHTS, MAX_BIRTHS, MAX_BOXES, sleep, type Box } from './farm';
+import { initialState, type GameState } from './rules';
+import { fromSave, toSave } from './save';
+
+const veteran = (extra: Partial<GameState> = {}): GameState => ({
+  ...initialState(),
+  hasStall: true,
+  hasRod: true,
+  dockSpend: 12,
+  caught: { minnow: 60, buttonfish: 39, parrot: 1 },
+  basket: { minnow: 3, buttonfish: 0, parrot: 2 },
+  ...extra,
+});
+const night = (state: GameState): GameState => ({
+  ...state,
+  farm: sleep({ ...state.farm, remainingMs: 0, sales: 1 }, () => 0),
+});
+const kinds = (box: Box | undefined) => box?.broods.map((b) => [b.kind, b.count]);
+
+describe('the fish breeding centre', () => {
+  it('opens after a hundred catches', () => {
+    expect(BREEDING_AT).toBe(100);
+    const almost = veteran({ caught: { minnow: 60, buttonfish: 39 } });
+    expect(breedingOpen(almost)).toBe(false);
+    expect(bagFish(almost, 'minnow')).toBe(almost);
+    expect(breedingOpen(veteran())).toBe(true);
+  });
+
+  it('the bag sends a fish from the bucket to a box, keeping pairs together', () => {
+    const one = bagFish(veteran(), 'parrot');
+    expect(one.basket.parrot).toBe(1);
+    expect(kinds(one.farm.boxes[0])).toEqual([['parrot', 1]]);
+    const two = bagFish(bagFish(one, 'parrot'), 'minnow');
+    expect(two.basket).toMatchObject({ parrot: 0, minnow: 2 });
+    expect(kinds(two.farm.boxes[0])).toEqual([
+      ['parrot', 2],
+      ['minnow', 1],
+    ]);
+    // Nothing left of a kind in the bucket: nothing to send.
+    expect(bagFish(two, 'parrot')).toBe(two);
+    expect(fromSave(toSave(two))?.farm.boxes).toEqual(two.farm.boxes);
+  });
+
+  it('two of a kind have a baby every two nights, up to ten', () => {
+    let state = bagFish(bagFish(veteran(), 'parrot'), 'parrot');
+    const counts: number[] = [];
+    for (let n = 0; n < 4; n++) {
+      state = night(state);
+      counts.push(state.farm.boxes[0]?.broods[0]?.count ?? 0);
+    }
+    expect(BREED_NIGHTS).toBe(2);
+    expect(counts).toEqual([2, 3, 3, 4]);
+    // A single fish never breeds.
+    let lonely = bagFish(veteran(), 'minnow');
+    for (let n = 0; n < 6; n++) lonely = night(lonely);
+    expect(kinds(lonely.farm.boxes[0])).toEqual([['minnow', 1]]);
+    // Ten births is the most, and a full box has no room for more.
+    const done: Box = { broods: [{ kind: 'parrot', count: 3, births: MAX_BIRTHS, due: 1 }] };
+    const full: Box = { broods: [{ kind: 'eel', count: BOX_SIZE, births: 0, due: 1 }] };
+    const after = night(veteran({ farm: { ...initialState().farm, boxes: [done, full] } }));
+    expect(after.farm.boxes).toEqual([done, full]);
+  });
+
+  it('taking a fish out sends it to the bucket to sell', () => {
+    const bred = bagFish(bagFish(veteran(), 'parrot'), 'parrot');
+    const out = takeFish(bred, 0, 'parrot');
+    expect(out.basket.parrot).toBe(1);
+    expect(kinds(out.farm.boxes[0])).toEqual([['parrot', 1]]);
+    const empty = takeFish(out, 0, 'parrot');
+    expect(empty.farm.boxes[0]?.broods).toEqual([]);
+    expect(takeFish(empty, 0, 'parrot')).toBe(empty);
+    expect(takeFish(empty, 5, 'parrot')).toBe(empty);
+  });
+
+  it('starts with one box and sells more for 50 coins each, up to eight', () => {
+    expect(initialState().farm.boxes).toHaveLength(1);
+    let state = veteran({ coins: BOX_COST * 8 });
+    expect(canBuyBox(veteran({ coins: BOX_COST - 1 }))).toBe(false);
+    while (canBuyBox(state)) state = buyBox(state);
+    expect(state.farm.boxes).toHaveLength(MAX_BOXES);
+    expect(state.coins).toBe(BOX_COST);
+    expect(fromSave(toSave(state))?.farm.boxes).toHaveLength(MAX_BOXES);
+  });
+
+  it('fills a box up, then moves on to the next', () => {
+    const fullBox: Box = { broods: [{ kind: 'minnow', count: BOX_SIZE, births: 0, due: 1 }] };
+    expect(boxFor([fullBox], 'minnow')).toBeNull();
+    expect(boxFor([fullBox, { broods: [] }], 'minnow')).toBe(1);
+    const lone: Box = { broods: [{ kind: 'eel', count: 1, births: 0, due: 2 }] };
+    expect(boxFor([{ broods: [] }, lone], 'eel')).toBe(1);
+  });
+
+  it('a save with something other than fish in a box does not load', () => {
+    const state = veteran();
+    const saved = toSave(state);
+    const bad = { broods: [{ kind: 'boot', count: 1, births: 0, due: 2 }] };
+    expect(fromSave({ ...saved, farm: { ...saved.farm, boxes: [bad] } })).toBeNull();
+    expect(fromSave({ ...saved, farm: { ...saved.farm, boxes: [] } })).toBeNull();
+  });
+});

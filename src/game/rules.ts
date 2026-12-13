@@ -26,6 +26,7 @@
 import {
   crops,
   ROW_SIZE,
+  store,
   type Crop,
   type Plot,
   capacity,
@@ -118,6 +119,8 @@ export const PLACE_X: Readonly<Record<PlaceId, number>> = {
 };
 /** How far the cat walks in a second: the whole dock takes a little over two. */
 export const WALK_SPEED = 45;
+/** How far the cat runs in a second, with Shift held. */
+export const RUN_SPEED = 90;
 /**
  * A walk that ends this close to a place finishes at the place, so a player
  * does not have to stop on an exact spot.
@@ -130,17 +133,18 @@ export const REACH = 12;
 
 /** How many customers wait at once. A newcomer waits for a free place. */
 export const QUEUE_MAX = 2;
-/** From the start of a game to the first customer stepping onto the dock. */
-export const FIRST_CUSTOMER_MS = 3000;
+/**
+ * From the start of a shift to the first customer stepping onto the dock.
+ * Long enough to land a fish first.
+ */
+export const FIRST_CUSTOMER_MS = 9000;
 /** From one customer stepping onto the dock to the next. The stall draws a crowd. */
 export const CUSTOMER_GAP_MS: Readonly<Record<'crate' | 'stall', Span>> = {
-  crate: [7000, 12000],
-  stall: [5000, 9000],
+  crate: [12000, 18000],
+  stall: [9000, 14000],
 };
 /** A customer takes this long to walk up, and cannot be served until then. */
 export const WALK_IN_MS = 1600;
-/** After a customer leaves, the next one holds back at least this long. */
-export const NEXT_CUSTOMER_MS = 1200;
 /** How many different customers there are to draw. */
 export const CUSTOMER_LOOKS = 6;
 /**
@@ -446,6 +450,8 @@ export interface Walk {
   readonly from: number;
   readonly since: number;
   readonly to: number;
+  /** True while the cat runs at `RUN_SPEED`. */
+  readonly run?: boolean;
 }
 
 export interface Customer {
@@ -844,7 +850,7 @@ function land(state: GameState, phase: FightingPhase, at: number): GameState {
     };
   }
   const before = state.best[fish] ?? 0;
-  return matchStock({
+  return {
     ...state,
     phase: { kind: 'idle' },
     carrying: { fish, sizeCm: phase.sizeCm },
@@ -858,7 +864,7 @@ function land(state: GameState, phase: FightingPhase, at: number): GameState {
       // The very first fish of a kind sets the mark; it does not beat one.
       newBest: before > 0 && phase.sizeCm > before,
     },
-  });
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -970,9 +976,24 @@ export function catchesAt(state: GameState, spot: SpotId) {
   return SCHOOLS[spot].reduce((sum, id) => sum + (state.caught[id] ?? 0), 0);
 }
 
-/** Conditional on a sellable bite, each spot has shares of 55%, 20%, 15% and 10%. */
-export function biteFish(spot: SpotId, share: number): FishId {
-  return SCHOOLS[spot][share < 0.55 ? 0 : share < 0.75 ? 1 : share < 0.9 ? 2 : 3];
+/**
+ * Conditional on a sellable bite, each spot's four fish have these shares:
+ * the common one first, then two uncommon and one rare. The lightning rod
+ * gives each of the uncommon and rare fish `LIGHTNING_BOOST` more.
+ */
+export const BITE_SHARES = [0.55, 0.2, 0.15, 0.1] as const;
+export const LIGHTNING_BOOST = 0.1;
+
+export function biteFish(spot: SpotId, share: number, lightning = false): FishId {
+  // Whole percentages, so the edges between fish fall exactly where they should.
+  const boost = lightning ? Math.round(LIGHTNING_BOOST * 100) : 0;
+  const percent = share * 100;
+  let edge = 0;
+  for (let i = 0; i < BITE_SHARES.length - 1; i += 1) {
+    edge += Math.round((BITE_SHARES[i] ?? 0) * 100) + (i ? boost : -3 * boost);
+    if (percent < edge) return SCHOOLS[spot][i] ?? SCHOOLS[spot][0];
+  }
+  return SCHOOLS[spot][3];
 }
 
 // One roll per eligible bite. Collected pets leave their share to ordinary fish.
@@ -1014,7 +1035,7 @@ export function cast(state: GameState, now: number, rng: Rng): GameState {
       castAt: now,
       fish:
         rolled.bites && !pet && current.hasStall && current.hasRod
-          ? biteFish(current.spot, roll(rng))
+          ? biteFish(current.spot, roll(rng), current.farm.owned.includes('lightning'))
           : fish,
       visitors: rolled.visitors.map((each) => ({
         ...each,
@@ -1215,7 +1236,7 @@ function addFish(basket: Basket, fish: FishId, count: number): Basket {
 export function catX(state: GameState, now: number): number {
   const walk = state.walk;
   if (!walk) return state.x;
-  const gone = (Math.max(now - walk.since, 0) / 1000) * WALK_SPEED;
+  const gone = (Math.max(now - walk.since, 0) / 1000) * (walk.run ? RUN_SPEED : WALK_SPEED);
   if (gone >= Math.abs(walk.to - walk.from)) return walk.to;
   return walk.from + Math.sign(walk.to - walk.from) * gone;
 }
@@ -1253,13 +1274,30 @@ export function canWalk(state: GameState, direction: -1 | 1, now: number): boole
  * Start walking one way and keep going, to the end of the dock or until
  * `walkEnd`. This is a held arrow.
  */
-export function walkStart(state: GameState, direction: -1 | 1, now: number): GameState {
+export function walkStart(
+  state: GameState,
+  direction: -1 | 1,
+  now: number,
+  run = false,
+): GameState {
   const current = tick(state, now);
   if (!canWalk(current, direction, now)) return current;
   const to = direction < 0 ? 0 : DOCK_LENGTH;
-  if (current.walk?.to === to) return current;
+  if (current.walk?.to === to) return setRunning(current, run, now);
   const x = catX(current, now);
-  return { ...current, x, walk: { from: x, since: now, to }, facing: direction };
+  return { ...current, x, walk: { from: x, since: now, to, run }, facing: direction };
+}
+
+/**
+ * Shift went down or came up. A walk in progress carries on from where the
+ * cat is, at the new pace.
+ */
+export function setRunning(state: GameState, run: boolean, now: number): GameState {
+  const current = tick(state, now);
+  const walk = current.walk;
+  if (!walk || !!walk.run === run) return current;
+  const x = catX(current, now);
+  return { ...current, x, walk: { ...walk, from: x, since: now, run } };
 }
 
 /**
@@ -1277,8 +1315,9 @@ export function walkEnd(state: GameState, now: number): GameState {
   }
   if (nearest === null) return { ...current, x, walk: null };
   const to = PLACE_X[nearest];
+  const run = !!current.walk.run;
   if (to === x) return tickWalk({ ...current, x, walk: { from: x, since: now, to } }, now);
-  return { ...current, x, walk: { from: x, since: now, to }, facing: to < x ? -1 : 1 };
+  return { ...current, x, walk: { from: x, since: now, to, run }, facing: to < x ? -1 : 1 };
 }
 
 /** Walk to a place and stop there. This is a tap on the place. */
@@ -1334,12 +1373,18 @@ export function rollCrowd(state: GameState, rng: Rng): GameState {
   return { ...state, crowd: { ...state.crowd, rolls, cursor: 0 } };
 }
 
-/** Prefer the fish in the paw, then the most valuable new fish in stock. */
-function specialOrder(state: GameState, ahead: OrderId | null): FishId | null {
+/**
+ * A rare fish in stock that nobody in the queue has asked for yet: the fish
+ * in the paw first, then the most valuable one in the bucket. Only a
+ * customer who asked for it ever buys a rare fish, so its order can always
+ * be filled.
+ */
+function specialOrder(state: GameState): FishId | null {
   if (!state.hasRod || !state.hasStall) return null;
+  const taken = new Set<OrderId>(state.crowd.queue.map((each) => each.order));
   let best: FishId | null = null;
   for (const id of FISH_IDS) {
-    if (id === 'minnow' || id === 'buttonfish' || id === ahead) continue;
+    if (id === 'minnow' || id === 'buttonfish' || taken.has(id)) continue;
     if (state.carrying?.fish === id) return id;
     if (state.basket[id] && (!best || FISH_PRICE[id] > FISH_PRICE[best])) best = id;
   }
@@ -1347,15 +1392,13 @@ function specialOrder(state: GameState, ahead: OrderId | null): FishId | null {
 }
 
 /**
- * What a newcomer asks for, given what the player can catch and sell. Where
- * there is a choice they do not ask for the same thing as the customer ahead
- * of them, so the queue never fills up with one order the bucket cannot fill.
+ * What a newcomer asks for, given what the player can catch and sell. A rare
+ * fish in stock comes first. Otherwise, where there is a choice, they do not
+ * ask for the same thing as the customer ahead of them.
  */
 function pickOrder(state: GameState, ahead: OrderId | null, share: number): OrderId {
-  if (ahead) {
-    const special = specialOrder(state, ahead);
-    if (special) return special;
-  }
+  const special = specialOrder(state);
+  if (special) return special;
   const owned = state.hasStall
     ? state.hasRod
       ? 'both'
@@ -1375,17 +1418,30 @@ function pickOrder(state: GameState, ahead: OrderId | null, share: number): Orde
   return options[options.length - 1]?.[0] ?? 'minnow';
 }
 
-function depart(crowd: Crowd, customer: Customer, at: number, served: boolean): Crowd {
+/**
+ * After a sale the dock goes quiet for a gap rolled from `CUSTOMER_GAP_MS`,
+ * so a player who keeps up gets time to fill the bucket before the next
+ * customer. A slow player still finds a line waiting.
+ */
+function depart(state: GameState, customer: Customer, at: number, served: boolean): Crowd {
+  const crowd = state.crowd;
+  const [min, max] = CUSTOMER_GAP_MS[state.hasStall ? 'stall' : 'crate'];
+  const share = crowd.rolls[crowd.cursor % crowd.rolls.length] ?? 0;
+  const quiet = Math.round(min + share * (max - min));
   return {
     ...crowd,
     queue: crowd.queue.filter((each) => each.id !== customer.id),
-    // The next customer gives the one leaving a moment to get out of the way.
-    nextAt: crowd.nextAt === null ? null : Math.max(crowd.nextAt, at + NEXT_CUSTOMER_MS),
+    nextAt: crowd.nextAt === null ? null : Math.max(crowd.nextAt, at + quiet),
+    cursor: (crowd.cursor + 1) % crowd.rolls.length,
     left: [...crowd.left, { customer, at, served }].slice(-DEPARTURES_KEPT),
   };
 }
 
-/** A full queue waits indefinitely. Only a sale opens a place. */
+/**
+ * A full queue waits indefinitely. Only a sale opens a place. An order is
+ * settled when the customer arrives and never changes after that: every
+ * order is for a fish the player can catch, so none can lock the queue.
+ */
 function tickCrowd(state: GameState, now: number): GameState {
   let crowd = state.crowd;
   while (crowd.nextAt !== null && crowd.nextAt <= now && crowd.queue.length < QUEUE_MAX) {
@@ -1401,7 +1457,11 @@ function tickCrowd(state: GameState, now: number): GameState {
         crowd.nextId === 1 && state.farm.day === 1 && state.farm.sales === 0
           ? 3
           : Math.min(Math.floor(read(2) * CUSTOMER_LOOKS), CUSTOMER_LOOKS - 1),
-      order: pickOrder(state, crowd.queue[crowd.queue.length - 1]?.order ?? null, read(1)),
+      order: pickOrder(
+        { ...state, crowd },
+        crowd.queue[crowd.queue.length - 1]?.order ?? null,
+        read(1),
+      ),
       readyAt: at + WALK_IN_MS,
     };
     crowd = {
@@ -1412,39 +1472,7 @@ function tickCrowd(state: GameState, now: number): GameState {
       cursor: (crowd.cursor + 3) % crowd.rolls.length,
     };
   }
-  return crowd === state.crowd ? state : matchStock({ ...state, crowd });
-}
-
-// With no timeouts, a full queue could otherwise wait forever for two
-// different orders. A stall buyer can also take a second minnow when
-// one is brought in, so a patient queue never locks out the pair bonus.
-function matchStock(state: GameState): GameState {
-  const queue = state.crowd.queue;
-  if (queue.length < QUEUE_MAX) return state;
-  if (
-    state.hasStall &&
-    state.carrying?.fish === 'minnow' &&
-    state.basket.minnow > 0 &&
-    !queue.some((c) => c.order === 'pair')
-  ) {
-    const buyer = queue.find((c) => c.order === 'minnow');
-    if (buyer)
-      return {
-        ...state,
-        crowd: {
-          ...state.crowd,
-          queue: queue.map((c) => (c === buyer ? { ...c, order: 'pair' } : c)),
-        },
-      };
-  }
-  if (queue.some((c) => canFill(state, c))) return state;
-  const fish =
-    state.carrying?.fish ?? specialOrder(state, null) ?? FISH_IDS.find((id) => state.basket[id]);
-  if (!fish) return state;
-  return {
-    ...state,
-    crowd: { ...state.crowd, queue: queue.map((c, i) => (i === 0 ? c : { ...c, order: fish })) },
-  };
+  return crowd === state.crowd ? state : { ...state, crowd };
 }
 
 /** True if the paw and bucket together hold what this customer asked for. */
@@ -1492,7 +1520,7 @@ export function serve(state: GameState, customerId: number, now: number): GameSt
     carrying: fromPaw ? null : current.carrying,
     basket: take ? addFish(current.basket, order.fish, -take) : current.basket,
     ordersFilled: current.ordersFilled + (customer.order === 'pair' ? 1 : 0),
-    crowd: depart(current.crowd, customer, now, true),
+    crowd: depart(current, customer, now, true),
   };
 }
 
@@ -1541,19 +1569,20 @@ export function tend(state: GameState, index: number, seed: Crop): GameState {
     };
   }
   plots[index] = null;
+  // With the restaurant open the crop is kept for side dishes; without it, sold.
   const keep = farm.owned.includes('restaurant');
-  const pays = keep ? 0 : crops[plot.crop].cost + 1;
+  const { sells, yield: count } = crops[plot.crop];
+  const pays = keep ? 0 : sells * count;
+  const picked = {
+    ...farm,
+    plots,
+    harvested: farm.harvested + 1,
+    earnings: farm.earnings + pays,
+  };
   return {
     ...state,
     coins: coins + pays,
-    farm: {
-      ...farm,
-      plots,
-      harvested: farm.harvested + 1,
-      earnings: farm.earnings + pays,
-      carrots: farm.carrots + Number(keep && plot.crop === 'carrot'),
-      melons: farm.melons + Number(keep && plot.crop === 'melon'),
-    },
+    farm: keep ? store(picked, plot.crop, count) : picked,
   };
 }
 
