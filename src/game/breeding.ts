@@ -25,30 +25,38 @@ export function breedingOpen(state: GameState): boolean {
 }
 
 /**
- * The box a new fish of `kind` goes in, first match wins: one where it makes
- * a pair that can still breed, one with more of its kind that can still
- * breed, an empty box where its kind has not used up its births, any box
- * where its kind has not used them up, then any empty box and any box with
- * room. A box where its kind is used up only takes it when nothing else can.
- * Null when every box is full.
+ * How good a box is for a new fish of `kind`: lower is better, null when the
+ * box is full. A fish goes where it can breed: to a lone fish of its kind
+ * first, then to more of its kind. The first of a kind goes where there is
+ * room for its partner too, an empty box before a shared one, so the next
+ * fish of the kind can join it. A box where the kind has used up its births
+ * comes last.
  */
+function placeRank(box: Box, kind: FishId): number | null {
+  const free = BOX_SIZE - boxCount(box);
+  if (free <= 0) return null;
+  const brood = box.broods.find((b) => b.kind === kind);
+  const live = brood?.count ?? 0;
+  const fertile = (brood?.births ?? 0) < MAX_BIRTHS;
+  if (fertile && live === 1) return 0;
+  if (fertile && live > 1) return 1;
+  if (fertile && free >= 2) return boxCount(box) === 0 ? 2 : 3;
+  if (fertile) return 4;
+  return boxCount(box) === 0 ? 5 : 6;
+}
+
+/** The box a new fish of `kind` goes in: the best ranked, the first of equals. Null when all are full. */
 export function boxFor(boxes: readonly Box[], kind: FishId): number | null {
-  const room = (box: Box) => boxCount(box) < BOX_SIZE;
-  const brood = (box: Box) => box.broods.find((b) => b.kind === kind);
-  const fertile = (box: Box) => (brood(box)?.births ?? 0) < MAX_BIRTHS;
-  const preferences: ReadonlyArray<(box: Box) => boolean> = [
-    (box) => brood(box)?.count === 1 && fertile(box),
-    (box) => (brood(box)?.count ?? 0) > 0 && fertile(box),
-    (box) => boxCount(box) === 0 && fertile(box),
-    (box) => fertile(box),
-    (box) => boxCount(box) === 0,
-    () => true,
-  ];
-  for (const prefer of preferences) {
-    const index = boxes.findIndex((box) => room(box) && prefer(box));
-    if (index >= 0) return index;
-  }
-  return null;
+  let best: number | null = null;
+  let bestRank = Number.POSITIVE_INFINITY;
+  boxes.forEach((box, index) => {
+    const rank = placeRank(box, kind);
+    if (rank !== null && rank < bestRank) {
+      best = index;
+      bestRank = rank;
+    }
+  });
+  return best;
 }
 
 function addFish(basket: Basket, fish: FishId, count: number): Basket {

@@ -8,7 +8,16 @@ import {
   canBuyBox,
   takeFish,
 } from './breeding';
-import { BOX_COST, BOX_SIZE, BREED_NIGHTS, MAX_BIRTHS, MAX_BOXES, sleep, type Box } from './farm';
+import {
+  BOX_COST,
+  BOX_SIZE,
+  BREED_NIGHTS,
+  MAX_BIRTHS,
+  MAX_BOXES,
+  boxCount,
+  sleep,
+  type Box,
+} from './farm';
 import { initialState, type GameState } from './rules';
 import { fromSave, toSave } from './save';
 
@@ -102,6 +111,66 @@ describe('the fish breeding centre', () => {
     ]);
     for (let n = 0; n < 6; n++) back = night(back);
     expect(back.farm.boxes[0]?.broods[0]?.count).toBe(2);
+  });
+
+  it('a nearly full box does not split a pair when another has room for both', () => {
+    const nine: Box = { broods: [{ kind: 'minnow', count: 9, births: 0, due: 2 }] };
+    const roomy: Box = { broods: [{ kind: 'buttonfish', count: 1, births: 0, due: 2 }] };
+    const pair = bagFish(
+      bagFish(veteran({ farm: { ...initialState().farm, boxes: [nine, roomy] } }), 'parrot'),
+      'parrot',
+    );
+    expect(kinds(pair.farm.boxes[0])).toEqual([['minnow', 9]]);
+    expect(kinds(pair.farm.boxes[1])).toEqual([
+      ['buttonfish', 1],
+      ['parrot', 2],
+    ]);
+  });
+
+  it('over many random centres, a pair is never split when a box can breed them both', () => {
+    let seed = 7;
+    const random = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.length)]!;
+    for (let trial = 0; trial < 2000; trial++) {
+      const boxes: Box[] = Array.from({ length: 1 + Math.floor(random() * 4) }, () => {
+        let room = BOX_SIZE;
+        const broods = (['minnow', 'parrot'] as const).flatMap((kind) => {
+          if (random() < 0.4) return [];
+          const births = kind === 'parrot' ? pick([0, 3, MAX_BIRTHS]) : 0;
+          // Parrots start with no live fish, so each trial sends the first of a pair.
+          const count = kind === 'parrot' ? 0 : Math.floor(random() * (room + 1));
+          room -= count;
+          if (!count && !births) return [];
+          return [{ kind, count, births, due: 2 }];
+        });
+        return { broods };
+      });
+      const fertileRoom = (box: Box, free: number) =>
+        BOX_SIZE - boxCount(box) >= free &&
+        (box.broods.find((b) => b.kind === 'parrot')?.births ?? 0) < MAX_BIRTHS;
+      const start = veteran({ farm: { ...initialState().farm, boxes } });
+      const after = bagFish(bagFish(start, 'parrot'), 'parrot');
+      const homes = after.farm.boxes
+        .map((box, i) => [i, box.broods.find((b) => b.kind === 'parrot')?.count ?? 0] as const)
+        .filter(([, count]) => count > 0);
+      const where = JSON.stringify({ boxes, homes });
+      if (boxes.some((box) => fertileRoom(box, 2))) {
+        // Both parrots share one box where they can breed.
+        expect(homes, where).toHaveLength(1);
+        expect(homes[0]?.[1], where).toBe(2);
+        expect(fertileRoom(boxes[homes[0]![0]]!, 2), where).toBe(true);
+      } else if (boxes.some((box) => fertileRoom(box, 1))) {
+        // No box can take both: the first still goes where parrots can breed.
+        const first = bagFish(start, 'parrot');
+        const at = first.farm.boxes.findIndex(
+          (box) => (box.broods.find((b) => b.kind === 'parrot')?.count ?? 0) > 0,
+        );
+        expect(fertileRoom(boxes[at]!, 1), where).toBe(true);
+      }
+    }
   });
 
   it('starts with one box and sells more for 50 coins each, up to eight', () => {
