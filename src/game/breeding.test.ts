@@ -122,12 +122,31 @@ describe('the fish breeding centre', () => {
     expect(boxFor([{ broods: [] }, lone], 'eel')).toBe(1);
   });
 
+  it('sends a fish to live company that can still breed, not to a box that only remembers its kind', () => {
+    const history: Box = { broods: [{ kind: 'parrot', count: 0, births: MAX_BIRTHS, due: 2 }] };
+    const live: Box = { broods: [{ kind: 'parrot', count: 2, births: 0, due: 2 }] };
+    expect(boxFor([history, { broods: [] }, live], 'parrot')).toBe(2);
+    // With no company, an empty box where parrots can still breed beats the used-up one.
+    expect(boxFor([history, { broods: [] }], 'parrot')).toBe(1);
+    // A lone parrot that has used up its births is no pair worth making.
+    const spent: Box = { broods: [{ kind: 'parrot', count: 1, births: MAX_BIRTHS, due: 2 }] };
+    expect(boxFor([spent, { broods: [] }], 'parrot')).toBe(1);
+    // Only used-up boxes left: the fish still goes somewhere with room.
+    expect(boxFor([history], 'parrot')).toBe(0);
+  });
+
   it('a save with something other than fish in a box does not load', () => {
     const state = veteran();
     const saved = toSave(state);
     const bad = { broods: [{ kind: 'boot', count: 1, births: 0, due: 2 }] };
     expect(fromSave({ ...saved, farm: { ...saved.farm, boxes: [bad] } })).toBeNull();
     expect(fromSave({ ...saved, farm: { ...saved.farm, boxes: [] } })).toBeNull();
+    // A birth count that is not a number is refused, not thrown over.
+    const odd = {
+      broods: [{ kind: 'minnow', count: 1, births: { valueOf: 0, toString: 0 }, due: 2 }],
+    };
+    expect(() => fromSave({ ...saved, farm: { ...saved.farm, boxes: [odd] } })).not.toThrow();
+    expect(fromSave({ ...saved, farm: { ...saved.farm, boxes: [odd] } })).toBeNull();
     // A fish in a box must be a kind the cat has caught.
     const eel = { broods: [{ kind: 'eel', count: 1, births: 0, due: 2 }] };
     expect(fromSave({ ...saved, farm: { ...saved.farm, boxes: [eel] } })).toBeNull();

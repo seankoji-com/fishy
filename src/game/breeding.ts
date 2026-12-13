@@ -5,7 +5,16 @@
  * every few nights (see `breedNight` in the farm). Babies go back to the
  * bucket to be sold.
  */
-import { BOX_COST, BOX_SIZE, MAX_BOXES, addToBox, boxCount, takeFromBox, type Box } from './farm';
+import {
+  BOX_COST,
+  BOX_SIZE,
+  MAX_BIRTHS,
+  MAX_BOXES,
+  addToBox,
+  boxCount,
+  takeFromBox,
+  type Box,
+} from './farm';
 import { FISH_IDS, basketCount, isFish, type Basket, type FishId, type GameState } from './rules';
 
 /** Lifetime catches that open the breeding centre. */
@@ -16,21 +25,27 @@ export function breedingOpen(state: GameState): boolean {
 }
 
 /**
- * The box a new fish of `kind` goes in: one where it makes a pair, then an
- * empty one, then any with room. Null when every box is full.
+ * The box a new fish of `kind` goes in, first match wins: one where it makes
+ * a pair that can still breed, one with more of its kind that can still
+ * breed, an empty box where its kind has not used up its births, any empty
+ * box, then any box with room. Null when every box is full.
  */
 export function boxFor(boxes: readonly Box[], kind: FishId): number | null {
   const room = (box: Box) => boxCount(box) < BOX_SIZE;
-  const pairs = boxes.findIndex(
-    (box) => room(box) && box.broods.some((b) => b.kind === kind && b.count === 1),
-  );
-  if (pairs >= 0) return pairs;
-  const same = boxes.findIndex((box) => room(box) && box.broods.some((b) => b.kind === kind));
-  if (same >= 0) return same;
-  const empty = boxes.findIndex((box) => boxCount(box) === 0);
-  if (empty >= 0) return empty;
-  const any = boxes.findIndex(room);
-  return any >= 0 ? any : null;
+  const brood = (box: Box) => box.broods.find((b) => b.kind === kind);
+  const fertile = (box: Box) => (brood(box)?.births ?? 0) < MAX_BIRTHS;
+  const preferences: ReadonlyArray<(box: Box) => boolean> = [
+    (box) => brood(box)?.count === 1 && fertile(box),
+    (box) => (brood(box)?.count ?? 0) > 0 && fertile(box),
+    (box) => boxCount(box) === 0 && fertile(box),
+    (box) => boxCount(box) === 0,
+    () => true,
+  ];
+  for (const prefer of preferences) {
+    const index = boxes.findIndex((box) => room(box) && prefer(box));
+    if (index >= 0) return index;
+  }
+  return null;
 }
 
 function addFish(basket: Basket, fish: FishId, count: number): Basket {

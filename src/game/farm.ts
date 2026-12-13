@@ -196,7 +196,7 @@ function validBox(box: unknown): box is Box {
       (b) =>
         !!b &&
         typeof b.kind === 'string' &&
-        whole(b.count, BOX_SIZE, b.births > 0 ? 0 : 1) &&
+        whole(b.count, BOX_SIZE, whole(b.births, MAX_BIRTHS, 1) ? 0 : 1) &&
         whole(b.births, MAX_BIRTHS) &&
         whole(b.due, BREED_NIGHTS, 1),
     ) &&

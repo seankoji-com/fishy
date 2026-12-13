@@ -617,6 +617,8 @@ export function createFarm(
     }
     commit(after);
     draw(`A new box! ${after.farm.boxes.length} of ${MAX_BOXES}.`);
+    // The eighth box hides the button that bought it: keep the keyboard in the centre.
+    if (button('buy-box').hidden) dialog.focus({ preventScroll: true });
   }
 
   /** Step through a portal to the other place. */
