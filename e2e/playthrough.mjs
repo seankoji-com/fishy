@@ -3485,6 +3485,11 @@ async function expandedFishing(browser, url, viewport, calm = false) {
     },
   });
   const p = player(page, label);
+  async function checkCatchLabel(id, words) {
+    const when = label + ' ' + id;
+    await letteringIsReadable(page, when, words, viewport.width === 667 ? 14 : 16);
+    await wordsOnWaterHaveHalo(page, when, ['near', 'deep']);
+  }
   await p.play(13000);
   for (const [spot, id, share] of [
     ['near', 'octopus', 0.1],
@@ -3502,6 +3507,10 @@ async function expandedFishing(browser, url, viewport, calm = false) {
         (await page.locator('#scene').textContent()).includes('Legendary'),
       id + ' is a legendary pond resident',
     );
+    await checkCatchLabel(id, [
+      id === 'king' ? 'King Chompy-fish!' : 'One-toothed Octopus!',
+      'Legendary',
+    ]);
     await p.shot(id);
   }
   await page.reload();
@@ -3553,6 +3562,13 @@ async function expandedFishing(browser, url, viewport, calm = false) {
         (await p.count('[data-part="held-fish"] [data-fish="' + id + '"]')) === 1,
       id + ' is held up after landing',
     );
+    if (id === 'mousefish' || id === 'barracuda') {
+      await checkCatchLabel(
+        id,
+        id === 'mousefish' ? ['Sharp-nose', 'Mousefish'] : ['Striped', 'Barracuda'],
+      );
+      await p.shot(id + '-label');
+    }
     await p.until({ waiting: 2 });
     await p.shot(id);
     check(

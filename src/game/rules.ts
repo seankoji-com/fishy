@@ -966,8 +966,7 @@ export function canCast(state: GameState, now = Number.POSITIVE_INFINITY): boole
   );
 }
 
-// One roll per eligible bite. Collected pets leave their share to ordinary fish.
-function catchesAt(state: GameState, spot: SpotId) {
+export function catchesAt(state: GameState, spot: SpotId) {
   return SCHOOLS[spot].reduce((sum, id) => sum + (state.caught[id] ?? 0), 0);
 }
 
@@ -976,6 +975,7 @@ export function biteFish(spot: SpotId, share: number): FishId {
   return SCHOOLS[spot][share < 0.55 ? 0 : share < 0.75 ? 1 : share < 0.9 ? 2 : 3];
 }
 
+// One roll per eligible bite. Collected pets leave their share to ordinary fish.
 export function visitingPet(state: GameState, fish: FishId, share: number): Pet | null {
   if (
     !state.farm.house ||
