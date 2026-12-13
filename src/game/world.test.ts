@@ -421,7 +421,7 @@ describe('customers', () => {
     expect(waiting.crowd.queue.map((c) => c.id)).toEqual([1, 2]);
     expect(waiting.crowd.left).toEqual([]);
     const served = serve(waiting, 1, 600_000);
-    expect(served.coins).toBe(2);
+    expect(served.coins).toBe(1);
     const later = tick(served, 610_000);
     expect(later.crowd.queue).toHaveLength(QUEUE_MAX);
     expect(later.crowd.queue[1]?.readyAt).toBe(600_000 + NEXT_CUSTOMER_MS + WALK_IN_MS);
@@ -553,7 +553,7 @@ describe('manning the stall', () => {
     expect(shownAction(walking, 200)).toEqual({ kind: 'go', ready: false, to: 'stall' });
 
     const there = goTo(atEdge, 'stall', 100);
-    expect(serve(there.state, id, there.now).coins).toBe(2);
+    expect(serve(there.state, id, there.now).coins).toBe(1);
   });
 
   it('"Sell" hands over the fish and takes the coins', () => {
@@ -564,7 +564,7 @@ describe('manning the stall', () => {
     expect(shown).toEqual({ kind: 'sell', ready: true, customer: customer.id });
 
     const sold = press(state, shown, 100, low);
-    expect(sold.coins).toBe(2);
+    expect(sold.coins).toBe(1);
     expect(sold.basket).toEqual({ minnow: 1, buttonfish: 1 });
     expect(sold.crowd.queue).toEqual([]);
     expect(sold.crowd.left).toEqual([{ customer, at: 100, served: true }]);
@@ -575,7 +575,7 @@ describe('manning the stall', () => {
 
   it('each order takes its fish and pays its price', () => {
     const cases: Array<[OrderId, number, GameState['basket']]> = [
-      ['minnow', 2, { minnow: 1, buttonfish: 1 }],
+      ['minnow', 1, { minnow: 1, buttonfish: 1 }],
       ['buttonfish', 3, { minnow: 2, buttonfish: 0 }],
       ['pair', 6, { minnow: 0, buttonfish: 1 }],
     ];
@@ -662,7 +662,7 @@ describe('manning the stall', () => {
     const state = withCustomers(stocked(), 0, 'minnow', 'minnow');
     const shown = shownAction(state, 10);
     const once = press(state, shown, 10, low);
-    expect(once.coins).toBe(2);
+    expect(once.coins).toBe(1);
     // The same press again, for the customer who has gone.
     expect(press(once, shown, 15, low)).toBe(once);
   });
@@ -672,7 +672,7 @@ describe('manning the stall', () => {
     const first = tick(start, FIRST_CUSTOMER_MS).crowd.queue[0];
     if (!first) throw new Error('nobody came');
     const served = serve(tick(start, first.readyAt), first.id, first.readyAt);
-    expect(served.coins).toBe(2);
+    expect(served.coins).toBe(1);
     expect(served.crowd.nextAt).toBeGreaterThanOrEqual(first.readyAt + NEXT_CUSTOMER_MS);
     const later = tick(served, FIRST_CUSTOMER_MS + CUSTOMER_GAP_MS.crate[1] + NEXT_CUSTOMER_MS);
     expect(later.crowd.queue[0]?.id).toBe(2);

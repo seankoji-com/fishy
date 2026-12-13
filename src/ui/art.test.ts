@@ -887,15 +887,15 @@ describe('what the scene shows', () => {
   });
 
   it('describes orders and the queue in words', () => {
-    expect(describeOrder('minnow')).toBe('1 minnow for 2 coins');
+    expect(describeOrder('minnow')).toBe('1 minnow for 1 coin');
     expect(describeOrder('buttonfish')).toBe('1 Buttonfish for 3 coins');
     expect(describeOrder('pair')).toBe('2 minnows for 6 coins');
     expect(describeQueue([])).toBe('No customers.');
     const one = withCustomers(fresh(), 0, 'minnow');
-    expect(describeQueue(crowdView(one, 10))).toBe('1 customer: 1 minnow for 2 coins.');
+    expect(describeQueue(crowdView(one, 10))).toBe('1 customer: 1 minnow for 1 coin.');
     const two = withCustomers(fresh({ hasStall: true }), 0, 'pair', 'minnow');
     expect(describeQueue(crowdView(two, 10))).toBe(
-      '2 customers: 2 minnows for 6 coins; 1 minnow for 2 coins.',
+      '2 customers: 2 minnows for 6 coins; 1 minnow for 1 coin.',
     );
   });
 
@@ -934,7 +934,7 @@ describe('what the scene shows of the customers', () => {
     const waiting = withCustomers(stocked, 0, 'minnow');
     const id = waiting.crowd.queue[0]?.id ?? 0;
     const sold = serve(waiting, id, 1000);
-    expect(sold.coins).toBe(2);
+    expect(sold.coins).toBe(1);
 
     expect(crowdView(sold, 1000)).toMatchObject([
       { id, slot: null, served: true, mood: 'happy', holding: false, leftFor: 0 },

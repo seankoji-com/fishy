@@ -10,7 +10,7 @@ import { createGameClock } from './game/clock';
 import { hintFor, type Hint } from './game/hints';
 import {
   PLACE_X,
-  PURCHASE_COST,
+  purchaseCost,
   buy,
   canBuy,
   catX,
@@ -149,7 +149,7 @@ const app = createApp(document, {
   buy(item: PurchaseId) {
     if (owns(state, item)) return;
     if (!canBuy(state, item)) {
-      const short = PURCHASE_COST[item] - state.coins;
+      const short = purchaseCost(state) - state.coins;
       return say(`Save ${short} more ${short === 1 ? 'coin' : 'coins'} first.`);
     }
     commit(buy(state, item), () => {
@@ -211,7 +211,9 @@ function report(previous: GameState, next: GameState): void {
         `${petNames[outcome.pet]} joined your ${capacity(next.farm) === 1 ? 'fishbowl' : 'pond'}!`,
       );
     else
-      news.push(`You caught a ${FISH_NAME[outcome.fish]}, ${outcome.sizeCm} centimetres.${best}`);
+      news.push(
+        `You caught ${outcome.fish === 'angler' ? 'an' : 'a'} ${FISH_NAME[outcome.fish]}, ${outcome.sizeCm} centimetres.${best}`,
+      );
   }
   if (next.phase.kind === 'fighting' && previous.phase.kind !== 'fighting')
     news.push(next.phase.pet ? petNames[next.phase.pet] + ' hooked!' : 'Hooked!');

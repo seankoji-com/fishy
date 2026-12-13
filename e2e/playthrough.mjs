@@ -772,9 +772,9 @@ async function lettered(page, ...words) {
 
 /**
  * Catch three minnows, carry each to the bucket and sell them to three
- * customers: the six coins both routes start from.
+ * customers: the three coins both routes start from.
  */
-async function firstSixCoins(page, p, { screenshots }) {
+async function firstThreeCoins(page, p, { screenshots }) {
   let seen = await p.look();
   check(seen.coins === 0, 'starts with 0 coins');
   check(seen.hint === 'Tap Cast', 'first hint is "Tap Cast"');
@@ -950,7 +950,7 @@ async function firstSixCoins(page, p, { screenshots }) {
   seen = await p.look();
   check(seen.label === 'Sell' && seen.hint === 'Tap Sell!', 'at the stall the button says Sell');
   check(
-    /^\d customers?: 1 minnow for 2 coins/.test(seen.queue),
+    /^\d customers?: 1 minnow for 1 coin/.test(seen.queue),
     'the dock panel says what the customer wants and pays',
   );
   check(
@@ -960,15 +960,12 @@ async function firstSixCoins(page, p, { screenshots }) {
   if (screenshots) await p.shot('7-queue');
   await p.tap();
   seen = await p.look();
-  check(seen.coins === 2 && seen.bucket === 'Bucket: 2 minnows', 'a minnow sells for 2 coins');
+  check(seen.coins === 1 && seen.bucket === 'Bucket: 2 minnows', 'a minnow sells for 1 coin');
   check(
     seen.status.includes('Coral grew under the dock! Seahorse'),
     'the reward is announced before the next goal',
   );
-  check(
-    seen.status.includes('Sold 1 minnow for 2 coins. You have 2 coins.'),
-    'the sale is read out',
-  );
+  check(seen.status.includes('Sold 1 minnow for 1 coin. You have 1 coin.'), 'the sale is read out');
   cat = await paws(p);
   check(
     cat.serveArm === 1 && cat.left === 1 && cat.right === 0,
@@ -980,12 +977,12 @@ async function firstSixCoins(page, p, { screenshots }) {
   await p.sell();
   await p.sell();
   seen = await p.look();
-  check(seen.coins === 6, 'three minnows sell for 6 coins');
+  check(seen.coins === 3, 'three minnows sell for 3 coins');
   check(seen.bucket === 'Bucket: empty', 'the sold fish have left the bucket');
   await p.play(1000);
   check(
     (await p.look()).hint === 'You can buy something! Pick one.',
-    'six coins prompt the purchase choice',
+    'three coins prompt the purchase choice',
   );
 }
 
@@ -1000,10 +997,10 @@ async function stallFirst(browser, url, viewport, label, options = {}, input = '
   await p.play(100);
   await fitsTheScreen(page, `${label}, first screen`);
 
-  await firstSixCoins(page, p, { screenshots: true });
+  await firstThreeCoins(page, p, { screenshots: true });
 
   await p.click('#buy-stall');
-  check((await p.look()).coins === 0, 'Fish Stall costs 6 coins');
+  check((await p.look()).coins === 0, 'Fish Stall costs 3 coins');
   check(await lettered(page, 'FISH', 'STALL'), 'crate becomes the stall');
   await p.shot('9-after-fish-stall');
 
@@ -1021,6 +1018,7 @@ async function stallFirst(browser, url, viewport, label, options = {}, input = '
     'rod opens the deep spot and points the next cast at it',
   );
 
+  await p.rolls(0, 0, 0, 0);
   await p.catchFish({
     async onPull() {
       await p.shot('10-buttonfish-pulling');
@@ -1043,7 +1041,9 @@ async function stallFirst(browser, url, viewport, label, options = {}, input = '
     (await page.locator('#spot-near').getAttribute('aria-pressed')) === 'true',
     'near spot is still available with the rod',
   );
+  await p.rolls(0, 0, 0, 0);
   await p.catchFish();
+  await p.rolls(0, 0, 0, 0);
   await p.catchFish();
   await p.walkTo('stall');
   await p.until({ mode: 'sell', ready: true, orderPair: true }, 300_000);
@@ -1073,7 +1073,7 @@ async function stallFirst(browser, url, viewport, label, options = {}, input = '
   );
   await p.shot('night');
   check(
-    (await page.locator('#farm-news').textContent()).includes('6 served · 21 coins earned'),
+    (await page.locator('#farm-news').textContent()).includes('6 served · 18 coins earned'),
     'the night report counts sales and earnings before purchases',
   );
   await p.click('#sleep');
@@ -1084,11 +1084,13 @@ async function stallFirst(browser, url, viewport, label, options = {}, input = '
   );
   await p.shot('day');
   await p.click('#dock');
+  await p.rolls(0, 0, 0, 0);
   await p.catchFish();
-  check((await p.sell('minnow')) === 2, 'a single minnow still sells for 2 coins');
-  check((await p.look()).coins === 11, 'a regular sale still pays 2 coins for a minnow');
+  check((await p.sell('minnow')) === 1, 'a single minnow still sells for 1 coin');
+  check((await p.look()).coins === 10, 'a regular sale still pays 1 coin for a minnow');
 
   // Let a bite go by on purpose.
+  await p.rolls(0, 0, 0, 0);
   await p.catchFish();
   const before = await p.look();
   await p.castForBite();
@@ -1119,6 +1121,7 @@ async function stallFirst(browser, url, viewport, label, options = {}, input = '
   );
 
   // Progress survives a reload, a fish in the paw included. Start over clears it.
+  await p.rolls(0, 0, 0, 0);
   await p.catchFish({ keep: true });
   const saved = await p.look();
   const bests = await page.locator('#bests .sr-only').textContent();
@@ -1168,10 +1171,10 @@ async function rodFirst(browser, url, viewport, label, options = {}, input = 'mo
   const p = player(page, label, { input });
   await p.play(100);
 
-  await firstSixCoins(page, p, { screenshots: false });
+  await firstThreeCoins(page, p, { screenshots: false });
 
   await p.click('#buy-rod');
-  check((await p.look()).coins === 0, 'Longer Rod costs 6 coins');
+  check((await p.look()).coins === 0, 'Longer Rod costs 3 coins');
   check(await lettered(page, 'SELL'), 'no stall without buying it');
   await p.catchFish();
   await p.catchFish({
@@ -1203,14 +1206,14 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
   );
   const { context, page, errors } = await openHandDriven(browser, url, {
     viewport,
-    save: { ...SEASONED, coins: 4 },
+    save: { ...SEASONED, coins: 2 },
     ...options,
   });
   const p = player(page, label, { input });
   await p.play(100);
   await fitsTheScreen(page, `${label}, first screen`);
   const start = await p.look();
-  check(start.mode === 'cast' && start.coins === 4, 'the saved game loads on the hand-driven page');
+  check(start.mode === 'cast' && start.coins === 2, 'the saved game loads on the hand-driven page');
 
   // Cast 1. An old boot drifts into the circle 1500 ms after the cast and
   // bumps the bobber. The player strikes: a snag.
@@ -1614,7 +1617,7 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
     'with a customer at the counter the button says Sell',
   );
   check(
-    seen.queue === '2 customers: 1 minnow for 2 coins; 1 minnow for 2 coins.',
+    seen.queue === '2 customers: 1 minnow for 1 coin; 1 minnow for 1 coin.',
     'the dock panel lists the queue',
   );
   check(
@@ -1629,9 +1632,9 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
   // Serve the first customer.
   await p.tap();
   seen = await p.look();
-  check(seen.coins === 6 && seen.bucket === 'Bucket: empty', 'the minnow sells for 2 coins');
+  check(seen.coins === 3 && seen.bucket === 'Bucket: empty', 'the minnow sells for 1 coin');
   check(
-    seen.status.includes('Sold 1 minnow for 2 coins. You have 6 coins.'),
+    seen.status.includes('Sold 1 minnow for 1 coin. You have 3 coins.'),
     'the sale is read out',
   );
   cat = await paws(p);
@@ -1655,15 +1658,15 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
   );
   check(
     seen.hint === 'You can buy something! Pick one.',
-    'six coins prompt the purchase choice, at the stall too',
+    'three coins prompt the purchase choice, at the stall too',
   );
   await p.play(3000);
   check((await p.count('[data-customer][data-state="served"]')) === 0, 'and is gone');
 
-  // Buy the stall with the six coins.
+  // Buy the stall with the three coins.
   await p.click('#buy-stall');
   seen = await p.look();
-  check(seen.coins === 0, 'the Fish Stall costs 6 coins');
+  check(seen.coins === 0, 'the Fish Stall costs 3 coins');
   check(await lettered(page, 'FISH', 'STALL'), 'the crate becomes the stall');
   await letteringIsReadable(page, 'stall', ['FISH', 'STALL', 'near']);
   await p.shot('17-stall');
@@ -1802,7 +1805,7 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
   // well. One minnow can only go to the customer who wants one.
   await page.keyboard.press('Enter');
   seen = await p.look();
-  check(seen.coins === 2 && seen.bucket === 'Bucket: empty', 'Enter sells to the customer');
+  check(seen.coins === 1 && seen.bucket === 'Bucket: empty', 'Enter sells to the customer');
   await page.keyboard.down('ArrowRight');
   await p.until({ place: 'edge' }, 4000);
   await page.keyboard.up('ArrowRight');
@@ -2118,11 +2121,11 @@ async function boundaries(browser, url) {
   await tap();
   seen = await look();
   check(
-    seen.coins === coinsBefore + 2 && seen.bucket === 'Bucket: 4 minnows',
+    seen.coins === coinsBefore + 1 && seen.bucket === 'Bucket: 4 minnows',
     'serve both patient customers',
   );
   await tap();
-  check((await look()).coins === coinsBefore + 2, 'nothing sells without a customer');
+  check((await look()).coins === coinsBefore + 1, 'nothing sells without a customer');
 
   // 13. A customer reaches the counter between two frames. Sell was drawn as
   //     not ready, so the press does nothing.
@@ -2137,13 +2140,13 @@ async function boundaries(browser, url) {
   await tap();
   seen = await look();
   check(
-    seen.coins === coinsBefore + 2,
+    seen.coins === coinsBefore + 1,
     'a tap on Sell while it is drawn as not ready does nothing, though the customer has arrived',
   );
   await draw();
   check(!(await look()).notReady, 'the next frame draws Sell as ready');
   await tap();
-  check((await look()).coins === coinsBefore + 4, 'and a tap then serves the customer');
+  check((await look()).coins === coinsBefore + 2, 'and a tap then serves the customer');
 
   // 14. The arrows. Each held arrow is its own source, like a press.
   const stallX = (await look()).x;
@@ -2677,11 +2680,11 @@ async function onTheRealClock(browser, url) {
   );
   check(true, 'a customer comes to the stall by themselves');
   await action.click();
-  check((await page.locator('#coins').textContent()) === '2', 'the minnow sells for 2 coins');
+  check((await page.locator('#coins').textContent()) === '1', 'the minnow sells for 1 coin');
   await page.reload();
   await leaveHome(page);
   check(
-    (await page.locator('#coins').textContent()) === '2',
+    (await page.locator('#coins').textContent()) === '1',
     'the coins are saved across a reload',
   );
   check(errors.length === 0, 'no page errors on the real clock');
@@ -2730,12 +2733,12 @@ async function phoneOnItsSide(browser, url) {
   await p.tap();
   await p.play(300);
   check((await p.look()).bucket === 'Bucket: 1 minnow', 'the arrow walks it to the bucket');
-  check((await p.sell()) === 2, 'and a customer at the stall buys it');
+  check((await p.sell()) === 1, 'and a customer at the stall buys it');
   await p.play(250);
   await p.shot('3-sold');
   await fitsTheScreen(page, 'phone on its side, at the stall');
   seen = await p.look();
-  check(seen.coins === 2, 'the coins are counted');
+  check(seen.coins === 1, 'the coins are counted');
   check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
   await context.close();
 }
@@ -3422,7 +3425,7 @@ async function paidGarden(browser, url) {
   await p.click('#sleep');
   check(await page.locator('#dock').isVisible(), 'the player needs a sale before sleeping');
   await p.click('#dock');
-  check((await p.sell('minnow')) === 2, 'the first sale earns the regular price');
+  check((await p.sell('minnow')) === 1, 'the first sale earns the regular price');
   await p.click('#visit');
   await p.click('#sleep');
   await p.play(2000);
@@ -3440,22 +3443,142 @@ async function paidGarden(browser, url) {
   await p.shot('morning');
   await p.click('#pick-apple');
   check(
-    (await page.locator('#upgrades').textContent()).includes('3 coins'),
+    (await page.locator('#upgrades').textContent()).includes('2 coins'),
     'picking an apple pays one coin',
   );
   await p.click('.beds button:first-child');
   check(
-    (await page.locator('#upgrades').textContent()).includes('5 coins'),
+    (await page.locator('#upgrades').textContent()).includes('4 coins'),
     'a ripe carrot immediately sells for two coins',
   );
   await p.click('#dock');
-  check((await p.sell('minnow')) === 2, 'an auto-sold carrot cannot pay twice');
+  check((await p.sell('minnow')) === 1, 'an auto-sold carrot cannot pay twice');
   await p.play(210);
   check(
     (await p.count('[data-flyer]')) >= 2,
     'the first customer of a new day gets a fresh handover animation',
   );
   check(errors.length === 0, 'no errors while farming and casting');
+  await context.close();
+}
+
+async function expandedFishing(browser, url, viewport, calm = false) {
+  const label = 'new-' + viewport.width + (calm ? '-calm' : '');
+  const { page, context, errors } = await openHandDriven(browser, url, {
+    viewport,
+    reducedMotion: calm ? 'reduce' : 'no-preference',
+    save: {
+      ...SEASONED,
+      v: 6,
+      hasRod: true,
+      hasStall: true,
+      caught: { minnow: 5, buttonfish: 2 },
+      farm: {
+        day: 2,
+        sales: 0,
+        pets: ['moon', 'queen', 'whiskerfin', 'comet'],
+        carrots: 0,
+        melons: 0,
+        harvested: 0,
+        plots: Array(8).fill(null),
+      },
+    },
+  });
+  const p = player(page, label);
+  async function checkCatchLabel(id, words) {
+    const when = label + ' ' + id;
+    await letteringIsReadable(page, when, words, viewport.width === 667 ? 14 : 16);
+    await wordsOnWaterHaveHalo(page, when, ['near', 'deep']);
+  }
+  await p.play(13000);
+  for (const [spot, id, share] of [
+    ['near', 'octopus', 0.1],
+    ['deep', 'king', 0.24],
+  ]) {
+    await p.click('#spot-' + spot);
+    await p.rolls(0, 0, 0, share);
+    await p.castForBite();
+    check((await p.count('[data-' + id + '-shadow]')) === 1, id + ' casts its own shadow');
+    await p.tap();
+    await p.fight();
+    await p.play(400);
+    check(
+      (await p.look()).carrying === 'none' &&
+        (await page.locator('#scene').textContent()).includes('Legendary'),
+      id + ' is a legendary pond resident',
+    );
+    await checkCatchLabel(id, [
+      id === 'king' ? 'King Chompy-fish!' : 'One-toothed Octopus!',
+      'Legendary',
+    ]);
+    await p.shot(id);
+  }
+  await page.reload();
+  await p.play(1600);
+  check(
+    (await p.count('[data-pet]')) === 6,
+    'the two new legends join all four residents from the old save',
+  );
+  const positions = () =>
+    page.locator('[data-pet]').evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const { a, e } = node.transform.baseVal.consolidate().matrix;
+        return { x: e, face: Math.sign(a) * (node.dataset.pet === 'whiskerfin' ? -1 : 1) };
+      }),
+    );
+  await p.shot('pond');
+  const before = await positions();
+  await p.play(calm ? 9817 : 2417);
+  const after = await positions();
+  check(
+    before.every((pose, i) => pose.face === -after[i].face),
+    'every pond resident turns at the end of its swim',
+  );
+  await p.shot('turn');
+  await p.play(60);
+  const step = await positions();
+  check(
+    step.every(
+      (pose, i) => Math.sign(pose.x - after[i].x) === pose.face || pose.face !== after[i].face,
+    ),
+    'all six face their direction of travel',
+  );
+  await p.click('#dock');
+  for (const [spot, id, share, price] of [
+    ['near', 'mousefish', 0.6, 2],
+    ['near', 'flying', 0.8, 3],
+    ['near', 'parrot', 0.95, 4],
+    ['deep', 'eel', 0.6, 3],
+    ['deep', 'barracuda', 0.8, 4],
+    ['deep', 'angler', 0.95, 5],
+  ]) {
+    await p.walkTo('edge');
+    await p.click('#spot-' + spot);
+    await p.rolls(0, 0, 0, 0.5, share);
+    await p.catchFish({ keep: true });
+    await p.play(240);
+    check(
+      (await p.look()).carrying === id &&
+        (await p.count('[data-part="held-fish"] [data-fish="' + id + '"]')) === 1,
+      id + ' is held up after landing',
+    );
+    if (id === 'mousefish' || id === 'barracuda') {
+      await checkCatchLabel(
+        id,
+        id === 'mousefish' ? ['Sharp-nose', 'Mousefish'] : ['Striped', 'Barracuda'],
+      );
+      await p.shot(id + '-label');
+    }
+    await p.until({ waiting: 2 });
+    await p.shot(id);
+    check(
+      (await p.count('[data-state="waiting"] [data-part="wanted"] [data-fish="' + id + '"]')) === 1,
+      id + ' is ordered by picture',
+    );
+    check((await p.sell()) === price, id + ' sells for ' + price);
+  }
+  await fitsTheScreen(page, label + ' with six personal bests');
+  check(!errors.length, label + ' has no page errors');
   await context.close();
 }
 
@@ -3559,7 +3682,7 @@ async function specialCatches(browser, url) {
   await q.click('#upgrades');
   await q.click('[data-buy="largePond"]');
   await q.click('#market-back');
-  check((await q.count('[data-pond="4"]')) === 1, 'the large pond fits four');
+  check((await q.count('[data-pond="6"]')) === 1, 'the large pond fits six');
   await q.click('#trail');
   await q.play(950);
   check(
@@ -3879,6 +4002,8 @@ const browser = await chromium.launch({
 });
 
 try {
+  await expandedFishing(browser, url, DESKTOP);
+  await expandedFishing(browser, url, { width: 667, height: 375 }, true);
   await reefAndFocus(browser, url);
   await twoTabs(browser, url);
   await eggDinner(browser, url);

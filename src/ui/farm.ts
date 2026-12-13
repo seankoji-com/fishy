@@ -20,8 +20,8 @@ import { countCoins } from './view';
 import { buyHouse, improve, tend, pickApple, type GameState } from '../game/rules';
 import { sellHaul, useEgg, EGG_PRICE } from '../game/dive';
 
-function pondHint(farm: Farm) {
-  if (farm.pets.length === capacity(farm) && farm.pets.length < 4)
+function pondHint({ farm, hasStall, hasRod }: GameState) {
+  if (farm.pets.length === capacity(farm) && farm.pets.length < 6)
     return 'No room for more fish! Visit Upgrades for a bigger pond.';
   const clues = [];
   if (!farm.pets.includes('comet')) clues.push('Near the dock, look for a Cometfin’s forked tail.');
@@ -29,7 +29,12 @@ function pondHint(farm: Farm) {
   if (!farm.pets.includes('queen')) clues.push('Look for the Queen’s crown in deep water.');
   if (!farm.pets.includes('whiskerfin'))
     clues.push('Watch for the Whiskerfin’s tall fins in deep water.');
-  return clues[(farm.day - 1) % clues.length] ?? 'All four pets are home!';
+  if (!hasStall || !hasRod) clues.push('Get both dock upgrades to attract two more legends.');
+  else {
+    if (!farm.pets.includes('octopus')) clues.push('Look for eight arms near the dock.');
+    if (!farm.pets.includes('king')) clues.push('Watch for King Chompy-fish’s jaws in deep water.');
+  }
+  return clues[(farm.day - 1) % clues.length] ?? 'All six pets are home!';
 }
 export function createFarm(
   game: () => GameState,
@@ -314,7 +319,7 @@ export function createFarm(
             ? farm.owned.includes('restaurant')
               ? 'Pick ripe crops for side dishes.'
               : 'Pick ripe crops to sell for 1 coin profit each.'
-            : pondHint(read()),
+            : pondHint(game()),
     );
     animateYard(land, kitty, 0, night, calm.matches);
     if (!dialog.open) dialog.showModal();

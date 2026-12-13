@@ -79,7 +79,36 @@ function whiskerfin(shadow: boolean) {
       M8 2L11 -3Q18 -1 16 6Q15 13 9 7Z"/>`;
 }
 
+const KING = [
+  'M-15 0Q-28 -10 -31 -4Q-32 0 -23 2Q-34 7 -30 10L-13 5Z',
+  'M-20 3Q-7 -25 13 -13Q21 -9 25 -4L7 -3Q2 4 15 5L27 2Q32 10 21 11L-12 9Z',
+  'M0 -17L-2 -30L4 -24L9 -35L13 -24L18 -29L16 -16Z',
+] as const;
+const OCTOPUS =
+  'M3 6Q-5 25 -9 22Q-12 21 -3 5Q-20 21 -23 16Q-25 12 -7 1Q-31 4 -30 -2Q-30 -7 -7 -5Q-28 -16 -22 -20Q-19 -22 -3 -9Q-15 -29 -9 -29Q-5 -30 2 -13C0 -33 25 -32 19 -8Q31 -2 28 3Q26 6 17 2Q29 18 24 20Q20 24 13 6Q17 26 11 27Q7 28 8 7Z';
+
+function royalArt(id: 'king' | 'octopus', shadow: boolean) {
+  if (shadow)
+    return `<g data-${id}-shadow transform="scale(1.2)">${(id === 'king' ? KING : [OCTOPUS]).map((d) => `<path d="${d}"/>`).join('')}</g>`;
+  if (id === 'king')
+    return (
+      paint(KING[0], COLOUR.orange) +
+      paint(KING[1], '#b595ff') +
+      paint(KING[2], COLOUR.yellow) +
+      `<path class="p" d="M11 -3L13 2L15 -3M18 -4L20 0L22 -4M16 5L18 1L20 5"/>
+    <circle class="p" cx="10" cy="-9" r="3.5"/><path d="M11 -11v4M3 -4Q-9 -8 -12 4L1 2M-8 6q3 -4 5 0M0 6q2 -3 4 0"/>
+    <circle class="k" cx="-2" cy="-30" r="1.6"/><circle class="k" cx="9" cy="-35" r="1.6"/><circle class="k" cx="18" cy="-29" r="1.6"/>`
+    );
+  return (
+    paint(OCTOPUS, '#ff9879') +
+    `<ellipse class="p" cx="8" cy="-19" rx="4" ry="5"/><circle class="p" cx="16" cy="-18" r="3"/>
+    <circle class="k" cx="10" cy="-18" r="1.6"/><circle class="k" cx="17" cy="-18" r="1.3"/>
+    <path class="k" d="M4 -4Q8 -10 14 -5L14 1L4 1Z"/><path class="p" d="M8 2L9 -3L12 -3L12 2Z"/>`
+  );
+}
+
 export function petArt(pet: Pet, shadow = false) {
+  if (pet === 'king' || pet === 'octopus') return royalArt(pet, shadow);
   if (pet === 'whiskerfin') return whiskerfin(shadow);
   const paths = pet === 'queen' ? QUEEN : pet === 'comet' ? COMET : MOON;
   if (shadow)
@@ -164,10 +193,10 @@ export function landscape(farm: Farm, night: boolean) {
     (_, i) =>
       `<path class="p" transform="translate(${294 + i * 38} 185)" d="M0 0v-32l6 -7 6 7v32Z"/>`,
   ).join('');
-  const grass = Array.from(
-    { length: 21 },
-    (_, i) =>
-      `<path transform="translate(${(29 * i + 12) % 640} ${i < 7 ? 313 + (i % 3) * 6 : 296 + ((i * 47) % 31)})" d="M0 0l-3 -5m4 5 2 -8m-1 8 6 -4"/>`,
+  const grass = Array.from({ length: 21 }, (_, i) =>
+    i >= 2 && i <= 4
+      ? ''
+      : `<path transform="translate(${(29 * i + 12) % 640} ${i < 7 ? 313 + (i % 3) * 6 : 296 + ((i * 47) % 31)})" d="M0 0l-3 -5m4 5 2 -8m-1 8 6 -4"/>`,
   ).join('');
   return `<g fill="none" class="ink" stroke-width="2.2">
    ${night ? `<g stroke="#fff8c3" data-stars>${stars}</g>` : ''}
@@ -217,7 +246,7 @@ ${farm.pets.map((id) => `<g data-pet="${id}">${petArt(id)}</g>`).join('')}   </g
    <g transform="translate(509 248)"><path d="M0 5v-57" stroke-width="6"/>${paint('M-40 -60H32L52 -45L32 -31H-40Z', '#ffe09c')}
    <text class="yard-letter" font-size="${LETTER_SIZE}" text-anchor="middle" y="-40">Dock →</text></g>`
    }
-   <text class="yard-letter" x="91" y="${room === 1 ? 302 : 296}" font-size="${LETTER_SIZE}" text-anchor="middle">${room === 1 ? 'Fishbowl' : 'Pond'} · ${farm.pets.length}/${room}</text>
+   <text class="yard-letter" x="91" y="${room === 1 ? 302 : farm.pets.length > 3 ? 318 : 296}" font-size="${LETTER_SIZE}" text-anchor="middle">${room === 1 ? 'Fishbowl' : 'Pond'} · ${farm.pets.length}/${room}</text>
    <text class="yard-letter" x="164" y="222" font-size="${LETTER_SIZE}" text-anchor="middle">${farm.house ? 'House' : 'Cushion'}</text>
  </g>`;
 }
@@ -269,17 +298,32 @@ export function animateYard(
   const wave = calm ? 0 : Math.sin(t * 1.5);
   const residents = svg.querySelectorAll('[data-pet]');
   const bowl = !!svg.querySelector('[data-bowl]');
-  // Leave room between tails even when neighbours swim towards one another.
-  const spacing = residents.length === 2 ? 65 : residents.length === 3 ? 49 : 39;
-  const drift = bowl ? 6 : residents.length === 1 ? 25 : residents.length === 2 ? 5 : 2;
+  // Keep larger collections in two rows. Pose follows the velocity of the swim,
+  // not the side of the pond. Whiskerfin's original artwork looks left.
+  const rows = residents.length > 3 ? 2 : 1;
+  const columns = Math.ceil(residents.length / rows);
   residents.forEach((pet, i) => {
-    const size = bowl ? 0.52 : residents.length === 1 ? 1 : residents.length === 4 ? 0.45 : 0.67;
-    const large = pet.getAttribute('data-pet') === 'whiskerfin';
-    const x = 93 + (i - (residents.length - 1) / 2) * spacing;
-    const swim = calm ? 0 : Math.sin(t * 1.3 + i * 2);
+    const row = Math.floor(i / columns);
+    const count = Math.min(columns, residents.length - row * columns);
+    const centre = 94 + ((i % columns) - (count - 1) / 2) * (count === 2 ? 65 : 51);
+    const phase = t * (calm ? 0.32 : 1.3) + i * 2;
+    const drift = bowl ? 6 : count === 1 ? 24 : count === 2 ? 9 : 6;
+    const x = centre + Math.sin(phase) * drift;
+    const y =
+      (rows === 2 ? 249 + row * 33 : 264) + (calm ? 0 : Math.sin(phase * 2) * (rows === 2 ? 1 : 3));
+    const size = bowl ? 0.52 : rows === 2 ? 0.44 : count === 1 ? 0.78 : count === 2 ? 0.62 : 0.52;
+    const direction = Math.cos(phase);
+    const flipped = direction < 0 !== (pet.getAttribute('data-pet') === 'whiskerfin');
+    const turn = calm ? 1 : Math.min(1, 0.42 + Math.abs(direction) * 3);
+    if (pet.getAttribute('data-mirrored') !== String(flipped)) {
+      pet.setAttribute('data-mirrored', String(flipped));
+      // Counter the reflection so the highlighter stays to the right of the ink.
+      for (const wash of pet.querySelectorAll('.wash'))
+        wash.setAttribute('transform', `translate(${flipped ? -3 : 3} 2)`);
+    }
     pet.setAttribute(
       'transform',
-      `translate(${x + swim * drift} ${(large ? 261 : 265) + swim * 5}) scale(${large ? Math.min(size, 0.76) : size})`,
+      `translate(${x} ${y}) scale(${size * turn * (flipped ? -1 : 1)} ${size})`,
     );
   });
   svg.querySelector('[data-tree]')?.setAttribute('transform', `rotate(${wave * 1.6} 50 150)`);

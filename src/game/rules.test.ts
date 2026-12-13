@@ -24,7 +24,10 @@ import {
   ORDERS,
   PLACE_X,
   PULLS_ROLLED,
-  PURCHASE_COST,
+  purchaseCost,
+  biteFish,
+  visitingPet,
+  basketCount,
   RELEASE_MS,
   SIZE_CM,
   STALL_ORDER,
@@ -109,7 +112,7 @@ describe('Timed days and home upgrades', () => {
       0,
     );
     const seventh = serve(shift, shift.crowd.queue[0]!.id, DAY_MS - 1);
-    expect(seventh.farm).toMatchObject({ sales: 7, earnings: 2 });
+    expect(seventh.farm).toMatchObject({ sales: 7, earnings: 1 });
     expect(fromSave(toSave(seventh))?.farm.sales).toBe(7);
     expect(serve(shift, shift.crowd.queue[0]!.id, DAY_MS).coins).toBe(0);
     const ended = tick(startShift({ ...base, carrying: { fish: 'minnow', sizeCm: 6 } }, 0), DAY_MS);
@@ -252,7 +255,7 @@ describe('Timed days and home upgrades', () => {
     expect(improve(pond, 'pond')).toBe(pond);
     const full = improve(improve(improve(pond, 'largePond'), 'suit'), 'restaurant');
     expect(full.coins).toBe(0);
-    expect(capacity(full.farm)).toBe(4);
+    expect(capacity(full.farm)).toBe(6);
     expect(reef(full)).toEqual(reef(base));
     expect(fromSave(toSave(full))).toEqual(full);
     const old = {
@@ -373,7 +376,7 @@ function playRoute(first: PurchaseId, seed: number) {
       state = buy(state, next);
       continue;
     }
-    if (state.coins + worth() < PURCHASE_COST[next]) {
+    if (state.coins + worth() < purchaseCost(state)) {
       // Fish: cast, hook a quarter of a second into the bite, fight, stow.
       if (standingAt(state) !== 'edge') walk('edge');
       state = rollCrowd(cast(state, now, rng), rng);
@@ -401,9 +404,19 @@ function playRoute(first: PurchaseId, seed: number) {
 }
 
 describe('prices', () => {
-  it('match the issue', () => {
-    expect(FISH_PRICE).toEqual({ minnow: 2, buttonfish: 3 });
-    expect(PURCHASE_COST).toEqual({ stall: 6, rod: 6 });
+  it('prices every species and both dock purchases', () => {
+    expect(FISH_PRICE).toEqual({
+      minnow: 1,
+      buttonfish: 3,
+      mousefish: 2,
+      flying: 3,
+      parrot: 4,
+      eel: 3,
+      barracuda: 4,
+      angler: 5,
+    });
+    expect(purchaseCost(initialState())).toBe(3);
+    expect(purchaseCost({ ...initialState(), hasRod: true })).toBe(6);
     expect(STALL_ORDER).toEqual({ minnows: 2, pays: 6 });
   });
 });
@@ -423,9 +436,9 @@ describe('starting out', () => {
     expect(isSpotOpen(state, 'deep')).toBe(false);
   });
 
-  it('earns six coins from the first three minnows', () => {
+  it('earns three coins from the first three minnows', () => {
     const game = play().catchFish().catchFish().catchFish().sell('minnow', 'minnow', 'minnow');
-    expect(game.state.coins).toBe(6);
+    expect(game.state.coins).toBe(3);
     expect(game.catches).toBe(3);
     expect(canBuy(game.state, 'stall')).toBe(true);
     expect(canBuy(game.state, 'rod')).toBe(true);
@@ -517,13 +530,13 @@ describe('both purchase orders from zero coins', () => {
 
   it('cannot buy without the coins, or buy the same thing twice', () => {
     const poor = play().catchFish().catchFish().sell('minnow', 'minnow');
-    expect(poor.state.coins).toBe(4);
+    expect(poor.state.coins).toBe(2);
     expect(buy(poor.state, 'stall')).toBe(poor.state);
     expect(buy(poor.state, 'rod')).toBe(poor.state);
 
     const rich = fresh({ coins: 20 });
     const once = buy(rich, 'stall');
-    expect(once.coins).toBe(14);
+    expect(once.coins).toBe(17);
     expect(buy(once, 'stall')).toBe(once);
   });
 });
@@ -1013,7 +1026,16 @@ describe('fish sizes and pulls', () => {
     expect(1.1 * FIGHT.buttonfish.strainPerS + 0.4 * FIGHT.buttonfish.pullStrainPerS).toBeLessThan(
       1,
     );
-    expect(HOOK_WINDOW_MS).toEqual({ minnow: 2200, buttonfish: 1900 });
+    expect(HOOK_WINDOW_MS).toEqual({
+      minnow: 2200,
+      mousefish: 2200,
+      parrot: 2200,
+      flying: 2200,
+      buttonfish: 1900,
+      eel: 1900,
+      barracuda: 1900,
+      angler: 1900,
+    });
     expect(BEGINNER_HOOK_WINDOW_MS).toBe(3000);
     // A minnow leaves plenty.
     expect(
@@ -1486,8 +1508,8 @@ describe('missing a fish', () => {
   if (waiting.phase.kind !== 'waiting') throw new Error('not waiting');
   const { biteAt, biteEndsAt } = waiting.phase;
 
-  it('starts from four coins and one minnow', () => {
-    expect(before.coins).toBe(4);
+  it('starts from two coins and one minnow', () => {
+    expect(before.coins).toBe(2);
     expect(before.basket).toEqual({ minnow: 1, buttonfish: 0 });
   });
 
@@ -1523,7 +1545,7 @@ describe('missing a fish', () => {
 });
 
 describe('Fish Stall', () => {
-  const withStall = () => play(fresh({ coins: 6 })).buy('stall');
+  const withStall = () => play(fresh({ coins: 3 })).buy('stall');
 
   it('nobody orders two minnows before the stall is bought', () => {
     // Every share of the roll a newcomer could get, with and without the rod.
@@ -1586,15 +1608,15 @@ describe('Fish Stall', () => {
 
   it('single fish still sell at the listed price once the stall is open', () => {
     const game = withStall().catchFish().sell('minnow');
-    expect(game.state.coins).toBe(2);
+    expect(game.state.coins).toBe(1);
     game.catchFish().catchFish().catchFish().sell('minnow', 'minnow', 'minnow');
-    expect(game.state.coins).toBe(8);
+    expect(game.state.coins).toBe(4);
     expect(game.state.ordersFilled).toBe(0);
   });
 });
 
 describe('Longer Rod', () => {
-  const withRod = () => play(fresh({ coins: 6 })).buy('rod');
+  const withRod = () => play(fresh({ coins: 3 })).buy('rod');
 
   it('the deep spot cannot be chosen without the rod', () => {
     const state = fresh();
@@ -1614,7 +1636,7 @@ describe('Longer Rod', () => {
     const game = withRod().catchFish().sell('buttonfish');
     expect(game.state.coins).toBe(3);
     expect(ORDERS.buttonfish).toEqual({ fish: 'buttonfish', count: 1, pays: 3 });
-    expect(ORDERS.minnow).toEqual({ fish: 'minnow', count: 1, pays: 2 });
+    expect(ORDERS.minnow).toEqual({ fish: 'minnow', count: 1, pays: 1 });
   });
 
   it('the near spot stays available and still gives minnows', () => {
@@ -1655,11 +1677,109 @@ describe('selling', () => {
   it('buying does not disturb a cast or a fight in progress', () => {
     const waiting = cast(fresh({ coins: 6 }), 0, low);
     const bought = buy(waiting, 'stall');
-    expect(bought.coins).toBe(0);
+    expect(bought.coins).toBe(3);
     expect(bought.phase).toBe(waiting.phase);
 
     const fight = hook(bought, BITE + 10, low);
     const { state } = fightWell(fight, BITE + 10);
     expect(state.carrying?.fish).toBe('minnow');
+  });
+});
+
+describe('fish after both dock upgrades', () => {
+  const start = seasoned({ hasStall: true, hasRod: true, dockSpend: 9 });
+  it('keeps the original catch until the second purchase, then shares the spot', () => {
+    for (const [spot, ids] of [
+      ['near', ['minnow', 'mousefish', 'flying', 'parrot']],
+      ['deep', ['buttonfish', 'eel', 'barracuda', 'angler']],
+    ] as const) {
+      for (const n of [0, 0.549, 0.55, 0.749, 0.75, 0.899, 0.9, 0.999]) {
+        const i = Number(n >= 0.55) + Number(n >= 0.75) + Number(n >= 0.9);
+        expect(biteFish(spot, n)).toBe(ids[i]);
+      }
+      expect(
+        cast({ ...start, spot, hasStall: false }, 0, rolls(0, 0, 0, 0.99)).phase,
+      ).toMatchObject({ fish: ids[0] });
+    }
+  });
+  it('keeps a new catch, resells it from the bucket after reload and records its own best', () => {
+    for (const [spot, share, id, price] of [
+      ['near', 0.55, 'mousefish', 2],
+      ['near', 0.75, 'flying', 3],
+      ['near', 0.9, 'parrot', 4],
+      ['deep', 0.55, 'eel', 3],
+      ['deep', 0.75, 'barracuda', 4],
+      ['deep', 0.9, 'angler', 5],
+    ] as const) {
+      const castOut = cast({ ...start, spot }, 0, rolls(0, 0, 0, share));
+      if (castOut.phase.kind !== 'waiting') throw new Error('expected cast');
+      const now = castOut.phase.biteAt + 100;
+      const landed = fightWell(hook(castOut, now, low), now);
+      expect(landed.state.carrying).toEqual({ fish: id, sizeCm: SIZE_CM[id][0] });
+      expect(landed.state.best[id]).toBe(SIZE_CM[id][0]);
+      expect(landed.state.best.buttonfish).toBe(0);
+      const held = fromSave(toSave(landed.state));
+      if (!held) throw new Error('lost catch');
+      const atBucket = goTo(held, 'bucket', 0);
+      const saved = fromSave(toSave(stow(atBucket.state, atBucket.now)));
+      if (!saved) throw new Error('lost stock');
+      expect(basketCount(saved.basket)).toBe(1);
+      const open = tick({ ...saved, x: PLACE_X.stall }, 20000);
+      expect(open.crowd.queue[1]?.order).toBe(id);
+      const sold = serve(open, open.crowd.queue[1]!.id, 20000);
+      expect(sold.coins).toBe(price);
+      expect(basketCount(sold.basket)).toBe(0);
+      expect(sold.caught[id]).toBe(1);
+    }
+  });
+  it('offers the paw before the most valuable special, even with two patient customers', () => {
+    const stock = {
+      ...start,
+      crowd: initialState().crowd,
+      basket: { minnow: 0, buttonfish: 0, angler: 1, parrot: 1 },
+    };
+    expect(tick(stock, 20000).crowd.queue[1]?.order).toBe('angler');
+    expect(
+      tick({ ...stock, carrying: { fish: 'eel', sizeCm: 35 } }, 20000).crowd.queue[1]?.order,
+    ).toBe('eel');
+    const full = withCustomers(start, 0, 'pair', 'buttonfish');
+    const line = cast(full, 0, rolls(0, 0, 0, 0.75));
+    const landed = fightWell(hook(line, 1600, low), 1600).state;
+    expect(landed.crowd.queue.map((c) => c.order)).toEqual(['pair', 'flying']);
+  });
+  it('counts each species at its own spot and takes each legend home once', () => {
+    const home = {
+      ...start,
+      farm: { ...start.farm, house: true, owned: ['pond', 'largePond'] as const },
+      caught: { minnow: 1, buttonfish: 1, parrot: 1, eel: 1 },
+    };
+    for (const [spot, base, share, pet] of [
+      ['near', 'minnow', 0.09, 'octopus'],
+      ['deep', 'buttonfish', 0.22, 'king'],
+    ] as const) {
+      expect(visitingPet({ ...home, hasStall: false }, base, share)).toBeNull();
+      expect(
+        visitingPet({ ...home, caught: { minnow: 1, buttonfish: 1 } }, base, share),
+      ).toBeNull();
+      expect(visitingPet(home, base, share)).toBe(pet);
+      expect(visitingPet(home, base, spot === 'near' ? 0.15 : 0.28)).toBeNull();
+      const line = cast({ ...home, spot }, 0, rolls(0, 0, 0, share));
+      const landed = fightWell(hook(line, 1600, low), 1600).state;
+      expect(landed.farm.pets).toEqual([pet]);
+      expect(landed.carrying).toBeNull();
+      expect(landed.caught).toEqual(home.caught);
+      expect(visitingPet(landed, base, share)).toBeNull();
+      expect(fromSave(toSave(landed))?.farm.pets).toEqual([pet]);
+    }
+  });
+  it('keeps the old price paid on version 10 saves and credits the new first purchase once', () => {
+    const first = buy(fresh({ coins: 3 }), 'rod');
+    expect(reef(first)).toEqual({ level: 1, goal: 'Seahorse · 3/6 earned' });
+    expect(fromSave(toSave(first))?.dockSpend).toBe(3);
+    const old = { ...toSave(first), v: 10, dockSpend: undefined };
+    const restored = fromSave(old);
+    expect(restored?.dockSpend).toBe(6);
+    expect(restored && reef(restored).level).toBe(2);
+    expect(fromSave({ ...toSave(start), basket: { ...start.basket, eel: -1 } })).toBeNull();
   });
 });

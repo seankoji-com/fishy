@@ -256,6 +256,17 @@ describe('hints', () => {
     expect(hintFor(rodAtDeep, 0, true).text).toBe('Tap near or deep, then Cast');
   });
 
+  it('retires the deep hint when the first deep catch is a Zebra Eel', () => {
+    const backAtNear = fresh({
+      hasRod: true,
+      hasStall: true,
+      spot: 'near',
+      caught: { minnow: 5, buttonfish: 0, eel: 1 },
+    });
+    expect(hintFor(backAtNear, 0).id).toBe('cast');
+    expect(hintFor(backAtNear, 0, true).id).toBe('cast');
+  });
+
   it('away from the edge with nothing else to do, sends the cat back to fish', () => {
     expect(hintFor(fresh({ x: PLACE_X.bucket }), 0)).toEqual({
       id: 'walk',

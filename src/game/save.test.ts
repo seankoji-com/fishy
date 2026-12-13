@@ -40,6 +40,7 @@ const brokenStorage: StorageLike = {
 const progress: GameState = {
   ...initialState(),
   coins: 7,
+  dockSpend: 12,
   basket: { minnow: 2, buttonfish: 1 },
   hasStall: true,
   hasRod: true,

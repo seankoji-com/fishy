@@ -11,7 +11,10 @@ import {
   FIGHT_START,
   FAR_CAST_MS,
   ORDERS,
-  PURCHASE_COST,
+  purchaseCost,
+  FISH_IDS,
+  SCHOOLS,
+  basketCount,
   canBuy,
   canWalk,
   owns,
@@ -23,7 +26,7 @@ import {
   type ShownAction,
   type SpotId,
 } from '../game/rules';
-import { arrow, buttonfish, coin, icon, minnow, rodIcon, stallIcon, turnIcon } from './art';
+import { arrow, fish, coin, icon, rodIcon, stallIcon, turnIcon } from './art';
 import { createPresses, createWalkHolds, type Direction } from './presses';
 import { createScene } from './scene';
 import {
@@ -143,7 +146,7 @@ function describeScene(view: SceneView, visitor: VisitorView | null): string {
     case 'none': {
       const does = view.walking ? 'walks' : 'stands';
       const carries = view.held
-        ? `, holding up a ${FISH_NAME[view.held]} ${view.heldCm} centimetres long`
+        ? `, holding up ${view.held === 'angler' ? 'an' : 'a'} ${FISH_NAME[view.held]} ${view.heldCm} centimetres long`
         : '';
       return `A cat ${does} ${whereabouts(view)}${carries}.${queue}`;
     }
@@ -155,7 +158,7 @@ const ITEM_NAME: Readonly<Record<PurchaseId, string>> = {
   rod: 'Longer Rod',
 };
 
-const FISH_VIEWBOX: Readonly<Record<FishId, string>> = {
+const FISH_VIEWBOX: Partial<Record<FishId, string>> = {
   minnow: '-29 -12 51 24',
   buttonfish: '-47 -30 92 73',
 };
@@ -163,7 +166,7 @@ const FISH_VIEWBOX: Readonly<Record<FishId, string>> = {
 const PLACES: readonly PlaceId[] = ['stall', 'bucket', 'edge'];
 
 function fishIcon(id: FishId, className = 'icon'): string {
-  return icon(id === 'minnow' ? minnow() : buttonfish(), FISH_VIEWBOX[id], className);
+  return icon(fish(id), FISH_VIEWBOX[id] ?? '-31 -23 64 46', className);
 }
 
 function need<T extends Element>(root: ParentNode, selector: string): T {
@@ -578,7 +581,7 @@ export function createApp(root: Document, handlers: AppHandlers): App {
 
   function updateShop(state: GameState, id: PurchaseId): void {
     const { card, button, owned } = items[id];
-    const cost = PURCHASE_COST[id];
+    const cost = purchaseCost(state);
     const name = ITEM_NAME[id];
     const mine = owns(state, id);
     if (changed(`item-${id}@owned`, String(mine))) {
@@ -608,15 +611,21 @@ export function createApp(root: Document, handlers: AppHandlers): App {
 
   function updateBasket(state: GameState): void {
     const parts: string[] = [];
-    for (const id of ['minnow', 'buttonfish'] as const) {
-      const count = state.basket[id];
+    for (const id of FISH_IDS) {
+      const count = state.basket[id] ?? 0;
       if (count > 0) {
         parts.push(
           `<span class="basket__fish" aria-hidden="true">${fishIcon(id, `icon icon--${id}`)}×${count}</span>`,
         );
       }
     }
-    const visible = parts.length === 0 ? `<span aria-hidden="true">empty</span>` : parts.join('');
+    // Keep the notes out of the fishing spots on a full dock.
+    const visible =
+      parts.length > 4
+        ? `<span aria-hidden="true">${basketCount(state.basket)} fish · ${parts.length} kinds</span>`
+        : parts.length === 0
+          ? `<span aria-hidden="true">empty</span>`
+          : parts.join('');
     setHtml(
       'basket',
       basket,
@@ -652,8 +661,9 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     if (changed('bests@hidden', String(words === null))) bests.hidden = words === null;
     if (words === null) return;
     const parts: string[] = [];
-    for (const id of ['minnow', 'buttonfish'] as const) {
-      const size = state.best[id];
+    const bySpot = FISH_IDS.filter((id) => state.best[id]).length > 4;
+    for (const id of bySpot ? SCHOOLS[state.spot] : FISH_IDS) {
+      const size = state.best[id] ?? 0;
       if (size > 0) {
         parts.push(
           `<span class="bests__fish" aria-hidden="true">${fishIcon(id, `icon icon--${id}`)}${size}${NBSP}cm</span>`,
@@ -663,7 +673,7 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     setHtml(
       'bests',
       bests,
-      `<span aria-hidden="true">Biggest:</span> ${parts.join('')}<span class="sr-only">Biggest catches: ${words}</span>`,
+      `<span aria-hidden="true">Biggest${bySpot ? ` ${state.spot}` : ''}:</span> ${parts.join('')}<span class="sr-only">Biggest catches: ${words}</span>`,
     );
   }
 
@@ -793,11 +803,13 @@ export function createApp(root: Document, handlers: AppHandlers): App {
         setText(
           `spot-${id}-label`,
           label,
-          id === 'near'
-            ? 'Near spot: minnows'
-            : locked
-              ? 'Deep spot: locked. The Longer Rod opens this.'
-              : 'Deep spot: Buttonfish',
+          state.hasStall && state.hasRod
+            ? `${id === 'near' ? 'Near' : 'Deep'} spot: ${SCHOOLS[id].map((f) => FISH_NAME[f]).join(', ')}`
+            : id === 'near'
+              ? 'Near spot: minnows'
+              : locked
+                ? 'Deep spot: locked. The Longer Rod opens this.'
+                : 'Deep spot: Buttonfish',
         );
       }
     },

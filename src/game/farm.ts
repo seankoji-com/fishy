@@ -2,6 +2,8 @@ import { validHaul, type Ingredient } from './dive';
 
 export const petNames = {
   queen: 'Queen Fish',
+  octopus: 'One-toothed Octopus',
+  king: 'King Chompy-fish',
   comet: 'Cometfin',
   moon: 'Moonray',
   whiskerfin: 'Whiskerfin',
@@ -17,14 +19,14 @@ export const improvements = {
   barn: { name: 'Barn', cost: 10, detail: 'Room for 3 chickens' },
   chicken: { name: 'Chicken', cost: 3, detail: '1 egg every 1–3 days' },
   pond: { name: 'Garden pond', cost: 12, detail: 'Room for 2 rare fish' },
-  largePond: { name: 'Large pond', cost: 28, detail: 'Room for all 4 fish' },
+  largePond: { name: 'Large pond', cost: 28, detail: 'Room for all 6 fish' },
   suit: { name: 'Diving suit', cost: 24, detail: 'Dive daily and sell your haul' },
   restaurant: { name: 'Restaurant', cost: 36, detail: 'Cook dinner and earn tips' },
 } as const;
 export type Improvement = keyof typeof improvements;
 export const shopItems = Object.keys(improvements) as Improvement[];
 export function capacity(farm: Farm) {
-  return farm.owned.includes('largePond') ? 4 : farm.owned.includes('pond') ? 2 : 1;
+  return farm.owned.includes('largePond') ? 6 : farm.owned.includes('pond') ? 2 : 1;
 }
 export function lockedReason(farm: Farm, item: Improvement) {
   if (farm.owned.includes(item)) return 'Owned';

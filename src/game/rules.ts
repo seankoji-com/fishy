@@ -41,12 +41,39 @@ import {
   type Farm,
   type Pet,
 } from './farm';
-export type FishId = 'minnow' | 'buttonfish';
+export const FISH_PRICE = {
+  minnow: 1,
+  buttonfish: 3,
+  mousefish: 2,
+  flying: 3,
+  parrot: 4,
+  eel: 3,
+  barracuda: 4,
+  angler: 5,
+} as const;
+export type FishId = keyof typeof FISH_PRICE;
+export const FISH_IDS = Object.keys(FISH_PRICE) as FishId[];
+type OriginalFish = 'minnow' | 'buttonfish';
+export const SCHOOLS = {
+  near: ['minnow', 'mousefish', 'flying', 'parrot'],
+  deep: ['buttonfish', 'eel', 'barracuda', 'angler'],
+} as const;
+export function isFish(id: unknown): id is FishId {
+  return typeof id === 'string' && Object.hasOwn(FISH_PRICE, id);
+}
+export function spotFor(fish: FishId): SpotId {
+  return SCHOOLS.near.some((id) => id === fish) ? 'near' : 'deep';
+}
+function bySpot<T>(near: T, deep: T): Readonly<Record<FishId, T>> {
+  return Object.fromEntries(
+    FISH_IDS.map((id) => [id, spotFor(id) === 'near' ? near : deep]),
+  ) as Record<FishId, T>;
+}
 export type SpotId = 'near' | 'deep';
 export type PurchaseId = 'stall' | 'rod';
 export type PlaceId = 'stall' | 'bucket' | 'edge';
 /** What a customer asks for. `pair` is the stall's order: two minnows. */
-export type OrderId = 'minnow' | 'buttonfish' | 'pair';
+export type OrderId = FishId | 'pair';
 
 /** Returns a number in [0, 1), like Math.random. */
 export type Rng = () => number;
@@ -54,10 +81,14 @@ export type Rng = () => number;
 /** A span of milliseconds to roll inside: shortest, longest. */
 export type Span = readonly [min: number, max: number];
 
-export const FISH_PRICE: Readonly<Record<FishId, number>> = { minnow: 2, buttonfish: 3 };
-export const PURCHASE_COST: Readonly<Record<PurchaseId, number>> = { stall: 6, rod: 6 };
+export function purchaseCost(state: GameState) {
+  return state.hasStall || state.hasRod ? 6 : 3;
+}
 export const STALL_ORDER = { minnows: 2, pays: 6 } as const;
-export const SPOT_FISH: Readonly<Record<SpotId, FishId>> = { near: 'minnow', deep: 'buttonfish' };
+export const SPOT_FISH: Readonly<Record<SpotId, OriginalFish>> = {
+  near: 'minnow',
+  deep: 'buttonfish',
+};
 
 /** What each order takes from the bucket and what the customer pays. */
 export interface Order {
@@ -67,8 +98,9 @@ export interface Order {
 }
 
 export const ORDERS: Readonly<Record<OrderId, Order>> = {
-  minnow: { fish: 'minnow', count: 1, pays: FISH_PRICE.minnow },
-  buttonfish: { fish: 'buttonfish', count: 1, pays: FISH_PRICE.buttonfish },
+  ...(Object.fromEntries(
+    FISH_IDS.map((fish) => [fish, { fish, count: 1, pays: FISH_PRICE[fish] }]),
+  ) as Record<FishId, Order>),
   pair: { fish: 'minnow', count: STALL_ORDER.minnows, pays: STALL_ORDER.pays },
 };
 
@@ -154,7 +186,7 @@ export type VisitorKind = 'fish' | 'tiddler' | 'thing';
 export type ThingId = 'leaf' | 'boot' | 'bottle' | 'crab';
 export const THINGS: readonly ThingId[] = ['leaf', 'boot', 'bottle', 'crab'];
 /** The most visitors before the bite. Each count from 0 up is as likely. */
-export const MAX_VISITORS: Readonly<Record<FishId, number>> = { minnow: 2, buttonfish: 3 };
+export const MAX_VISITORS: Readonly<Record<FishId, number>> = bySpot(2, 3);
 /** What the visitors are, as shares. */
 export const VISITOR_MIX: ReadonlyArray<readonly [VisitorKind, number]> = [
   ['fish', 0.3],
@@ -183,7 +215,7 @@ export const FISH_SNIFF_CHANCE = 0.5;
 /** How many casts end with no bite at all. Not all fish bite. */
 export const NO_BITE_CHANCE = 0.06;
 /** How long the bobber stays under: the time the player has to hook. */
-export const HOOK_WINDOW_MS: Readonly<Record<FishId, number>> = { minnow: 2200, buttonfish: 1900 };
+export const HOOK_WINDOW_MS: Readonly<Record<FishId, number>> = bySpot(2200, 1900);
 /** Until the first catch nothing but the fish comes, and it bites for longer. */
 export const BEGINNER_HOOK_WINDOW_MS = 3000;
 /**
@@ -237,7 +269,7 @@ export interface FightTuning {
   readonly calmMs: Span;
 }
 
-export const FIGHT: Readonly<Record<FishId, FightTuning>> = {
+const BASE_FIGHT: Record<OriginalFish, FightTuning> = {
   minnow: {
     reelPerS: 65,
     driftPerS: 5,
@@ -266,6 +298,8 @@ export const FIGHT: Readonly<Record<FishId, FightTuning>> = {
   },
 };
 
+export const FIGHT = bySpot(BASE_FIGHT.minnow, BASE_FIGHT.buttonfish);
+
 /** The fight until the first catch: late, weak pulls a slow hand can ride out. */
 export const GENTLE_FIGHT: FightTuning = {
   reelPerS: 46,
@@ -285,6 +319,12 @@ export const SIZE_CM: Readonly<Record<FishId | 'whiskerfin', readonly [min: numb
   {
     minnow: [5, 12],
     buttonfish: [14, 32],
+    mousefish: [8, 16],
+    flying: [12, 24],
+    parrot: [16, 30],
+    eel: [28, 60],
+    barracuda: [32, 75],
+    angler: [18, 42],
     whiskerfin: [35, 50],
   };
 
@@ -389,10 +429,7 @@ export type Outcome =
       readonly thing?: ThingId;
     };
 
-export interface Basket {
-  readonly minnow: number;
-  readonly buttonfish: number;
-}
+export type Basket = Readonly<Record<OriginalFish, number> & Partial<Record<FishId, number>>>;
 
 /** A fish out of the water: what the cat carries from the edge to the bucket. */
 export interface Catch {
@@ -451,6 +488,7 @@ export interface GameState {
   readonly coins: number;
   /** The bucket on the dock: the fish the stall has to sell. */
   readonly basket: Basket;
+  readonly dockSpend: number;
   readonly hasStall: boolean;
   readonly hasRod: boolean;
   /** The spot the next cast goes to. */
@@ -495,6 +533,7 @@ export function initialState(now = 0): GameState {
     dayEndsAt: null,
     coins: 0,
     basket: { minnow: 0, buttonfish: 0 },
+    dockSpend: 0,
     hasStall: false,
     hasRod: false,
     spot: 'near',
@@ -521,7 +560,7 @@ export function initialState(now = 0): GameState {
 
 /** A player who has not landed a fish yet gets easier casts and fights. */
 export function isBeginner(state: GameState): boolean {
-  return state.caught.minnow + state.caught.buttonfish === 0;
+  return basketCount(state.caught) === 0;
 }
 
 /**
@@ -533,7 +572,7 @@ export function isBeginner(state: GameState): boolean {
 export type CastLevel = 'first' | 'early' | 'full';
 
 export function castLevel(state: GameState): CastLevel {
-  const catches = state.caught.minnow + state.caught.buttonfish;
+  const catches = basketCount(state.caught);
   return catches === 0 ? 'first' : catches < FULL_CASTS_FROM ? 'early' : 'full';
 }
 
@@ -804,7 +843,7 @@ function land(state: GameState, phase: FightingPhase, at: number): GameState {
       },
     };
   }
-  const before = state.best[fish];
+  const before = state.best[fish] ?? 0;
   return matchStock({
     ...state,
     phase: { kind: 'idle' },
@@ -927,16 +966,32 @@ export function canCast(state: GameState, now = Number.POSITIVE_INFINITY): boole
   );
 }
 
+export function catchesAt(state: GameState, spot: SpotId) {
+  return SCHOOLS[spot].reduce((sum, id) => sum + (state.caught[id] ?? 0), 0);
+}
+
+/** Conditional on a sellable bite, each spot has shares of 55%, 20%, 15% and 10%. */
+export function biteFish(spot: SpotId, share: number): FishId {
+  return SCHOOLS[spot][share < 0.55 ? 0 : share < 0.75 ? 1 : share < 0.9 ? 2 : 3];
+}
+
 // One roll per eligible bite. Collected pets leave their share to ordinary fish.
 export function visitingPet(state: GameState, fish: FishId, share: number): Pet | null {
-  if (!state.farm.house || state.caught[fish] < 2 || state.farm.pets.length >= capacity(state.farm))
+  if (
+    !state.farm.house ||
+    catchesAt(state, spotFor(fish)) < 2 ||
+    state.farm.pets.length >= capacity(state.farm)
+  )
     return null;
   let guest: Pet | null = null;
-  if (fish === 'minnow') {
+  const expanded = state.hasRod && state.hasStall;
+  if (spotFor(fish) === 'near') {
     if (share < 0.09) guest = 'comet';
+    else if (expanded && share < 0.15) guest = 'octopus';
   } else if (share < 0.06) guest = 'queen';
   else if (share < 0.14) guest = 'moon';
   else if (share < 0.22) guest = 'whiskerfin';
+  else if (expanded && share < 0.28) guest = 'king';
   return guest && !state.farm.pets.includes(guest) ? guest : null;
 }
 
@@ -948,7 +1003,7 @@ export function cast(state: GameState, now: number, rng: Rng): GameState {
   const rolled = rollCast(rng, fish, castLevel(current));
   const biteAt = now + rolled.biteAfter;
   const pet =
-    rolled.bites && current.farm.house && current.caught[fish] >= 2
+    rolled.bites && current.farm.house && catchesAt(current, current.spot) >= 2
       ? visitingPet(current, fish, roll(rng))
       : null;
   return {
@@ -957,7 +1012,10 @@ export function cast(state: GameState, now: number, rng: Rng): GameState {
       kind: 'waiting',
       ...(pet ? { pet } : {}),
       castAt: now,
-      fish,
+      fish:
+        rolled.bites && !pet && current.hasStall && current.hasRod
+          ? biteFish(current.spot, roll(rng))
+          : fish,
       visitors: rolled.visitors.map((each) => ({
         ...each,
         from: now + each.from,
@@ -1146,7 +1204,7 @@ export function release(state: GameState, now: number): GameState {
 }
 
 function addFish(basket: Basket, fish: FishId, count: number): Basket {
-  return { ...basket, [fish]: basket[fish] + count };
+  return { ...basket, [fish]: (basket[fish] ?? 0) + count };
 }
 
 /* ------------------------------------------------------------------ */
@@ -1255,7 +1313,7 @@ export function stow(state: GameState, now: number): GameState {
 }
 
 export function basketCount(basket: Basket): number {
-  return basket.minnow + basket.buttonfish;
+  return FISH_IDS.reduce((sum, id) => sum + (basket[id] ?? 0), 0);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1276,12 +1334,28 @@ export function rollCrowd(state: GameState, rng: Rng): GameState {
   return { ...state, crowd: { ...state.crowd, rolls, cursor: 0 } };
 }
 
+/** Prefer the fish in the paw, then the most valuable new fish in stock. */
+function specialOrder(state: GameState, ahead: OrderId | null): FishId | null {
+  if (!state.hasRod || !state.hasStall) return null;
+  let best: FishId | null = null;
+  for (const id of FISH_IDS) {
+    if (id === 'minnow' || id === 'buttonfish' || id === ahead) continue;
+    if (state.carrying?.fish === id) return id;
+    if (state.basket[id] && (!best || FISH_PRICE[id] > FISH_PRICE[best])) best = id;
+  }
+  return best;
+}
+
 /**
  * What a newcomer asks for, given what the player can catch and sell. Where
  * there is a choice they do not ask for the same thing as the customer ahead
  * of them, so the queue never fills up with one order the bucket cannot fill.
  */
 function pickOrder(state: GameState, ahead: OrderId | null, share: number): OrderId {
+  if (ahead) {
+    const special = specialOrder(state, ahead);
+    if (special) return special;
+  }
   const owned = state.hasStall
     ? state.hasRod
       ? 'both'
@@ -1365,8 +1439,7 @@ function matchStock(state: GameState): GameState {
   }
   if (queue.some((c) => canFill(state, c))) return state;
   const fish =
-    state.carrying?.fish ??
-    (state.basket.minnow ? 'minnow' : state.basket.buttonfish ? 'buttonfish' : null);
+    state.carrying?.fish ?? specialOrder(state, null) ?? FISH_IDS.find((id) => state.basket[id]);
   if (!fish) return state;
   return {
     ...state,
@@ -1377,7 +1450,9 @@ function matchStock(state: GameState): GameState {
 /** True if the paw and bucket together hold what this customer asked for. */
 export function canFill(state: GameState, customer: Customer): boolean {
   const order = ORDERS[customer.order];
-  return state.basket[order.fish] + Number(state.carrying?.fish === order.fish) >= order.count;
+  return (
+    (state.basket[order.fish] ?? 0) + Number(state.carrying?.fish === order.fish) >= order.count
+  );
 }
 
 /**
@@ -1492,7 +1567,7 @@ export function owns(state: GameState, item: PurchaseId): boolean {
 }
 
 export function canBuy(state: GameState, item: PurchaseId): boolean {
-  return !owns(state, item) && state.coins >= PURCHASE_COST[item];
+  return !owns(state, item) && state.coins >= purchaseCost(state);
 }
 
 /**
@@ -1502,11 +1577,13 @@ export function canBuy(state: GameState, item: PurchaseId): boolean {
  */
 export function buy(state: GameState, item: PurchaseId): GameState {
   if (!canBuy(state, item)) return state;
-  const coins = state.coins - PURCHASE_COST[item];
-  if (item === 'stall') return { ...state, coins, hasStall: true };
+  const coins = state.coins - purchaseCost(state);
+  const dockSpend = state.dockSpend + purchaseCost(state);
+  if (item === 'stall') return { ...state, coins, dockSpend, hasStall: true };
   return {
     ...state,
     coins,
+    dockSpend,
     hasRod: true,
     spot: state.phase.kind === 'idle' ? 'deep' : state.spot,
   };

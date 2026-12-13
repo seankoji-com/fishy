@@ -147,7 +147,14 @@ export const CAT_SCALE = 0.85;
 export const ROD_GRIP = { x: 44, y: -62 } as const;
 
 /** Where a caught fish is held, in the cat's own coordinates. */
+const SMALL_HOLD = { x: 43, y: -120, scale: 1 };
 export const HELD: Readonly<Record<FishId, { x: number; y: number; scale: number }>> = {
+  mousefish: SMALL_HOLD,
+  flying: SMALL_HOLD,
+  parrot: SMALL_HOLD,
+  eel: SMALL_HOLD,
+  barracuda: SMALL_HOLD,
+  angler: { x: 47, y: -129, scale: 1 },
   minnow: { x: 41, y: -117, scale: 1.05 },
   buttonfish: { x: 50, y: -135, scale: 0.72 },
 };
@@ -294,8 +301,70 @@ export function minnow(): Drawing {
   };
 }
 
+// Each outline doubles as the shadow. Keep the nose, wings and jaws legible without colour.
+const CATCHES = {
+  mousefish: {
+    shape:
+      'M-15 -2Q-24 -9 -23 -2Q-24 6 -15 3Q-10 12 7 6L11 10L12 5L27 0L11 -2Q6 -11 -4 -8Q-10 -15 -11 -6Z',
+    colour: '#c6a0ff',
+    detail: 'M11 -2L12 4M-5 -6Q-1 -10 1 -5',
+    eye: [5, -2],
+  },
+  flying: {
+    shape:
+      'M-14 -2L-23 -10Q-25 -4 -21 0Q-26 7 -22 11L-14 3Q-8 7 -6 6L-9 17L-3 15L0 17L8 6Q21 5 22 -2Q21 -6 8 -6L-5 -19L-5 -14L-10 -16L-7 -6Z',
+    colour: COLOUR.waterDark,
+    detail: 'M-6 6Q0 -2 8 0M-7 -6L6 -6M-3 8L-5 13',
+    eye: [16, -2],
+  },
+  parrot: {
+    shape:
+      'M-9 -3Q-28 -21 -23 -9L-18 -2C-35 0 -21 20 -9 5Q-2 10 12 7Q20 13 21 8L16 3L23 5L18 -1L24 -2Q18 -15 2 -10Q-5 -9 -9 -3Z',
+    colour: '#80e99b',
+    detail: 'M5 -6Q-15 0 4 5M18 -1L18 -5',
+    eye: [12, -4],
+  },
+  eel: {
+    shape:
+      'M-26 -1Q-17 -1 -10 -8Q-6 -10 4 -3Q8 -1 15 -4Q27 -9 26 1Q25 6 17 3Q7 9 -1 4L-9 -2Q-17 6 -26 3Z',
+    colour: COLOUR.yellow,
+    detail: 'M20 0q1 4 4 1',
+    eye: [22, -2],
+    bands: 'M-21 0l1 3M-12 -6l2 5M-3 -5l-2 5M6 -1L5 5M15 -3l1 6',
+  },
+  barracuda: {
+    shape:
+      'M-23 -3L-28 -6L-27 -1L-29 3L-23 2Q-17 6 -8 5L-11 10L-2 5Q18 7 26 4L18 1L27 -1Q17 -7 5 -5L-3 -4L-10 -11L-9 -4Z',
+    colour: '#99c2ff',
+    detail: 'M18 1L21 3L23 0M-19 0Q-10 -3 -2 0T9 -1M-10 3L5 3',
+    eye: [14, -2],
+  },
+  angler: {
+    shape:
+      'M-13 -10Q-24 -20 -21 -10L-17 -5Q-27 -4 -23 2L-17 2Q-16 12 -7 13L-6 17L0 13Q20 17 20 4Q17 -9 7 -12Q0 -15 -5 -12Q8 -26 18 -14A3 3 0 1 0 20 -16Q11 -30 -10 -13Z',
+    colour: COLOUR.pinkSoft,
+    detail: 'M-1 7Q6 3 16 6Q12 15 -1 7L3 6L6 10L9 5L12 9L14 6M0 -5L5 -2M10 -2L14 -5',
+    eye: [4, 1],
+    secondEye: [12, 1],
+  },
+} as const;
+
 export function fish(id: FishId): Drawing {
-  return id === 'buttonfish' ? buttonfish() : minnow();
+  if (id === 'buttonfish') return buttonfish();
+  if (id === 'minnow') return minnow();
+  const art = CATCHES[id];
+  const eye = ([x, y]: readonly [number, number]) =>
+    `<circle class="k" cx="${x}" cy="${y}" r="1.6"/>`;
+  return {
+    ink:
+      `<path class="p" data-fish="${id}" d="${art.shape}"/><path d="${art.detail}" stroke-width="1.6"/>` +
+      ('bands' in art ? `<path stroke-width="4" d="${art.bands}"/>` : '') +
+      eye(art.eye) +
+      ('secondEye' in art ? eye(art.secondEye) : ''),
+    wash:
+      `<path d="${art.shape}" fill="${art.colour}"/>` +
+      (id === 'angler' ? `<circle cx="18" cy="-15" r="4" fill="${COLOUR.yellow}"/>` : ''),
+  };
 }
 
 /** A fish seen through the water: a soft shape with no outline. */
@@ -303,6 +372,7 @@ export function fishShadow(id: FishId): string {
   if (id === 'buttonfish') {
     return `<ellipse cx="10" cy="0" rx="30" ry="24"/><path d="${BUTTONFISH.tail} Z"/>`;
   }
+  if (id !== 'minnow') return `<path data-shadow="${id}" d="${CATCHES[id].shape}"/>`;
   return `<path d="${MINNOW.body}"/><path d="${MINNOW.tail}"/>`;
 }
 
@@ -558,7 +628,8 @@ export function bucket(fishes: readonly FishId[]): Drawing {
   const tailWash = shown
     .map((id, i) => {
       const x = BUCKET_SLOTS[i] ?? 0;
-      const colour = id === 'buttonfish' ? COLOUR.orange : COLOUR.minnow;
+      const colour =
+        id === 'buttonfish' ? COLOUR.orange : id === 'minnow' ? COLOUR.minnow : CATCHES[id].colour;
       return `<g data-flop="${i}" transform="translate(${x} 0)"><circle cx="-0.5" cy="-31" r="5" fill="${colour}"/></g>`;
     })
     .join('');
