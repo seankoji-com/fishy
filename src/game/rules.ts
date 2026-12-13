@@ -886,7 +886,11 @@ export function timeLeft(state: GameState, now: number) {
 /** Resolve the line, walking and customers only up to the closing bell. */
 export function tick(state: GameState, now: number): GameState {
   const at = Math.min(now, state.dayEndsAt ?? now);
-  const next = tickCrowd(tickWalk(tickLine(state, at), at), at);
+  // Things happen in the order of their times. Customers who arrive before a
+  // fish is landed arrive first, so a late frame cannot let them order it.
+  const landing = state.phase.kind === 'fighting' ? fightAt(state.phase, at).end : null;
+  const before = landing?.kind === 'caught' ? tickCrowd(state, landing.at, true) : state;
+  const next = tickCrowd(tickWalk(tickLine(before, at), at), at);
   if (state.dayEndsAt === null) return next;
   const remainingMs = timeLeft(state, now);
   if (!remainingMs) {
@@ -1442,9 +1446,10 @@ function depart(state: GameState, customer: Customer, at: number, served: boolea
  * settled when the customer arrives and never changes after that: every
  * order is for a fish the player can catch, so none can lock the queue.
  */
-function tickCrowd(state: GameState, now: number): GameState {
+function tickCrowd(state: GameState, now: number, strictlyBefore = false): GameState {
   let crowd = state.crowd;
-  while (crowd.nextAt !== null && crowd.nextAt <= now && crowd.queue.length < QUEUE_MAX) {
+  const due = (at: number) => (strictlyBefore ? at < now : at <= now);
+  while (crowd.nextAt !== null && due(crowd.nextAt) && crowd.queue.length < QUEUE_MAX) {
     const arriveAt = crowd.nextAt;
     const at = arriveAt;
     const read = (offset: number): number =>

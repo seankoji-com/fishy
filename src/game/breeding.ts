@@ -27,7 +27,7 @@ export function boxFor(boxes: readonly Box[], kind: FishId): number | null {
   if (pairs >= 0) return pairs;
   const same = boxes.findIndex((box) => room(box) && box.broods.some((b) => b.kind === kind));
   if (same >= 0) return same;
-  const empty = boxes.findIndex((box) => box.broods.length === 0);
+  const empty = boxes.findIndex((box) => boxCount(box) === 0);
   if (empty >= 0) return empty;
   const any = boxes.findIndex(room);
   return any >= 0 ? any : null;
@@ -60,7 +60,8 @@ export function bagFish(state: GameState, kind: FishId): GameState {
 /** Take one fish out of a box and send it to the bucket on the dock, to sell. */
 export function takeFish(state: GameState, index: number, kind: string): GameState {
   const box = state.farm.boxes[index];
-  if (!box || !isFish(kind) || !box.broods.some((b) => b.kind === kind)) return state;
+  if (!box || !isFish(kind) || !box.broods.some((b) => b.kind === kind && b.count > 0))
+    return state;
   return {
     ...state,
     basket: addFish(state.basket, kind, 1),

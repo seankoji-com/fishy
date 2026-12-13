@@ -19,6 +19,7 @@ import {
   MAX_BIRTHS,
   MAX_BOXES,
   boxCount,
+  residents,
   type Box,
   type Brood,
   type Crop,
@@ -72,6 +73,15 @@ function fishName(kind: FishId) {
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
+/**
+ * A fish's picture for a button. The Buttonfish is drawn bigger than the
+ * others (order bubbles shrink it to 0.3 where the rest take 0.5), so it gets
+ * a wider view to come out the same size.
+ */
+function fishIcon(kind: FishId) {
+  return icon(fish(kind), kind === 'buttonfish' ? '-43 -33 87 67' : '-26 -20 52 40');
+}
+
 /** "1 carrot", "6 bananas". */
 function cropCount(crop: Crop, count: number) {
   return `${count} ${crop}${count === 1 ? '' : 's'}`;
@@ -80,7 +90,7 @@ function cropCount(crop: Crop, count: number) {
 function pondHint(state: GameState) {
   const { farm, hasStall, hasRod } = state;
   const catches = basketCount(state.caught);
-  if (catches >= BREEDING_AT && farm.boxes.every((box) => !box.broods.length))
+  if (catches >= BREEDING_AT && farm.boxes.every((box) => !boxCount(box)))
     return 'The fish breeding centre is open! Put fish in the bag, then step on the portal.';
   if (farm.pets.length === capacity(farm) && farm.pets.length < 6)
     return 'No room for more fish! Visit Upgrades for a bigger pond.';
@@ -215,10 +225,12 @@ export function createFarm(
   }
   button('upgrades').onclick = () => {
     if (leaving) return;
+    stopWalking();
     showOffers('Choose an upgrade. Tap a locked item to see what it needs.');
     market.showModal();
   };
-  market.querySelector('button#market-back')!.addEventListener('click', () => market.close());
+  const backButton = market.querySelector<HTMLButtonElement>('button#market-back')!;
+  backButton.addEventListener('click', () => market.close());
   market.addEventListener('close', () => dialog.focus({ preventScroll: true }));
   function supper() {
     const before = game();
@@ -415,6 +427,10 @@ export function createFarm(
     placeOver(button('bag'), YARD_BAG.x, YARD_BAG.y - 18, 44, 44);
     placeOver(button('portal'), YARD_PORTAL.x, YARD_PORTAL.y, 64, 30);
     button('bag').hidden = button('portal').hidden = !open;
+    // The pond's fish can be fed by a tap as well as by Space.
+    const water = pondShape(farm);
+    placeOver(button('feed'), water.cx, water.cy, water.rx * 1.6, water.ry * 1.4);
+    button('feed').hidden = !farm.pets.length;
     if (where === 'centre') drawCentre(farm);
     else {
       boxes.replaceChildren();
@@ -448,6 +464,7 @@ export function createFarm(
       'dock',
       'bag',
       'portal',
+      'feed',
     ])
       button(id).hidden = true;
     beds.hidden = true;
@@ -471,9 +488,9 @@ export function createFarm(
         one.dataset.box = String(index);
         const slot = boxSlot(index);
         placeOver(one, slot.x + 2, slot.y - 22, 62, 48);
-        const kinds = box.broods.slice(0, 3);
+        const kinds = residents(box).slice(0, 3);
         one.innerHTML =
-          `<span class="fishes">${kinds.map((b) => icon(fish(b.kind as FishId), '-26 -20 52 40')).join('')}</span>` +
+          `<span class="fishes">${kinds.map((b) => fishIcon(b.kind as FishId)).join('')}</span>` +
           `<span>${boxCount(box)}/${BOX_SIZE}</span>`;
         one.setAttribute('aria-label', `Box ${index + 1}: ${describeBox(box)}. Open it.`);
         one.onclick = () => openBox(index);
@@ -483,8 +500,8 @@ export function createFarm(
   }
 
   function describeBox(box: Box) {
-    if (!box.broods.length) return 'empty';
-    return box.broods
+    if (!boxCount(box)) return 'empty';
+    return residents(box)
       .map((b) => `${b.count} ${FISH_NAME[b.kind as FishId]}${b.count === 1 ? '' : 's'}`)
       .join(', ');
   }
@@ -498,11 +515,27 @@ export function createFarm(
 
   /** Show a panel of choices in the market dialog. */
   function panel(title: string, message: string, choices: HTMLButtonElement[]) {
+    stopWalking();
+    // A choice that redraws the panel keeps the keyboard on the same place in it.
+    const focused = [...wares.children].indexOf(document.activeElement as Element);
     market.querySelector('#market-title')!.textContent = title;
     marketNews.textContent = message;
     wares.replaceChildren(...choices);
     market.querySelector('#market-back')!.textContent = 'Done';
     if (!market.open) market.showModal();
+    if (focused >= 0)
+      (choices[Math.min(focused, choices.length - 1)] ?? backButton).focus({ preventScroll: true });
+  }
+
+  /**
+   * A panel takes the keyboard away from the yard, so an arrow let go while it
+   * is open would never be heard. Stop the cat before it opens.
+   */
+  function stopWalking() {
+    if (!held.size && !running) return;
+    held.clear();
+    running = false;
+    steer();
   }
 
   function choice(html: string, label: string, act: () => void, disabled = false) {
@@ -521,13 +554,13 @@ export function createFarm(
     panel(
       `Box ${index + 1} · ${boxCount(box)}/${BOX_SIZE}`,
       message ??
-        (box.broods.length
+        (boxCount(box)
           ? 'Two of a kind have a baby every 2 nights. Take fish to the bucket to sell them.'
           : 'This box is empty. Put fish in the bag at home to send them here.'),
-      box.broods.map((brood) => {
+      residents(box).map((brood) => {
         const name = fishName(brood.kind as FishId);
         return choice(
-          `${icon(fish(brood.kind as FishId), '-26 -20 52 40')}<strong>${name} ×${brood.count}</strong><span>${broodNote(brood, box)}</span><b>Take 1</b>`,
+          `${fishIcon(brood.kind as FishId)}<strong>${name} ×${brood.count}</strong><span>${broodNote(brood, box)}</span><b>Take 1</b>`,
           `${name}, ${brood.count}. ${broodNote(brood, box)}. Take one to the bucket.`,
           () => {
             commit(takeFish(game(), index, brood.kind));
@@ -555,7 +588,7 @@ export function createFarm(
         const name = fishName(kind);
         const count = state.basket[kind] ?? 0;
         return choice(
-          `${icon(fish(kind), '-26 -20 52 40')}<strong>${name} ×${count}</strong><span>In the bucket</span><b>Send 1</b>`,
+          `${fishIcon(kind)}<strong>${name} ×${count}</strong><span>In the bucket</span><b>Send 1</b>`,
           `${name}, ${count} in the bucket. Send one to the breeding centre.`,
           () => {
             const before = game();
@@ -602,6 +635,9 @@ export function createFarm(
         ? 'Welcome to the fish breeding centre! Step on the portal to go home.'
         : 'Back home!',
     );
+    // The portal button just used is hidden on the other side: give the
+    // keyboard back to the place itself, so the arrows walk at once.
+    dialog.focus({ preventScroll: true });
   }
 
   /* -------------------------------------------------------------- */
@@ -798,6 +834,7 @@ export function createFarm(
   }
 
   button('bag').onclick = () => openBag();
+  button('feed').onclick = () => feedFish();
   button('portal').onclick = () => teleport('centre');
   button('home-portal').onclick = () => teleport('yard');
   button('buy-box').onclick = buyABox;
@@ -917,8 +954,11 @@ export function createFarm(
       if (/^[1-9]$/.test(event.key) && picked) chooseSeed(picked);
     }
   });
-  dialog.addEventListener('keyup', (event) => {
-    if (event.key === 'Shift') {
+  // A key comes up wherever the focus has gone by then, a panel included,
+  // so listen on the whole page: a walk must end when its arrow does.
+  document.addEventListener('keyup', (event) => {
+    if (!dialog.open) return;
+    if (event.key === 'Shift' && running) {
       running = false;
       steer();
     }

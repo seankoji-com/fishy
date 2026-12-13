@@ -1858,6 +1858,34 @@ describe('fish after both dock upgrades', () => {
     expect(landed.carrying?.fish).toBe('flying');
     expect(landed.crowd.queue.map((c) => c.order)).toEqual(['pair', 'buttonfish']);
   });
+  it('a customer who arrives before a fish is landed cannot order it, however late the frame', () => {
+    const line = cast(
+      { ...start, crowd: { ...start.crowd, nextAt: null } },
+      0,
+      rolls(0, 0, 0, 0.9),
+    );
+    if (line.phase.kind !== 'waiting') throw new Error('expected cast');
+    let fight = hook(line, line.phase.biteAt + 100, low);
+    let now = line.phase.biteAt + 100;
+    // Fight until the next step would land the fish.
+    for (;;) {
+      if (fight.phase.kind !== 'fighting') throw new Error('landed too soon');
+      const ahead = fightAt(fight.phase, now + 10).end;
+      if (ahead) break;
+      now += 10;
+      fight = isPulling(fight.phase, now) ? holdEnd(fight, now) : holdStart(fight, now);
+    }
+    if (fight.phase.kind !== 'fighting') throw new Error('not fighting');
+    const landsAt = fightAt(fight.phase, now + 10).end?.at ?? 0;
+    expect(fight.phase.fish).toBe('parrot');
+    // A customer steps on just before the parrot comes out of the water.
+    const due = { ...fight, crowd: { ...fight.crowd, nextAt: landsAt - 1 } };
+    const late = tick(due, landsAt + 5);
+    const prompt = tick(tick(due, landsAt - 1), landsAt + 5);
+    expect(late.carrying?.fish).toBe('parrot');
+    expect(late.crowd.queue.map((c) => c.order)).toEqual(prompt.crowd.queue.map((c) => c.order));
+    expect(late.crowd.queue[0]?.order).not.toBe('parrot');
+  });
   it('counts each species at its own spot and takes each legend home once', () => {
     const home = {
       ...start,

@@ -133,6 +133,11 @@ export const BOX_COST = 50;
 export const BREED_NIGHTS = 2;
 export const MAX_BIRTHS = 10;
 
+/** The kinds actually in a box now. A box also remembers kinds that have left. */
+export function residents(box: Box): readonly Brood[] {
+  return box.broods.filter((brood) => brood.count > 0);
+}
+
 export function boxCount(box: Box): number {
   return box.broods.reduce((sum, brood) => sum + brood.count, 0);
 }
@@ -176,7 +181,8 @@ export function takeFromBox(box: Box, kind: string): Box {
             }
           : brood,
       )
-      .filter((brood) => brood.count > 0),
+      // A box remembers how often a kind has bred there, even once it is empty of them.
+      .filter((brood) => brood.count > 0 || brood.births > 0),
   };
 }
 
@@ -190,7 +196,7 @@ function validBox(box: unknown): box is Box {
       (b) =>
         !!b &&
         typeof b.kind === 'string' &&
-        whole(b.count, BOX_SIZE, 1) &&
+        whole(b.count, BOX_SIZE, b.births > 0 ? 0 : 1) &&
         whole(b.births, MAX_BIRTHS) &&
         whole(b.due, BREED_NIGHTS, 1),
     ) &&

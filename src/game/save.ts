@@ -15,6 +15,7 @@ import {
   initialState,
   type Basket,
   type Catch,
+  type FishId,
   type GameState,
   type SpotId,
 } from './rules';
@@ -171,6 +172,9 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
   // A carried fish was caught, and a Buttonfish needs the rod.
   if (carrying && !caught[carrying.fish]) return null;
   if (carrying?.fish === 'buttonfish' && !raw.hasRod) return null;
+  // A fish in a breeding box was caught first, so its kind is in the catch record.
+  if (farm.boxes.some((box) => box.broods.some((brood) => !caught[brood.kind as FishId])))
+    return null;
   // A best needs a catch behind it, and no fish is bigger than its kind gets.
   for (const fish of FISH_IDS) {
     const size = best[fish] ?? 0;

@@ -3588,6 +3588,11 @@ async function expandedFishing(browser, url, viewport, calm = false) {
     ),
     'all six face their direction of travel',
   );
+  await p.click('#feed');
+  check(
+    (await page.locator('#farm-news').textContent()).includes('gobble it up'),
+    'a tap on the pond feeds the fish, as Space does',
+  );
   await p.click('#dock');
   for (const [spot, id, share, price] of [
     ['near', 'mousefish', 0.6, 2],
@@ -4060,7 +4065,16 @@ async function breedingCentre(browser, url, viewport) {
       dockSpend: 12,
       hasStall: true,
       hasRod: true,
-      caught: { minnow: 60, buttonfish: 40, parrot: 2 },
+      caught: {
+        minnow: 60,
+        buttonfish: 40,
+        parrot: 2,
+        mousefish: 1,
+        flying: 1,
+        eel: 1,
+        barracuda: 1,
+        angler: 1,
+      },
       basket: { minnow: 1, buttonfish: 0, parrot: 2 },
       farm: {
         house: true,
@@ -4086,7 +4100,23 @@ async function breedingCentre(browser, url, viewport) {
         capsicums: 0,
         cucumbers: 0,
         bananas: 0,
-        boxes: [{ broods: [] }, { broods: [{ kind: 'eel', count: 2, births: 0, due: 1 }] }],
+        boxes: [
+          { broods: [] },
+          // A full box with all eight kinds: the most a box panel ever shows.
+          {
+            broods: [
+              'eel',
+              'minnow',
+              'buttonfish',
+              'mousefish',
+              'flying',
+              'parrot',
+              'barracuda',
+              'angler',
+            ].map((kind) => ({ kind, count: kind === 'eel' ? 3 : 1, births: 0, due: 2 })),
+          },
+          { broods: [{ kind: 'eel', count: 2, births: 0, due: 1 }] },
+        ],
       },
     },
   });
@@ -4131,7 +4161,23 @@ async function breedingCentre(browser, url, viewport) {
     `${name}: every button in the centre is on the screen`,
   );
   await p.click('#buy-box');
-  check((await page.locator('.boxes button').count()) === 3, `${name}: another box costs 50 coins`);
+  check((await page.locator('.boxes button').count()) === 4, `${name}: another box costs 50 coins`);
+  // A full box of all eight kinds still fits its panel on the screen.
+  await p.click('.boxes button:nth-child(2)');
+  check(
+    await page.locator('#market').evaluate((market) => {
+      const done = market.querySelector('#market-back').getBoundingClientRect();
+      const box = market.getBoundingClientRect();
+      return (
+        market.scrollHeight <= market.clientHeight &&
+        done.bottom <= box.bottom &&
+        done.bottom <= innerHeight
+      );
+    }),
+    `${name}: a box with all eight kinds fits its panel`,
+  );
+  await p.shot('full-box');
+  await p.click('#market-back');
   await p.click('.boxes button:first-child');
   check(
     (await page.locator('#wares').textContent()).includes('Baby in 2 nights'),
@@ -4146,10 +4192,40 @@ async function breedingCentre(browser, url, viewport) {
   );
   await p.click('#sleep');
   await p.play(400);
-  await p.click('#portal');
+  // By keyboard: Enter on the portal, and the arrows walk in the centre at once.
+  await page.locator('#portal').focus();
+  await page.keyboard.press('Enter');
   await p.play(400);
+  const catX = async () =>
+    Number(
+      /translate\(([\d.]+)/.exec(
+        (await page.locator('#home-cat [data-kitty]').getAttribute('transform')) ?? '',
+      )?.[1] ?? NaN,
+    );
+  const arrived = await catX();
+  await page.keyboard.down('ArrowUp');
+  await p.play(700);
+  await page.keyboard.up('ArrowUp');
   check(
-    (await page.locator('.boxes button').nth(1).textContent()).includes('3/10'),
+    (await page.locator('#farm-title').textContent()) === 'Fish breeding centre' &&
+      (await page.evaluate(() => document.activeElement?.id === 'farm')),
+    `${name}: Enter on the portal leaves the keyboard with the centre`,
+  );
+  // Holding an arrow, open a box with Space and let go while the panel is open:
+  // the cat must not carry on walking.
+  await page.keyboard.down('ArrowRight');
+  await page.keyboard.press(' ');
+  await page.keyboard.up('ArrowRight');
+  const opened = await catX();
+  await p.play(1000);
+  await p.click('#market-back');
+  await p.play(500);
+  check(
+    Math.abs(arrived - 138) < 20 && Math.abs((await catX()) - opened) < 2,
+    `${name}: letting go of an arrow while a box is open stops the cat`,
+  );
+  check(
+    (await page.locator('.boxes button').nth(2).textContent()).includes('3/10'),
     `${name}: the eels that were due have their baby overnight`,
   );
   await p.click('.boxes button:first-child');
@@ -4157,10 +4233,13 @@ async function breedingCentre(browser, url, viewport) {
     (await page.locator('#wares').textContent()).includes('Baby in 1 night'),
     `${name}: one night on, the parrotfish baby is due tomorrow`,
   );
-  await p.click('#wares button:has-text("Parrotfish")');
+  // By keyboard: Space on Take keeps the focus on the redrawn choice.
+  await page.locator('#wares button:has-text("Parrotfish")').focus();
+  await page.keyboard.press(' ');
   check(
-    (await page.locator('#wares').textContent()).includes('Needs a pair'),
-    `${name}: taking a parrotfish to the bucket leaves one waiting for a pair`,
+    (await page.locator('#wares').textContent()).includes('Needs a pair') &&
+      (await page.evaluate(() => document.activeElement?.closest('#wares') !== null)),
+    `${name}: taking a parrotfish by keyboard keeps the focus in the panel`,
   );
   await p.click('#market-back');
   check(!errors.length, `${name}: no errors at the breeding centre`);

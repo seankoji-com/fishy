@@ -271,7 +271,7 @@ body[data-sunset='true'] #scene > rect:first-of-type {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 0.5em;
-  margin: 0.6em 0;
+  margin: 0.45em 0;
 }
 #market button {
   cursor: pointer;
@@ -313,7 +313,7 @@ body[data-sunset='true'] #scene > rect:first-of-type {
   padding-inline: 1em;
 }
 #market-news {
-  margin: 0.55em 0;
+  margin: 0.4em 0;
 }
 #pick-apple span {
   border: 2px solid;
@@ -340,7 +340,8 @@ body[data-sunset='true'] #scene > rect:first-of-type {
 }
 /* The bag and the portal lie in the drawing; their buttons are see-through. */
 #farm #bag,
-#farm #portal {
+#farm #portal,
+#farm #feed {
   position: absolute;
   min-height: 0;
   padding: 0;
@@ -350,6 +351,7 @@ body[data-sunset='true'] #scene > rect:first-of-type {
 }
 #farm #bag:focus-visible,
 #farm #portal:focus-visible,
+#farm #feed:focus-visible,
 #farm .boxes button:focus-visible {
   outline: 3px dashed var(--ink);
 }
@@ -410,10 +412,18 @@ body[data-sunset='true'] #scene > rect:first-of-type {
   #market-news {
     margin: 0.3em 0;
   }
+  /* A box can hold all eight kinds: two rows of short choices still fit. */
+  #wares button {
+    gap: 0;
+    line-height: 1.1;
+  }
+  #market #wares button .icon {
+    height: 1.1em;
+  }
 }
 #wares button .icon {
   width: 2.2em;
-  height: 1.7em;
+  height: 1.3em;
 }
 /* Eggs lie on the barn floor. Each one is a button. */
 .eggs {

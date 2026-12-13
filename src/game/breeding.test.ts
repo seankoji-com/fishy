@@ -82,6 +82,28 @@ describe('the fish breeding centre', () => {
     expect(takeFish(empty, 5, 'parrot')).toBe(empty);
   });
 
+  it('a box remembers ten births even after every fish of that kind has left', () => {
+    const capped: Box = { broods: [{ kind: 'parrot', count: 2, births: MAX_BIRTHS, due: 1 }] };
+    const state = veteran({
+      basket: { minnow: 0, buttonfish: 0 },
+      farm: { ...initialState().farm, boxes: [capped] },
+    });
+    const emptied = takeFish(takeFish(state, 0, 'parrot'), 0, 'parrot');
+    expect(emptied.basket.parrot).toBe(2);
+    expect(emptied.farm.boxes[0]?.broods).toEqual([
+      { kind: 'parrot', count: 0, births: MAX_BIRTHS, due: BREED_NIGHTS },
+    ]);
+    expect(takeFish(emptied, 0, 'parrot')).toBe(emptied);
+    expect(fromSave(toSave(emptied))?.farm.boxes).toEqual(emptied.farm.boxes);
+    // The same pair goes back in the bag and still has no more babies.
+    let back = bagFish(bagFish(emptied, 'parrot'), 'parrot');
+    expect(back.farm.boxes[0]?.broods).toEqual([
+      { kind: 'parrot', count: 2, births: MAX_BIRTHS, due: BREED_NIGHTS },
+    ]);
+    for (let n = 0; n < 6; n++) back = night(back);
+    expect(back.farm.boxes[0]?.broods[0]?.count).toBe(2);
+  });
+
   it('starts with one box and sells more for 50 coins each, up to eight', () => {
     expect(initialState().farm.boxes).toHaveLength(1);
     let state = veteran({ coins: BOX_COST * 8 });
@@ -106,5 +128,13 @@ describe('the fish breeding centre', () => {
     const bad = { broods: [{ kind: 'boot', count: 1, births: 0, due: 2 }] };
     expect(fromSave({ ...saved, farm: { ...saved.farm, boxes: [bad] } })).toBeNull();
     expect(fromSave({ ...saved, farm: { ...saved.farm, boxes: [] } })).toBeNull();
+    // A fish in a box must be a kind the cat has caught.
+    const eel = { broods: [{ kind: 'eel', count: 1, births: 0, due: 2 }] };
+    expect(fromSave({ ...saved, farm: { ...saved.farm, boxes: [eel] } })).toBeNull();
+    const caught = { ...saved, caught: { ...saved.caught, eel: 1 } };
+    expect(fromSave({ ...caught, farm: { ...saved.farm, boxes: [eel] } })).not.toBeNull();
+    // Without both dock upgrades there are no rare fish to have caught.
+    const early = { ...caught, hasStall: false, hasRod: false, dockSpend: 0 };
+    expect(fromSave({ ...early, farm: { ...saved.farm, boxes: [eel] } })).toBeNull();
   });
 });
