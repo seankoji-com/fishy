@@ -1,5 +1,5 @@
 import { cat, sketch, COLOUR, LETTER_SIZE } from './art';
-import { capacity, ROW_SIZE, type Farm, type Plot, type Pet } from '../game/farm';
+import { capacity, ROW_SIZE, type Crop, type Farm, type Plot, type Pet } from '../game/farm';
 
 function paint(d: string, colour: string) {
   return sketch(
@@ -136,7 +136,7 @@ export function petArt(pet: Pet, shadow = false) {
 }
 // The eye above the open bill and the backwards 3 on the wing follow the pencil drawing.
 function chicken(at: string, scale: number, mirror: boolean) {
-  return `<g data-chicken>${sketch(
+  return `${sketch(
     {
       ink: `<path class="p" d="M10 5Q11 0 12 3Q13 -1 14 1Q16 -1 15 5Z"/>
         <path class="p" d="M5 8Q14 0 20 9Q31 7 31 16C31 24 21 24 18 21Q14 18 13 15L9 12Q5 15 1 16Q2 13 7 11L0 12Q1 9 5 8Z"/>
@@ -149,7 +149,29 @@ function chicken(at: string, scale: number, mirror: boolean) {
         <path fill="${COLOUR.yellow}" d="M0 12L5 8L9 12L1 16L7 11Z"/>`,
     },
     { at, scale, mirror, stroke: 1.35, filter: '' },
-  )}</g>`;
+  )}`;
+}
+
+/** How big each hen is drawn, and where along the barn floor she potters about. */
+const HENS = [
+  { home: 46, size: 1 },
+  { home: 78, size: 0.82 },
+  { home: 100, size: 0.88 },
+] as const;
+/** The barn floor, in the barn's own units: the hens' feet stay on it. */
+const HEN_FLOOR = 118;
+
+/**
+ * One hen, drawn facing both ways so she can turn without redrawing. The
+ * "bok!" over her head shows while she clucks.
+ */
+function hen(index: number) {
+  const { home, size } = HENS[index] ?? HENS[0];
+  return `<g data-chicken="${index}" transform="translate(${home - 16 * size} ${HEN_FLOOR - 31 * size}) scale(${size})">
+    <g data-face="right">${chicken('', size, false)}</g>
+    <g data-face="left" display="none">${chicken('translate(32 0)', size, true)}</g>
+  </g>
+  <text data-cluck="${index}" class="yard-letter" font-size="${LETTER_SIZE}" text-anchor="middle" x="${home}" y="${HEN_FLOOR - 40}" opacity="0">bok!</text>`;
 }
 
 function barn(count: number) {
@@ -170,9 +192,7 @@ function barn(count: number) {
       <path d="M103 84L107 88L114 87M107 88L108 98"/>`
           : ''
       }
-      ${count ? chicken('translate(51 79)', 1, false) : ''}
-      ${count > 1 ? chicken('translate(43 86) scale(.76)', 0.76, true) : ''}
-      ${count > 2 ? chicken('translate(28 53) scale(.72)', 0.72, false) : ''}
+      ${Array.from({ length: Math.min(count, HENS.length) }, (_, i) => hen(i)).join('')}
       <path stroke-width="2" d="M8 130C42 112 89 125 133 122M9 138Q69 126 134 128
         M23 140Q19 86 29 139M40 138Q37 87 46 138M60 136Q54 90 64 138
         M73 137Q69 94 77 135M87 135Q84 100 91 137M99 137Q95 101 103 136
@@ -235,6 +255,10 @@ export function landscape(farm: Farm, night: boolean) {
    }
    <g data-royal>
 ${farm.pets.map((id) => `<g data-pet="${id}">${petArt(id)}</g>`).join('')}   </g>
+   <g data-food opacity="0" fill="${COLOUR.orange}" stroke-width="1.4">
+     <circle cx="-6" cy="-2" r="2.4"/><circle cx="3" cy="-5" r="2.1"/><circle cx="8" cy="1" r="2.4"/>
+     <circle cx="-1" cy="4" r="2.1"/><circle cx="-11" cy="3" r="1.9"/>
+   </g>
    ${grass}
    ${
      farm.plots.length
@@ -251,50 +275,136 @@ ${farm.pets.map((id) => `<g data-pet="${id}">${petArt(id)}</g>`).join('')}   </g
  </g>`;
 }
 
+/** An egg on the barn floor, as the picture inside its button. */
+export function eggArt() {
+  return `<svg aria-hidden="true" viewBox="-12 -15 26 28"><path fill="${COLOUR.yellow}" transform="translate(3 2)" d="M0 -12C8 -12 11 10 0 10S-8 -12 0 -12Z"/><path fill="none" stroke="currentColor" stroke-width="2" d="M0 -12C8 -12 11 10 0 10S-8 -12 0 -12Z"/></svg>`;
+}
+
+/** Each ripe crop as it sits in its bed. Leaves are drawn separately. */
+function ripe(crop: Crop, leaves: string) {
+  switch (crop) {
+    case 'carrot':
+      return `${paint('M-13 -8Q0 -15 13 -8Q10 7 -1 21Q-9 13 -13 -8Z', COLOUR.orange)}<path d="M-10 0h8M3 7h4"/><g transform="translate(0 -10)">${leaves}</g>`;
+    case 'melon':
+      return `${paint('M-20 0a20 18 0 1 0 40 0a20 18 0 1 0 -40 0', '#90df9a')}<path d="M0 -18Q-17 3 -1 18M9 -16Q-1 0 9 16M0 -18q-5 -9 4 -10"/>`;
+    // A long cucumber lying on its side, with the stalk at one end.
+    case 'cucumber':
+      return `${paint('M-24 4Q-22 -8 0 -8Q22 -8 24 4Q20 13 0 12Q-20 13 -24 4Z', '#7fd38c')}<circle class="p" cx="-27" cy="1" r="3"/><path d="M-12 1h5M2 -2h6M10 5h5"/>`;
+    // A round capsicum with three ribs and a square stalk.
+    case 'capsicum':
+      return `${paint('M0 -12C16 -13 18 6 11 13Q0 19 -11 13C-18 6 -16 -13 0 -12Z', '#ff6b5f')}<path d="M-6 -6Q-9 3 -6 11M0 -7v18M6 -6Q9 3 6 11"/>${paint('M-3 -12V-20H3V-12', COLOUR.minnow)}`;
+    // A bunch of curved bananas tied at the stalk.
+    case 'banana':
+      return `${paint('M-22 -6Q-6 18 20 -2Q14 12 -2 12Q-18 10 -22 -6Z', COLOUR.yellow)}${paint('M-18 -12Q-2 10 22 -10Q16 4 0 5Q-14 4 -18 -12Z', COLOUR.yellow)}<path d="M-10 4l2 -2M0 6l1 -3M8 4l1 -3"/>${paint('M18 -12l8 -4 2 4 -7 4Z', COLOUR.minnow)}`;
+  }
+}
+
 export function plantArt(plot: Plot) {
   const leaves = paint('M0 1Q-27 -6 -18 -16Q-8 -19 0 1Q12 -21 22 -12Q24 -2 0 1Z', COLOUR.minnow);
   const crop = !plot
     ? '<path d="M-7 0h14M0 -7V7"/>'
     : plot.nights
       ? `<path d="M0 9v-12"/>${leaves}`
-      : plot.crop === 'carrot'
-        ? `${paint('M-13 -8Q0 -15 13 -8Q10 7 -1 21Q-9 13 -13 -8Z', COLOUR.orange)}<path d="M-10 0h8M3 7h4"/><g transform="translate(0 -10)">${leaves}</g>`
-        : `${paint('M-20 0a20 18 0 1 0 40 0a20 18 0 1 0 -40 0', '#90df9a')}<path d="M0 -18Q-17 3 -1 18M9 -16Q-1 0 9 16M0 -18q-5 -9 4 -10"/>`;
+      : ripe(plot.crop, leaves);
   return `<svg aria-hidden="true" viewBox="-34 -31 68 56"><g class="ink" stroke-width="2.2"><ellipse cy="5" rx="30" ry="16" fill="#c5875f"/>${crop}</g></svg>`;
+}
+
+/** The cat in the yard, standing or walking, at a point with its feet on the grass. */
+export interface KittyView {
+  readonly x: number;
+  readonly y: number;
+  readonly facing: -1 | 1;
+  /** 0 standing, 1 and 2 for the two steps. */
+  readonly step: 0 | 1 | 2;
+  readonly blink: boolean;
+  /** Smaller while the cat is still in the doorway. */
+  readonly size: number;
+  /** Seconds, for breathing. */
+  readonly t: number;
+}
+
+export function drawKitty(kitty: SVGGElement, view: KittyView) {
+  const key = `${view.step}-${view.blink}-${view.facing}`;
+  if (kitty.dataset.pose !== key) {
+    kitty.dataset.pose = key;
+    kitty.innerHTML = sketch(cat('stand', null, 0.5, { step: view.step, blink: view.blink }), {
+      scale: 0.62,
+      at: 'scale(.62)',
+      mirror: view.facing < 0,
+      filter: '',
+    });
+  }
+  const { size } = view;
+  const breath = 1 + 0.012 * Math.sin(view.t * 4);
+  kitty.setAttribute(
+    'transform',
+    `translate(${round(view.x)} ${round(view.y)}) scale(${round(size)} ${round(size * breath)})`,
+  );
+}
+
+function round(n: number) {
+  return Math.round(n * 100) / 100;
+}
+
+/** Where the hens are, how far through a cluck each is, and fish food in the pond. */
+export interface YardExtras {
+  /** For each hen, seconds since she began to cluck, or null while she is quiet. */
+  readonly clucks?: readonly (number | null)[];
+  /** Food scattered on the pond: where, and seconds since. */
+  readonly feed?: { readonly x: number; readonly y: number; readonly age: number } | null;
+}
+
+/** How long food stays on the pond, in seconds. */
+export const FEED_SECONDS = 3.5;
+
+function animateHens(svg: SVGSVGElement, t: number, calm: boolean, clucks: YardExtras['clucks']) {
+  svg.querySelectorAll<SVGGElement>('[data-chicken]').forEach((hen) => {
+    const i = Number(hen.dataset.chicken);
+    const { home, size } = HENS[i] ?? HENS[0];
+    // Each hen potters back and forth round her own patch, at her own pace.
+    const pace = calm ? 0.12 : 0.45;
+    const phase = t * pace + i * 2.3;
+    const x = home + 16 * Math.sin(phase) + 6 * Math.sin(phase * 2.7 + i);
+    const heading = Math.cos(phase) * 16 + Math.cos(phase * 2.7 + i) * 6 * 2.7;
+    const right = heading >= 0;
+    // Now and then she stops to peck, tipping forward.
+    const peck = !calm && Math.sin(t * 2.2 + i * 1.7) > 0.86 ? (right ? 14 : -14) : 0;
+    hen.setAttribute(
+      'transform',
+      `translate(${round(x - 16 * size)} ${round(HEN_FLOOR - 31 * size)}) rotate(${peck} ${16 * size} ${31 * size}) scale(${size})`,
+    );
+    const faces = hen.querySelectorAll<SVGGElement>('[data-face]');
+    for (const face of faces) {
+      const show = (face.dataset.face === 'right') === right;
+      const display = show ? 'inline' : 'none';
+      if (face.getAttribute('display') !== display) face.setAttribute('display', display);
+    }
+    const word = svg.querySelector<SVGTextElement>(`[data-cluck="${i}"]`);
+    if (!word) return;
+    const age = clucks?.[i] ?? null;
+    const shown = age !== null && age < 0.8;
+    word.setAttribute('opacity', shown ? '1' : '0');
+    if (shown) {
+      word.setAttribute('x', String(round(x)));
+      word.setAttribute('y', String(round(HEN_FLOOR - 36 * size - (calm ? 0 : age * 8))));
+    }
+  });
 }
 
 export function animateYard(
   svg: SVGSVGElement,
-  kitty: SVGGElement,
   ms: number,
-  night: boolean,
   calm: boolean,
-  trip = 0,
+  extras: YardExtras = {},
 ) {
   const t = ms / 1000;
-  const walk = calm ? 1 : Math.min(1, t / 1.55);
-  const detour = trip && svg.querySelector('[data-patch]');
-  const along = detour ? Math.max(0, (trip - 0.22) / 0.78) : trip;
-  const x = (night ? 268 - 75 * walk : 193 + 75 * walk) + along * 410;
-  const inside = night ? walk : 1 - walk;
-  const size = 1 - 0.58 * inside ** 5;
-
-  const step = walk === 1 && !trip ? 0 : Math.floor(t * 7) % 2 ? 1 : 2;
-  const blink = (night && walk === 1) || t % 4 > 3.75;
-  const key = step + '-' + blink;
-  if (kitty.dataset.pose !== key) {
-    kitty.dataset.pose = key;
-    kitty.innerHTML = sketch(cat('stand', null, 0.5, { step, blink }), {
-      scale: 0.62,
-      at: 'scale(.62)',
-      mirror: night,
-      filter: '',
-    });
+  animateHens(svg, t, calm, extras.clucks);
+  const feed = extras.feed && extras.feed.age < FEED_SECONDS ? extras.feed : null;
+  const food = svg.querySelector('[data-food]');
+  if (food) {
+    food.setAttribute('opacity', feed ? String(Math.min(1, (FEED_SECONDS - feed.age) * 2)) : '0');
+    if (feed) food.setAttribute('transform', `translate(${feed.x} ${feed.y})`);
   }
-  kitty.setAttribute(
-    'transform',
-    `translate(${x} ${229 - 29 * inside + (detour ? 99 * Math.min(1, trip / 0.22) : trip * 13)}) scale(${size} ${size * (1 + 0.012 * Math.sin(t * 4))})`,
-  );
   const wave = calm ? 0 : Math.sin(t * 1.5);
   const residents = svg.querySelectorAll('[data-pet]');
   const bowl = !!svg.querySelector('[data-bowl]');
@@ -308,11 +418,18 @@ export function animateYard(
     const centre = 94 + ((i % columns) - (count - 1) / 2) * (count === 2 ? 65 : 51);
     const phase = t * (calm ? 0.32 : 1.3) + i * 2;
     const drift = bowl ? 6 : count === 1 ? 24 : count === 2 ? 9 : 6;
-    const x = centre + Math.sin(phase) * drift;
-    const y =
+    const roam = centre + Math.sin(phase) * drift;
+    const swimY =
       (rows === 2 ? 249 + row * 33 : 264) + (calm ? 0 : Math.sin(phase * 2) * (rows === 2 ? 1 : 3));
+    // Fed fish crowd towards the food, then drift back.
+    const pull = feed
+      ? Math.min(1, feed.age / 0.7) * Math.min(1, Math.max(0, FEED_SECONDS - feed.age) / 0.8)
+      : 0;
+    const spread = ((i % columns) - (count - 1) / 2) * 14;
+    const x = roam + ((feed ? feed.x - 18 + spread : roam) - roam) * pull * 0.85;
+    const y = swimY + ((feed ? feed.y + row * 10 : swimY) - swimY) * pull * 0.6;
     const size = bowl ? 0.52 : rows === 2 ? 0.44 : count === 1 ? 0.78 : count === 2 ? 0.62 : 0.52;
-    const direction = Math.cos(phase);
+    const direction = pull > 0.3 ? 1 : Math.cos(phase);
     const flipped = direction < 0 !== (pet.getAttribute('data-pet') === 'whiskerfin');
     const turn = calm ? 1 : Math.min(1, 0.42 + Math.abs(direction) * 3);
     if (pet.getAttribute('data-mirrored') !== String(flipped)) {

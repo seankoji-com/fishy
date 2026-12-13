@@ -11,19 +11,92 @@ import {
   sleep,
   BED_COUNT,
   MAX_CHICKENS,
+  pickEgg,
+  CROPS,
+  inStore,
+  BOX_COST,
+  BOX_SIZE,
+  MAX_BIRTHS,
+  MAX_BOXES,
+  boxCount,
+  residents,
+  type Box,
+  type Brood,
   type Crop,
   type Farm,
 } from '../game/farm';
-import { animateYard, landscape, plantArt } from './homestead';
+import {
+  CENTRE_ARRIVAL,
+  EGGS_SHOWN,
+  YARD_ARRIVAL,
+  YARD_BAG,
+  YARD_DOOR,
+  YARD_ENTRY,
+  YARD_PORTAL,
+  atYardExit,
+  boxSlot,
+  eggAt,
+  groundOf,
+  onPortal,
+  pondShape,
+  spotAt,
+  standAt,
+  steerYard,
+  yardAt,
+  type Heading,
+  type Where,
+  type YardSpot,
+  type YardWalk,
+} from '../game/yard';
+import {
+  bagFish,
+  baggable,
+  breedingOpen,
+  BREEDING_AT,
+  buyBox,
+  canBuyBox,
+  takeFish,
+} from '../game/breeding';
+import { LETTER_SIZE, fish, icon } from './art';
+import { bag, centreScene, portalTo } from './centre';
+import { FISH_NAME } from './view';
+import { basketCount, type FishId } from '../game/rules';
+import { animateYard, drawKitty, eggArt, landscape, plantArt, FEED_SECONDS } from './homestead';
 import { createTrip } from './trip';
 import { countCoins } from './view';
 import { buyHouse, improve, tend, pickApple, type GameState } from '../game/rules';
 import { sellHaul, useEgg, EGG_PRICE } from '../game/dive';
 
-function pondHint({ farm, hasStall, hasRod }: GameState) {
+/** "Minnow", "Parrotfish": a fish's name to start a line with. */
+function fishName(kind: FishId) {
+  const name = FISH_NAME[kind];
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+/**
+ * A fish's picture for a button. The Buttonfish is drawn bigger than the
+ * others (order bubbles shrink it to 0.3 where the rest take 0.5), so it gets
+ * a wider view to come out the same size.
+ */
+function fishIcon(kind: FishId) {
+  return icon(fish(kind), kind === 'buttonfish' ? '-43 -33 87 67' : '-26 -20 52 40');
+}
+
+/** "1 carrot", "6 bananas". */
+function cropCount(crop: Crop, count: number) {
+  return `${count} ${crop}${count === 1 ? '' : 's'}`;
+}
+
+function pondHint(state: GameState) {
+  const { farm, hasStall, hasRod } = state;
+  const catches = basketCount(state.caught);
+  if (catches >= BREEDING_AT && farm.boxes.every((box) => !boxCount(box)))
+    return 'The fish breeding centre is open! Put fish in the bag, then step on the portal.';
   if (farm.pets.length === capacity(farm) && farm.pets.length < 6)
     return 'No room for more fish! Visit Upgrades for a bigger pond.';
   const clues = [];
+  if (catches >= BREEDING_AT / 2 && catches < BREEDING_AT)
+    clues.push(`Catch ${BREEDING_AT - catches} more fish to open the fish breeding centre.`);
   if (!farm.pets.includes('comet')) clues.push('Near the dock, look for a Cometfin’s forked tail.');
   if (!farm.pets.includes('moon')) clues.push('A Moonray glides on wide wings in deep water.');
   if (!farm.pets.includes('queen')) clues.push('Look for the Queen’s crown in deep water.');
@@ -36,27 +109,75 @@ function pondHint({ farm, hasStall, hasRod }: GameState) {
   }
   return clues[(farm.day - 1) % clues.length] ?? 'All six pets are home!';
 }
+
+/** How the cat comes into the yard: out of the front door, or up the path from the dock. */
+type Entry = 'door' | 'path' | 'stay';
+
+/** The cat steps out of the door over this long. */
+const DOOR_MS = 1550;
+/** The cat walks into the yard from the dock path over this long. */
+const PATH_MS = 450;
+/** Each step of the walk in the yard. Running steps twice as fast. */
+const STEP_MS = 140;
+/** How often a hen clucks: somewhere between these, in milliseconds. */
+const CLUCK_EVERY: readonly [number, number] = [3500, 9000];
+
+const ARROWS: Readonly<Record<string, readonly [Heading, Heading]>> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
+
 export function createFarm(
   game: () => GameState,
   write: (farm: Farm) => void,
   resume: (walk: boolean) => void,
   commit: (state: GameState) => void,
   time: () => number,
+  cluck: () => void = () => {},
 ) {
   const read = () => game().farm;
   const dialog = document.querySelector<HTMLDialogElement>('#farm')!;
   const land = dialog.querySelector<SVGSVGElement>('#land')!;
+  const catLayer = dialog.querySelector<SVGSVGElement>('#home-cat')!;
   const kitty = dialog.querySelector<SVGGElement>('[data-kitty]')!;
   const beds = dialog.querySelector<HTMLElement>('.beds')!;
+  const eggs = dialog.querySelector<HTMLElement>('.eggs')!;
   const button = (id: string) => dialog.querySelector<HTMLButtonElement>('#' + id)!;
   const news = dialog.querySelector('#farm-news')!;
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const touch = matchMedia('(pointer: coarse)');
+  // What the cat could use from where it stands, written over its head.
+  const prompt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+  prompt.setAttribute('class', 'yard-letter');
+  prompt.setAttribute('font-size', String(LETTER_SIZE));
+  prompt.setAttribute('text-anchor', 'middle');
+  prompt.dataset.prompt = '';
+  catLayer.append(prompt);
+
   let seed: Crop = 'carrot';
   let night = false;
   let since = 0;
   let key = '';
-  let walking = false;
-  let departure: number | null = null;
+  let leaving = false;
+  let walk: YardWalk = standAt(YARD_DOOR);
+  let facing: -1 | 1 = 1;
+  let entry: Entry = 'door';
+  let enteredAt: number | null = null;
+  let moved = false;
+  let running = false;
+  let fedAt: number | null = null;
+  let warnedNight = false;
+  /** In the yard, or through the portal at the breeding centre. */
+  let where: Where = 'yard';
+  /** A portal works once the cat has stepped off the one it arrived on. */
+  let armed = true;
+  const boxes = dialog.querySelector<HTMLElement>('.boxes')!;
+  const held = new Map<string, readonly [Heading, Heading]>();
+  const nextCluck: number[] = [];
+  const lastCluck: number[] = [];
+
   const tripView = createTrip(game, commit, time, draw);
   const market = document.querySelector<HTMLDialogElement>('#market')!;
   const wares = market.querySelector('#wares')!;
@@ -86,6 +207,8 @@ export function createFarm(
     const { coins, farm } = game();
     market.querySelector('#market-title')!.textContent = `Home upgrades · ${countCoins(coins)}`;
     marketNews.textContent = message;
+    wares.replaceChildren(...offers.map(({ offer }) => offer));
+    market.querySelector('#market-back')!.textContent = 'Back home';
     for (const { offer, item } of offers) {
       const { name, cost, detail } = improvements[item];
       const reason = lockedReason(farm, item);
@@ -101,11 +224,14 @@ export function createFarm(
     }
   }
   button('upgrades').onclick = () => {
-    if (walking) return;
+    if (leaving) return;
+    stopWalking();
     showOffers('Choose an upgrade. Tap a locked item to see what it needs.');
     market.showModal();
   };
-  market.querySelector('button#market-back')!.addEventListener('click', () => market.close());
+  const backButton = market.querySelector<HTMLButtonElement>('button#market-back')!;
+  backButton.addEventListener('click', () => market.close());
+  market.addEventListener('close', () => dialog.focus({ preventScroll: true }));
   function supper() {
     const before = game();
     if (before.farm.owned.includes('restaurant')) return tripView.dinner();
@@ -122,14 +248,16 @@ export function createFarm(
     const before = game();
     const after = useEgg(before, 'sell');
     if (before === after) {
-      news.textContent = 'Each chicken lays an egg every 1–3 days.';
+      news.textContent = before.farm.laid
+        ? 'Pick up the eggs in the barn first.'
+        : 'Each chicken lays an egg every 1–3 days.';
       return;
     }
     commit(after);
     draw(`Sold an egg for ${EGG_PRICE} coin!`);
   };
   button('outing').onclick = () => {
-    if (walking) return;
+    if (leaving) return;
     if (night && (read().haul?.length || canServeEggs(read()))) supper();
     else if (!night && read().haul === null) tripView.plan();
     else
@@ -138,12 +266,20 @@ export function createFarm(
         : 'Dive again tomorrow morning.';
   };
 
+  function nextEggIn(farm: Farm) {
+    const days = Math.min(...farm.layIn);
+    return days === 1 ? 'tomorrow' : `in ${days} days`;
+  }
+
   function draw(message: string) {
     const farm = read();
     land.setAttribute(
       'aria-label',
       (farm.house ? 'House. ' : 'Cushion. ') +
-        (farm.owned.includes('barn') ? `Barn with ${farm.chickens} chickens. ` : '') +
+        (farm.owned.includes('barn')
+          ? `Barn with ${farm.chickens} chickens` +
+            (farm.laid ? ` and ${farm.laid} egg${farm.laid === 1 ? '' : 's'}. ` : '. ')
+          : '') +
         (capacity(farm) === 1 ? 'Fishbowl' : 'Pond') +
         `, ${farm.pets.length} of ${capacity(farm)}. ` +
         farm.pets.map((id) => petNames[id]).join(', '),
@@ -154,10 +290,11 @@ export function createFarm(
     const egg = button('sell-egg');
     egg.hidden = !farm.chickens;
     egg.setAttribute('aria-disabled', String(!farm.eggs));
-    const days = Math.min(...farm.layIn);
     egg.innerHTML = farm.eggs
       ? `Eggs · ${farm.eggs}<small>Sell 1 · +${EGG_PRICE}</small>`
-      : `Next egg<small>${days === 1 ? 'Tomorrow' : days + ' days'}</small>`;
+      : farm.laid
+        ? `Eggs · 0<small>Pick up ${farm.laid}</small>`
+        : `Next egg<small>${nextEggIn(farm) === 'tomorrow' ? 'Tomorrow' : nextEggIn(farm).slice(3)}</small>`;
     const tree = button('pick-apple');
     tree.hidden = !farm.owned.includes('tree');
     tree.setAttribute('aria-disabled', String(!farm.apples));
@@ -185,7 +322,11 @@ export function createFarm(
       'aria-disabled',
       String(night ? !farm.haul?.length && !canServeEggs(farm) : farm.haul !== null),
     );
+    const open = breedingOpen(game());
     const scene = [
+      where,
+      open,
+      farm.boxes.length,
       night,
       upgraded,
       capacity(farm),
@@ -195,36 +336,50 @@ export function createFarm(
       farm.apples,
     ].join('-');
     if (key !== scene) {
-      land.innerHTML = landscape(farm, night);
+      land.innerHTML =
+        where === 'centre'
+          ? centreScene(farm)
+          : landscape(farm, night) +
+            (open ? `<g fill="none" class="ink" stroke-width="2.2">${portalTo()}${bag()}</g>` : '');
       key = scene;
     }
     dialog.dataset.night = String(night);
     dialog.querySelector('#farm-title')!.textContent =
       (night ? 'Good night' : 'Home') + ' · Day ' + farm.day;
     dialog.querySelector('#farm-goal')!.textContent = 'Save for a house';
-    dialog.querySelector('#produce')!.textContent =
-      upgraded && !farm.owned.includes('restaurant') && !farm.melons && !farm.carrots
-        ? farm.plots.length
-          ? 'Crops sell on picking'
-          : 'No garden yet'
-        : upgraded
-          ? `${farm.carrots} carrot${farm.carrots === 1 ? '' : 's'} · ${farm.melons} melon${farm.melons === 1 ? '' : 's'}`
-          : `${countCoins(game().coins)}`;
+    const pantry = CROPS.filter((crop) => inStore(farm, crop)).map((crop) =>
+      cropCount(crop, inStore(farm, crop)),
+    );
+    dialog.querySelector('#produce')!.textContent = !upgraded
+      ? countCoins(game().coins)
+      : pantry.length
+        ? pantry.join(' · ')
+        : !farm.plots.length
+          ? 'No garden yet'
+          : farm.owned.includes('restaurant')
+            ? 'Crops make side dishes'
+            : 'Crops sell on picking';
     button('upgrade').hidden = upgraded;
     button('upgrade').textContent = `Buy house · ${HOUSE_COST} coins`;
     button('upgrade').setAttribute('aria-disabled', String(game().coins < HOUSE_COST));
     beds.hidden = !farm.plots.length;
-    button('carrot').hidden = button('melon').hidden = !farm.plots.length;
+    button('seed').hidden = !farm.plots.length;
     button('trail').hidden = night;
     news.textContent = message;
     button('dock').hidden = night;
+    button('sleep').hidden = false;
     button('sleep').textContent = night ? 'Sleep till dawn' : 'End day';
     button('sleep').setAttribute('aria-disabled', String(!night && !farm.sales));
-    for (const crop of ['carrot', 'melon'] as const) {
-      button(crop).setAttribute('aria-pressed', String(crop === seed));
-      const { cost, nights } = crops[crop];
-      button(crop).innerHTML =
-        `${crop === 'carrot' ? 'Carrot' : 'Melon'} · ${cost} coin${cost === 1 ? '' : 's'}<small>${nights} night${nights === 1 ? '' : 's'}</small>`;
+    {
+      // One button picks the seed: each press moves on to the next crop.
+      const { name, cost, nights, yield: count } = crops[seed];
+      button('seed').dataset.seed = seed;
+      button('seed').setAttribute(
+        'aria-label',
+        `Seed: ${name}, ${cost} coin${cost === 1 ? '' : 's'}, ${nights} night${nights === 1 ? '' : 's'}. Press for the next seed.`,
+      );
+      button('seed').innerHTML =
+        `${name}${count > 1 ? ' ×' + count : ''} · ${cost} coin${cost === 1 ? '' : 's'} ▸<small>${nights} night${nights === 1 ? '' : 's'}</small>`;
     }
     beds.replaceChildren(
       ...farm.plots.map((plot, index) => {
@@ -248,34 +403,284 @@ export function createFarm(
           String(Boolean(plot?.nights) || (!plot && game().coins < crops[seed].cost)),
         );
         bed.onclick = () => {
-          const before = game();
-          const next = tend(before, index, seed);
-          if (next === before) {
-            news.textContent = plot
-              ? `Still growing! Sleep ${label} to pick this ${plot.crop}.`
-              : `You need ${crops[seed].cost} coin${crops[seed].cost === 1 ? '' : 's'} for this seed.`;
-            return;
-          }
-          commit(next);
-          draw(
-            !plot
-              ? `Planted a ${seed}! Sleep to grow it.`
-              : next.coins > before.coins
-                ? `Sold a ${plot.crop} for ${next.coins - before.coins} coins. 1 coin profit!`
-                : `Picked a ${plot.crop}! +${crops[plot.crop].bonus} coins with a fish sale.`,
-          );
+          tendBed(index);
           beds.querySelectorAll('button')[index]?.focus({ preventScroll: true });
         };
         return bed;
       }),
     );
+    const lying = Math.min(farm.laid, EGGS_SHOWN);
+    eggs.replaceChildren(
+      ...Array.from({ length: lying }, (_, index) => {
+        const one = document.createElement('button');
+        const at = eggAt(index);
+        one.type = 'button';
+        one.dataset.egg = String(index);
+        one.style.left = `${(at.x / 640) * 100}%`;
+        one.style.top = `${(at.y / 400) * 100}%`;
+        one.innerHTML = eggArt();
+        one.setAttribute('aria-label', `Pick up an egg. ${farm.laid} in the barn.`);
+        one.onclick = () => collectEgg();
+        return one;
+      }),
+    );
+    placeOver(button('bag'), YARD_BAG.x, YARD_BAG.y - 18, 44, 44);
+    placeOver(button('portal'), YARD_PORTAL.x, YARD_PORTAL.y, 64, 30);
+    button('bag').hidden = button('portal').hidden = !open;
+    // The pond's fish can be fed by a tap as well as by Space.
+    const water = pondShape(farm);
+    placeOver(button('feed'), water.cx, water.cy, water.rx * 1.6, water.ry * 1.4);
+    button('feed').hidden = !farm.pets.length;
+    if (where === 'centre') drawCentre(farm);
+    else {
+      boxes.replaceChildren();
+      button('buy-box').hidden = button('home-portal').hidden = true;
+    }
   }
-  for (const crop of ['carrot', 'melon'] as const)
-    button(crop).onclick = () => {
-      seed = crop;
-      draw(`Tap an empty bed to plant a ${seed}.`);
-    };
-  button('pick-apple').onclick = () => {
+
+  /** Lay a button over a thing in the drawing: centred on x, y, so many units across and down. */
+  function placeOver(control: HTMLElement, x: number, y: number, w: number, h: number) {
+    control.style.left = `${((x - w / 2) / 640) * 100}%`;
+    control.style.top = `${((y - h / 2) / 400) * 100}%`;
+    control.style.width = `${(w / 640) * 100}%`;
+    control.style.height = `${(h / 400) * 100}%`;
+  }
+
+  /* -------------------------------------------------------------- */
+  /* The fish breeding centre                                        */
+  /* -------------------------------------------------------------- */
+
+  /** In the centre the yard's things are put away, and the boxes come out. */
+  function drawCentre(farm: Farm) {
+    for (const id of [
+      'pick-apple',
+      'sell-egg',
+      'upgrades',
+      'outing',
+      'upgrade',
+      'seed',
+      'sleep',
+      'trail',
+      'dock',
+      'bag',
+      'portal',
+      'feed',
+    ])
+      button(id).hidden = true;
+    beds.hidden = true;
+    eggs.replaceChildren();
+    dialog.querySelector<HTMLElement>('#farm-goal')!.hidden = true;
+    dialog.querySelector('#farm-title')!.textContent = 'Fish breeding centre';
+    dialog.querySelector('#produce')!.textContent = countCoins(game().coins);
+    land.setAttribute(
+      'aria-label',
+      `Fish breeding centre with ${farm.boxes.length} box${farm.boxes.length === 1 ? '' : 'es'}.`,
+    );
+    const buy = button('buy-box');
+    buy.hidden = farm.boxes.length >= MAX_BOXES;
+    buy.textContent = `Box · ${BOX_COST} coins`;
+    buy.setAttribute('aria-disabled', String(!canBuyBox(game())));
+    button('home-portal').hidden = false;
+    boxes.replaceChildren(
+      ...farm.boxes.map((box, index) => {
+        const one = document.createElement('button');
+        one.type = 'button';
+        one.dataset.box = String(index);
+        const slot = boxSlot(index);
+        placeOver(one, slot.x + 2, slot.y - 22, 62, 48);
+        const kinds = residents(box).slice(0, 3);
+        one.innerHTML =
+          `<span class="fishes">${kinds.map((b) => fishIcon(b.kind as FishId)).join('')}</span>` +
+          `<span>${boxCount(box)}/${BOX_SIZE}</span>`;
+        one.setAttribute('aria-label', `Box ${index + 1}: ${describeBox(box)}. Open it.`);
+        one.onclick = () => openBox(index);
+        return one;
+      }),
+    );
+  }
+
+  function describeBox(box: Box) {
+    if (!boxCount(box)) return 'empty';
+    return residents(box)
+      .map((b) => `${b.count} ${FISH_NAME[b.kind as FishId]}${b.count === 1 ? '' : 's'}`)
+      .join(', ');
+  }
+
+  function broodNote(brood: Brood, box: Box) {
+    if (brood.births >= MAX_BIRTHS) return `Bred ${MAX_BIRTHS} times`;
+    if (brood.count < 2) return 'Needs a pair';
+    if (boxCount(box) >= BOX_SIZE) return 'Box is full';
+    return `Baby in ${brood.due} night${brood.due === 1 ? '' : 's'}`;
+  }
+
+  /** Show a panel of choices in the market dialog. */
+  function panel(title: string, message: string, choices: HTMLButtonElement[]) {
+    stopWalking();
+    // A choice that redraws the panel keeps the keyboard on the same place in it.
+    const focused = [...wares.children].indexOf(document.activeElement as Element);
+    market.querySelector('#market-title')!.textContent = title;
+    marketNews.textContent = message;
+    wares.replaceChildren(...choices);
+    market.querySelector('#market-back')!.textContent = 'Done';
+    if (!market.open) market.showModal();
+    if (focused >= 0)
+      (choices[Math.min(focused, choices.length - 1)] ?? backButton).focus({ preventScroll: true });
+  }
+
+  /**
+   * A panel takes the keyboard away from the yard, so an arrow let go while it
+   * is open would never be heard. Stop the cat before it opens.
+   */
+  function stopWalking() {
+    if (!held.size && !running) return;
+    held.clear();
+    running = false;
+    steer();
+  }
+
+  function choice(html: string, label: string, act: () => void, disabled = false) {
+    const one = document.createElement('button');
+    one.type = 'button';
+    one.innerHTML = html;
+    one.setAttribute('aria-label', label);
+    one.setAttribute('aria-disabled', String(disabled));
+    one.onclick = act;
+    return one;
+  }
+
+  function openBox(index: number, message?: string) {
+    const box = read().boxes[index];
+    if (!box) return;
+    panel(
+      `Box ${index + 1} · ${boxCount(box)}/${BOX_SIZE}`,
+      message ??
+        (boxCount(box)
+          ? 'Two of a kind have a baby every 2 nights. Take fish to the bucket to sell them.'
+          : 'This box is empty. Put fish in the bag at home to send them here.'),
+      residents(box).map((brood) => {
+        const name = fishName(brood.kind as FishId);
+        return choice(
+          `${fishIcon(brood.kind as FishId)}<strong>${name} ×${brood.count}</strong><span>${broodNote(brood, box)}</span><b>Take 1</b>`,
+          `${name}, ${brood.count}. ${broodNote(brood, box)}. Take one to the bucket.`,
+          () => {
+            commit(takeFish(game(), index, brood.kind));
+            draw(`A ${name} went to the bucket on the dock.`);
+            openBox(index, `A ${name} went to the bucket on the dock.`);
+          },
+        );
+      }),
+    );
+  }
+
+  function openBag(message?: string) {
+    const state = game();
+    const kinds = baggable(state);
+    const full = state.farm.boxes.every((box) => boxCount(box) >= BOX_SIZE);
+    panel(
+      'Bag to the breeding centre',
+      message ??
+        (!kinds.length
+          ? 'The bucket on the dock is empty. Catch some fish first.'
+          : full
+            ? 'Every box is full. Buy another box at the breeding centre.'
+            : 'Put a fish from the bucket in the bag. It turns up in a box at the centre.'),
+      kinds.map((kind) => {
+        const name = fishName(kind);
+        const count = state.basket[kind] ?? 0;
+        return choice(
+          `${fishIcon(kind)}<strong>${name} ×${count}</strong><span>In the bucket</span><b>Send 1</b>`,
+          `${name}, ${count} in the bucket. Send one to the breeding centre.`,
+          () => {
+            const before = game();
+            const after = bagFish(before, kind);
+            if (after === before)
+              return openBag('Every box is full. Buy another box at the centre.');
+            commit(after);
+            draw(`A ${name} went off to the breeding centre.`);
+            openBag(`A ${name} went off to the breeding centre.`);
+          },
+          full,
+        );
+      }),
+    );
+  }
+
+  function buyABox() {
+    const before = game();
+    const after = buyBox(before);
+    if (after === before) {
+      news.textContent =
+        before.farm.boxes.length >= MAX_BOXES
+          ? 'The centre is full of boxes.'
+          : `A box costs ${BOX_COST} coins. Earn ${BOX_COST - before.coins} more.`;
+      return;
+    }
+    commit(after);
+    draw(`A new box! ${after.farm.boxes.length} of ${MAX_BOXES}.`);
+    // The eighth box hides the button that bought it: keep the keyboard in the centre.
+    if (button('buy-box').hidden) dialog.focus({ preventScroll: true });
+  }
+
+  /** Step through a portal to the other place. */
+  function teleport(to: Where) {
+    where = to;
+    held.clear();
+    walk = standAt(to === 'centre' ? CENTRE_ARRIVAL : YARD_ARRIVAL, time());
+    facing = 1;
+    armed = false;
+    entry = 'stay';
+    key = '';
+    since = 0;
+    dialog.style.filter = calm.matches ? '' : 'brightness(.55)';
+    draw(
+      to === 'centre'
+        ? 'Welcome to the fish breeding centre! Step on the portal to go home.'
+        : 'Back home!',
+    );
+    // The portal button just used is hidden on the other side: give the
+    // keyboard back to the place itself, so the arrows walk at once.
+    dialog.focus({ preventScroll: true });
+  }
+
+  /* -------------------------------------------------------------- */
+  /* Things to do in the yard, by button or by Space                  */
+  /* -------------------------------------------------------------- */
+
+  function tendBed(index: number) {
+    const plot = read().plots[index];
+    if (plot === undefined) return;
+    const label = plot?.nights ? `${plot.nights} night${plot.nights === 1 ? '' : 's'}` : '';
+    const before = game();
+    const next = tend(before, index, seed);
+    if (next === before) {
+      news.textContent = plot
+        ? `Still growing! Sleep ${label} to pick this ${plot.crop}.`
+        : `You need ${crops[seed].cost} coin${crops[seed].cost === 1 ? '' : 's'} for this seed.`;
+      return;
+    }
+    commit(next);
+    if (!plot) return draw(`Planted a ${seed}! Sleep to grow it.`);
+    const { cost, bonus, yield: count } = crops[plot.crop];
+    const earned = next.coins - before.coins;
+    const profit = earned - cost;
+    draw(
+      earned > 0
+        ? `Sold ${cropCount(plot.crop, count)} for ${countCoins(earned)}. ${countCoins(profit)} profit!`
+        : `Picked ${cropCount(plot.crop, count)}! +${countCoins(bonus)} ${count > 1 ? 'each ' : ''}with a fish sale.`,
+    );
+  }
+
+  function chooseSeed(crop: Crop) {
+    seed = crop;
+    draw(`Tap an empty bed to plant a ${seed}.`);
+  }
+
+  /** The next seed along, round to the first again. */
+  function nextSeed() {
+    chooseSeed(CROPS[(CROPS.indexOf(seed) + 1) % CROPS.length] ?? 'carrot');
+  }
+
+  function pickTheApple() {
     const before = game();
     const after = pickApple(before);
     if (after === before) {
@@ -284,9 +689,123 @@ export function createFarm(
     }
     commit(after);
     draw('Sold an apple for 1 coin!');
-  };
+  }
+
+  function collectEgg() {
+    const before = game();
+    const farm = pickEgg(before.farm);
+    if (farm === before.farm) {
+      news.textContent = before.farm.chickens
+        ? `No eggs yet. The next one comes ${nextEggIn(before.farm)}.`
+        : 'Buy a chicken to get eggs.';
+      return;
+    }
+    commit({ ...before, farm });
+    cluck();
+    draw(
+      `Picked up an egg! ${farm.eggs} in your basket` +
+        (farm.laid ? `, ${farm.laid} still in the barn.` : '.'),
+    );
+  }
+
+  function feedFish() {
+    const farm = read();
+    if (!farm.pets.length) {
+      news.textContent = `Nobody lives in the ${capacity(farm) === 1 ? 'fishbowl' : 'pond'} yet. Catch a legendary fish at the dock.`;
+      return;
+    }
+    fedAt = time();
+    const names = farm.pets.map((id) => petNames[id]);
+    news.textContent =
+      names.length === 1
+        ? `You sprinkle some food. ${names[0]} gobbles it up!`
+        : `You sprinkle some food. ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} gobble it up!`;
+  }
+
+  function goToBed() {
+    if (!night && !read().sales) {
+      news.textContent = 'Sell at least one fish before bedtime.';
+      return;
+    }
+    if (!night) {
+      write(endDay(read()));
+      return arrive(true, 'stay');
+    }
+    if (read().haul?.length) return supper();
+    const before = read();
+    const morning = sleep(before, Math.random);
+    write(morning);
+    arrive(false, 'door');
+    const laid = morning.laid - before.laid;
+    if (laid)
+      news.textContent = `${laid} fresh egg${laid === 1 ? '' : 's'} in the barn! Pick ${laid === 1 ? 'it' : 'them'} up to sell or cook.`;
+  }
+
+  /** What Space would do where the cat stands, in a couple of words. */
+  function promptFor(spot: YardSpot | null): string {
+    const farm = read();
+    if (!spot) return '';
+    switch (spot.kind) {
+      case 'tree':
+        return farm.apples ? 'pick an apple' : 'no apples yet';
+      case 'pond':
+        return farm.pets.length ? 'feed the fish' : 'empty pond';
+      case 'door':
+        return night
+          ? farm.haul?.length
+            ? 'dinner first'
+            : 'sleep'
+          : farm.sales
+            ? 'end the day'
+            : 'sell a fish first';
+      case 'eggs':
+        return farm.laid ? 'pick up an egg' : 'no eggs yet';
+      case 'bed': {
+        const plot = farm.plots[spot.index];
+        if (!plot) return `plant a ${seed}`;
+        return plot.nights ? 'growing' : `pick the ${plot.crop}`;
+      }
+      case 'bag':
+        return 'put fish in the bag';
+      case 'box':
+        return `open box ${spot.index + 1}`;
+      case 'buy-box':
+        return `buy a box · ${BOX_COST} coins`;
+    }
+  }
+
+  function useSpot(spot: YardSpot | null) {
+    if (!spot) {
+      news.textContent =
+        where === 'centre'
+          ? 'Walk up to a box, or step on the portal to go home.'
+          : 'Walk up to the tree, the pond, the beds, the barn or the door.';
+      return;
+    }
+    switch (spot.kind) {
+      case 'bag':
+        return openBag();
+      case 'box':
+        return openBox(spot.index);
+      case 'buy-box':
+        return buyABox();
+      case 'tree':
+        return pickTheApple();
+      case 'pond':
+        return feedFish();
+      case 'door':
+        return goToBed();
+      case 'eggs':
+        return collectEgg();
+      case 'bed':
+        return tendBed(spot.index);
+    }
+  }
+
+  button('seed').onclick = nextSeed;
+  button('pick-apple').onclick = pickTheApple;
   button('upgrade').onclick = () => {
-    if (walking) return;
+    if (leaving) return;
     const old = read();
     commit(buyHouse(game()));
     const farm = read();
@@ -298,12 +817,65 @@ export function createFarm(
     draw('Your house is ready! Visit Upgrades to start a garden or build a barn.');
     button('upgrades').focus();
   };
-  function arrive(dark: boolean) {
-    walking = false;
-    departure = null;
+
+  /* -------------------------------------------------------------- */
+  /* Walking round the yard                                          */
+  /* -------------------------------------------------------------- */
+
+  function ground() {
+    return groundOf(read(), where);
+  }
+
+  function catAt(now: number) {
+    return yardAt(ground(), walk, now);
+  }
+
+  /** What the cat could use from where it stands. */
+  function spotHere(now: number) {
+    return spotAt(read(), catAt(now), where, breedingOpen(game()));
+  }
+
+  button('bag').onclick = () => openBag();
+  button('feed').onclick = () => feedFish();
+  button('portal').onclick = () => teleport('centre');
+  button('home-portal').onclick = () => teleport('yard');
+  button('buy-box').onclick = buyABox;
+
+  function steer() {
+    let dx = 0;
+    let dy = 0;
+    for (const [x, y] of held.values()) {
+      dx += x;
+      dy += y;
+    }
+    const sx = Math.sign(dx) as Heading;
+    const sy = Math.sign(dy) as Heading;
+    walk = steerYard(ground(), walk, sx, sy, running, time());
+    if (sx) facing = sx;
+    if (sx || sy) moved = true;
+  }
+
+  function arrive(dark: boolean, from: Entry) {
+    leaving = false;
     since = 0;
     night = dark;
     key = '';
+    held.clear();
+    running = false;
+    fedAt = null;
+    warnedNight = false;
+    entry = from;
+    enteredAt = null;
+    if (where === 'centre' && from !== 'stay') where = 'yard';
+    armed = true;
+    if (from === 'door') {
+      walk = standAt(YARD_DOOR, time());
+      facing = 1;
+    } else if (from === 'path') {
+      walk = standAt(YARD_ENTRY, time());
+      facing = -1;
+    } else walk = standAt(catAt(time()), time());
+    if (from !== 'stay') moved = false;
     const farm = read();
     draw(
       night
@@ -312,24 +884,27 @@ export function createFarm(
               ? farm.owned.includes('restaurant')
                 ? ' · Dinner is ready!'
                 : ' · Sell your haul!'
-              : '')
+              : ' · Sleep in the house when you’re ready.')
         : !farm.house
           ? `Fish for ${DAY_MS / 60000} minutes. Sell fish to buy a house.`
-          : read().plots.some((p) => p?.nights === 0)
-            ? farm.owned.includes('restaurant')
-              ? 'Pick ripe crops for side dishes.'
-              : 'Pick ripe crops to sell for 1 coin profit each.'
-            : pondHint(game()),
+          : farm.laid
+            ? `${farm.laid} egg${farm.laid === 1 ? '' : 's'} waiting in the barn.`
+            : read().plots.some((p) => p?.nights === 0)
+              ? farm.owned.includes('restaurant')
+                ? 'Pick ripe crops for side dishes.'
+                : 'Pick ripe crops to sell for 1 coin profit each.'
+              : pondHint(game()),
     );
-    animateYard(land, kitty, 0, night, calm.matches);
     if (!dialog.open) dialog.showModal();
     dialog.style.filter = calm.matches ? '' : 'brightness(.55)';
-    button(night ? 'sleep' : 'dock').focus({ preventScroll: true });
+    // The yard itself has the focus, so Space uses things and the arrows walk.
+    dialog.focus({ preventScroll: true });
   }
-  function leave(walk = false) {
+  function leave(walkOn = false) {
     if (night) return;
+    held.clear();
     dialog.close();
-    resume(walk);
+    resume(walkOn);
   }
   dialog.oncancel = (e) => {
     e.preventDefault();
@@ -337,50 +912,155 @@ export function createFarm(
   };
   button('dock').onclick = () => leave();
   function startWalk() {
-    if (night || walking) return;
-    walking = true;
+    if (night || leaving) return;
+    held.clear();
+    held.set('trail', [1, 0]);
+    steer();
     news.textContent = 'Off to the dock!';
   }
   button('trail').onclick = startWalk;
+  button('sleep').onclick = goToBed;
+
+  /** Space and Enter belong to a button that has the focus. Anywhere else, Space uses things. */
+  function onControl(event: KeyboardEvent) {
+    const target = event.target instanceof Element ? event.target : null;
+    return !!target?.closest('button, a, input, select, textarea');
+  }
   dialog.addEventListener('keydown', (event) => {
-    if (event.key === 'ArrowRight') {
-      event.preventDefault();
-      startWalk();
-    }
-  });
-  button('sleep').onclick = () => {
-    if (!night && !read().sales) {
-      news.textContent = 'Sell at least one fish before bedtime.';
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === 'Shift') {
+      running = true;
+      steer();
       return;
     }
-    if (!night) {
-      write(endDay(read()));
-      return arrive(true);
+    const arrow = ARROWS[event.key];
+    if (arrow) {
+      event.preventDefault();
+      if (event.repeat) return;
+      held.delete('trail');
+      held.set(event.key, arrow);
+      running = event.shiftKey;
+      steer();
+      return;
     }
-    if (read().haul?.length) return supper();
-    const before = read();
-    const morning = sleep(before, Math.random);
-    write(morning);
-    arrive(false);
-    const laid = morning.eggs - before.eggs;
-    if (laid)
-      news.textContent = `${laid} fresh egg${laid === 1 ? '' : 's'}! Sell at the barn or keep for an omelette.`;
-  };
+    if (event.key === ' ' && !onControl(event)) {
+      event.preventDefault();
+      if (event.repeat || leaving) return;
+      useSpot(spotHere(time()));
+      return;
+    }
+    // S moves on to the next seed; 1 to 5 pick one straight away.
+    if (!onControl(event) && !event.repeat && read().plots.length) {
+      if (event.key === 's' || event.key === 'S') nextSeed();
+      const picked = CROPS[Number(event.key) - 1];
+      if (/^[1-9]$/.test(event.key) && picked) chooseSeed(picked);
+    }
+  });
+  // A key comes up wherever the focus has gone by then, a panel included,
+  // so listen on the whole page: a walk must end when its arrow does.
+  document.addEventListener('keyup', (event) => {
+    if (!dialog.open) return;
+    if (event.key === 'Shift' && running) {
+      running = false;
+      steer();
+    }
+    if (ARROWS[event.key] && held.delete(event.key)) steer();
+  });
+  window.addEventListener('blur', () => {
+    held.clear();
+    running = false;
+    if (dialog.open) steer();
+  });
+  // A tap or click on a button gives the focus back to the yard, so Space
+  // goes on using things. The keyboard keeps its focus where it put it.
+  dialog.addEventListener('click', (event) => {
+    if (event.detail > 0 && dialog.open && !market.open) dialog.focus({ preventScroll: true });
+  });
+
+  /** Seconds since each hen last clucked. Each clucks now and then, at her own times. */
+  function cluckTimes(now: number) {
+    const count = read().owned.includes('barn') ? read().chickens : 0;
+    const ages: (number | null)[] = [];
+    for (let i = 0; i < count; i += 1) {
+      nextCluck[i] ??= now + 1500 + i * 2100;
+      if (now >= nextCluck[i]!) {
+        lastCluck[i] = now;
+        nextCluck[i] = now + CLUCK_EVERY[0] + Math.random() * (CLUCK_EVERY[1] - CLUCK_EVERY[0]);
+        if (!tripView.open() && !market.open && document.visibilityState === 'visible') cluck();
+      }
+      const last = lastCluck[i];
+      ages.push(last === undefined ? null : (now - last) / 1000);
+    }
+    return ages;
+  }
+
   return {
     dialog,
-    open: () => arrive(!read().remainingMs),
+    open: () => arrive(!read().remainingMs, 'path'),
     frame(now: number) {
       if (tripView.open()) return tripView.frame(now, calm.matches);
       if (!since) since = now;
+      if (enteredAt === null) enteredAt = now;
       if (dialog.style.filter)
         dialog.style.filter =
           calm.matches || now - since >= 320
             ? ''
             : `brightness(${0.55 + (0.45 * (now - since)) / 320})`;
-      if (walking && departure === null) departure = now;
-      const trip = departure === null ? 0 : Math.min(1, (now - departure) / 1650);
-      animateYard(land, kitty, now - since, night, calm.matches, trip);
-      if (trip === 1) leave(true);
+      const farm = read();
+      const at = catAt(now);
+      // Stepping on a portal takes the cat to the other side, once it has
+      // stepped off the one it arrived on.
+      const portal = (where === 'centre' || breedingOpen(game())) && onPortal(at, where);
+      if (portal && armed) return teleport(where === 'yard' ? 'centre' : 'yard');
+      if (!portal) armed = true;
+      if (where === 'yard' && !night && !leaving && atYardExit(at)) {
+        leaving = true;
+        leave(true);
+        return;
+      }
+      if (where === 'yard' && night && atYardExit(at) && !warnedNight) {
+        warnedNight = true;
+        news.textContent = 'It’s late. Walk to the door to sleep.';
+      }
+      const doorway =
+        entry === 'door' && !calm.matches ? Math.min(1, (now - enteredAt) / DOOR_MS) : 1;
+      const inside = 1 - doorway;
+      // Up the path from the dock, the cat takes its last few steps into view.
+      const arriving =
+        entry === 'path' && !calm.matches ? 1 - Math.min(1, (now - enteredAt) / PATH_MS) : 0;
+      const stepping = walk.dx !== 0 || walk.dy !== 0 || arriving > 0;
+      const t = (now - since) / 1000;
+      const pace = walk.run ? STEP_MS / 2 : STEP_MS;
+      drawKitty(kitty, {
+        x: at.x + arriving * 48,
+        y: at.y - 29 * inside ** 2,
+        facing,
+        step: stepping ? (Math.floor(now / pace) % 2 ? 1 : 2) : 0,
+        blink: t % 4 > 3.75,
+        size: 1 - 0.58 * inside ** 5,
+        t,
+      });
+      const pond = pondShape(farm);
+      animateYard(land, now - since, calm.matches, {
+        clucks: cluckTimes(now),
+        feed:
+          fedAt === null || (now - fedAt) / 1000 >= FEED_SECONDS
+            ? null
+            : { x: pond.cx + pond.rx * 0.55, y: pond.cy - 4, age: (now - fedAt) / 1000 },
+      });
+      // A keyboard player is told how to walk until they do, then what Space would do.
+      // A touch player taps things instead, so the words only name the thing.
+      const spot = spotAt(farm, at, where, breedingOpen(game()));
+      const text = touch.matches
+        ? ''
+        : !moved
+          ? 'Arrows walk · Shift runs'
+          : spot
+            ? `Space: ${promptFor(spot)}`
+            : '';
+      if (prompt.textContent !== text) prompt.textContent = text;
+      prompt.setAttribute('x', String(Math.round(Math.min(Math.max(at.x, 90), 455))));
+      prompt.setAttribute('y', String(Math.round(Math.max(at.y - 84, 40))));
     },
   };
 }

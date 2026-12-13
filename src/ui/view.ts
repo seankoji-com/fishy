@@ -137,6 +137,8 @@ export interface SceneView {
   readonly liftProgress: number;
   readonly spot: SpotId;
   readonly hasRod: boolean;
+  /** True once the lightning rod is bought. */
+  readonly lightning: boolean;
   readonly hasStall: boolean;
   readonly basket: Basket;
   /** The fish that show over the rim of the bucket. */
@@ -303,6 +305,7 @@ export function sceneView(state: GameState, now: number): SceneView {
     liftProgress: fresh ? Math.min(1, (now - fresh.at) / LIFT_MS) : 1,
     spot: state.spot,
     hasRod: state.hasRod,
+    lightning: state.farm.owned.includes('lightning'),
     hasStall: state.hasStall,
     reefLevel: reef(state).level,
     basket: state.basket,
@@ -320,7 +323,11 @@ export function sceneView(state: GameState, now: number): SceneView {
     x: catX(state, now),
     facing: state.facing,
     walking,
-    step: walk ? (Math.floor(Math.max(now - walk.since, 0) / STEP_MS) % 2 === 0 ? 1 : 2) : 0,
+    step: walk
+      ? Math.floor(Math.max(now - walk.since, 0) / (walk.run ? STEP_MS / 2 : STEP_MS)) % 2 === 0
+        ? 1
+        : 2
+      : 0,
     blink: now % BLINK_EVERY_MS >= BLINK_EVERY_MS - BLINK_MS,
     place,
     customers: crowdView(state, now),

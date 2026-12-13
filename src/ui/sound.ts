@@ -110,6 +110,14 @@ export function createSound(effects: HTMLButtonElement, music: HTMLButtonElement
       note('sine', f, at + i * length * 0.6, length, 0.07, f * bend, effects),
     );
   }
+  /** A hen's "bok-bok": two short reedy notes, a little different each time. */
+  function cluck() {
+    if (!ctx || muted || !active(effects) || ctx.state !== 'running') return;
+    const at = ctx.currentTime;
+    const pitch = 560 + Math.random() * 160;
+    note('square', pitch, at, 0.07, 0.025, pitch * 1.5, effects);
+    note('square', pitch * 0.82, at + 0.11, 0.09, 0.025, pitch * 1.3, effects);
+  }
   function frame(state: GameState, now: number, night: boolean) {
     // A tiny fish can dunk the float too. Both dunks sound identical.
     const under = dipAt(state.phase, now) === 'under';
@@ -171,5 +179,5 @@ export function createSound(effects: HTMLButtonElement, music: HTMLButtonElement
     )
       effect([196, 262], 0.07);
   }
-  return { frame, change, pause };
+  return { frame, change, pause, cluck };
 }

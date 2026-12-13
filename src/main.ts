@@ -25,6 +25,7 @@ import {
   startShift,
   timeLeft,
   tick,
+  setRunning,
   walkEnd,
   walkStart,
   walkTo,
@@ -123,11 +124,14 @@ const app = createApp(document, {
     commit(release(state, clock.now()));
   },
   explainBlockedWalk: cannotWalk,
-  walk(direction) {
+  walk(direction, run) {
     const now = clock.now();
     if (direction === null) return commit(walkEnd(state, now));
     if (cannotWalk()) return;
-    commit(walkStart(state, direction, now));
+    commit(walkStart(state, direction, now, run));
+  },
+  run(on) {
+    commit(setRunning(state, on, clock.now()));
   },
   stride(direction) {
     if (cannotWalk()) return;
@@ -241,12 +245,7 @@ function report(previous: GameState, next: GameState): void {
       if (each.served) {
         const pays = next.coins - previous.coins;
         const dish = sideDish(previous.farm);
-        if (dish)
-          news.push(
-            dish === 'carrot'
-              ? `Carrot side dish! ${crops[dish].bonus} extra coins.`
-              : `Melon side dish! ${crops[dish].bonus} extra coins.`,
-          );
+        if (dish) news.push(`${crops[dish].name} side dish! ${crops[dish].bonus} extra coins.`);
         app.showGain(pays);
         news.push(
           `Sold ${describeOrder(each.customer.order, dish ? crops[dish].bonus : 0)}. You have ${countCoins(next.coins)}.`,
@@ -392,6 +391,7 @@ const yard = createFarm(
   },
   commit,
   yardClock.now,
+  () => sound.cluck(),
 );
 function visitFarm() {
   if (document.querySelector('dialog[open]') || cannotWalk()) return;
