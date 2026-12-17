@@ -137,6 +137,7 @@ export interface SceneView {
   readonly liftProgress: number;
   readonly spot: SpotId;
   readonly hasRod: boolean;
+  readonly seaRod: boolean;
   /** True once the lightning rod is bought. */
   readonly lightning: boolean;
   readonly hasStall: boolean;
@@ -305,6 +306,7 @@ export function sceneView(state: GameState, now: number): SceneView {
     liftProgress: fresh ? Math.min(1, (now - fresh.at) / LIFT_MS) : 1,
     spot: state.spot,
     hasRod: state.hasRod,
+    seaRod: state.seaRod,
     lightning: state.farm.owned.includes('lightning'),
     hasStall: state.hasStall,
     reefLevel: reef(state).level,
@@ -523,6 +525,9 @@ export const FISH_NAME: Readonly<Record<FishId, string>> = {
   eel: 'Zebra Eel',
   barracuda: 'Striped Barracuda',
   angler: 'Anglerfish',
+  jelly: 'Ghost Jelly',
+  squid: 'Deep Sea Squid',
+  chomper: 'Spotty Moonlight Chomper',
 };
 
 export const PLACE_NAME: Readonly<Record<PlaceId, string>> = {

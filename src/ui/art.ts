@@ -154,6 +154,9 @@ export const HELD: Readonly<Record<FishId, { x: number; y: number; scale: number
   parrot: SMALL_HOLD,
   eel: SMALL_HOLD,
   barracuda: SMALL_HOLD,
+  jelly: { x: 48, y: -130, scale: 1 },
+  squid: { x: 48, y: -130, scale: 1 },
+  chomper: { x: 48, y: -130, scale: 1 },
   angler: { x: 47, y: -129, scale: 1 },
   minnow: { x: 41, y: -117, scale: 1.05 },
   buttonfish: { x: 50, y: -135, scale: 0.72 },
@@ -338,6 +341,30 @@ const CATCHES = {
     colour: '#99c2ff',
     detail: 'M18 1L21 3L23 0M-19 0Q-10 -3 -2 0T9 -1M-10 3L5 3',
     eye: [14, -2],
+  },
+  jelly: {
+    shape:
+      'M-16 4Q-17 -13 -4 -20Q15 -17 16 3L13 2Q19 21 13 19L9 2L6 4Q11 20 5 18L1 1L-2 4Q1 20 -5 20L-6 1L-9 4Q-10 22 -15 20L-13 2Z',
+    colour: '#c9acff',
+    eye: [-6, -11],
+    secondEye: [4, -11],
+    detail: 'M-6 -6L5 -6L6 -1L-7 0Z M-13 2L-10 -1L-9 4M6 4L8 0L9 2',
+  },
+  squid: {
+    shape: 'M-9 5Q-10 -13 3 -21Q10 -16 9 5Q18 27 11 18L4 8Q9 32 0 10Q-10 32 -5 9Q-20 28 -9 5Z',
+    colour: '#ff99b3',
+    eye: [-3, -9],
+    secondEye: [4, -9],
+    detail: 'M-5 -2Q0 -9 5 -3L3 2L0 0L-4 2Z',
+  },
+  chomper: {
+    shape:
+      'M-20 0L-28 7L-24 -2Q-22 -11 -7 -13L-5 -19L-2 -14L1 -18L3 -13Q18 -12 21 -6L28 -7L25 -4L29 -1L23 0Q19 16 1 16Q-16 15 -20 0Z',
+    colour: '#98ecbd',
+    eye: [-5, -2],
+    secondEye: [4, -2],
+    detail: 'M-20 0Q0 5 23 0M-14 1v4h3V2M0 2v4h3V2M13 1v4h3V1M-9 13V9h3v6M5 15v-5h3v4',
+    bands: 'M-16 -5l0 .3M-10 -9v.3M-3 -7v.3M3 -10v.3M10 -6v.3M16 -4v.3',
   },
   angler: {
     shape:

@@ -12,6 +12,8 @@ import {
   PLACE_X,
   purchaseCost,
   buy,
+  buySeaRod,
+  SEA_ROD_COST,
   canBuy,
   catX,
   initialState,
@@ -165,6 +167,15 @@ const app = createApp(document, {
     });
     state = withCrowd(state);
   },
+  seaRod() {
+    if (!state.hasRod) return say('Buy the Longer Rod before upgrading to the Abyssal Coil.');
+    if (state.coins < SEA_ROD_COST)
+      return say(`Save ${SEA_ROD_COST - state.coins} more coins for the Abyssal Coil.`);
+    commit(buySeaRod(state), () => {
+      news.push('Your Abyssal Coil unlocks The Deep Sea!');
+    });
+    state = withCrowd(state);
+  },
   spot(id: SpotId) {
     if (!isSpotOpen(state, id)) return say('The Longer Rod opens the deep spot.');
     const now = clock.now();
@@ -175,7 +186,14 @@ const app = createApp(document, {
       return;
     }
     commit(selectSpot(current, id, now), (next) => {
-      if (next.spot === id) news.push(id === 'deep' ? 'Deep spot chosen.' : 'Near spot chosen.');
+      if (next.spot === id)
+        news.push(
+          id === 'ocean'
+            ? 'The Deep Sea chosen.'
+            : id === 'deep'
+              ? 'Deep spot chosen.'
+              : 'Near spot chosen.',
+        );
     });
   },
   pauseFor,
