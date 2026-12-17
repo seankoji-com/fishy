@@ -115,7 +115,7 @@ interface Point {
 /** Centre and size of each fishing spot, in scene units. */
 export const SPOTS: Readonly<Record<SpotId, { x: number; y: number; rx: number; ry: number }>> = {
   near: { x: 492, y: 278, rx: 30, ry: 11 },
-  ocean: { x: 410, y: 290, rx: 34, ry: 12 },
+  ocean: { x: 595, y: 271, rx: 34, ry: 12 },
   deep: { x: 578, y: 292, rx: 34, ry: 12 },
 };
 
@@ -239,6 +239,7 @@ const AMBIENT_MS = 80;
 
 function defs(): string {
   return `<defs>
+<pattern id="coil" patternUnits="userSpaceOnUse" width="8" height="8" patternTransform="rotate(35)"><rect width="8" height="8" fill="#19191c"/><rect width="8" height="5" fill="#439bad"/></pattern>
     <filter id="wob" filterUnits="userSpaceOnUse" x="-20" y="-20" width="${SCENE.width + 40}" height="${SCENE.height + 40}">
       <feTurbulence data-boil type="fractalNoise" baseFrequency="0.04" numOctaves="2" seed="${BOIL_SEEDS[0]}" result="noise"/>
       <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.4" xChannelSelector="R" yChannelSelector="G"/>
@@ -455,7 +456,8 @@ function spotLabel(id: SpotId, view: SceneView): string {
       text(spot.x - 6, spot.y + 46, 'opens this', { halo: true })
     );
   }
-  const label = id === 'ocean' ? 'The Deep Sea' : id;
+  if (id === 'ocean') return text(514, 263, 'The Deep Sea', { halo: true });
+  const label = id;
   const y = spot.y + spot.ry + 17;
   const underline = selected
     ? `<path d="M${spot.x - 17} ${y + 5}l35 -2" stroke="${COLOUR.yellow}" stroke-width="7"/>`
@@ -495,13 +497,14 @@ const LIGHTNING: Drawing = {
 function tackle(view: SceneView): string {
   const size = view.hasRod ? 'long' : 'short';
   const rod = ROD[size];
+  const finish = view.seaRod ? 'stroke="url(#coil)" stroke-width="6"' : '';
   if (view.line === 'fighting') return '';
   if (view.line === 'none') {
     // No line out: the rod waits in its holder at the edge, wherever the cat is.
     const { foot, tip } = rod.propped;
     const end = { x: tip.x + 3, y: tip.y + 21 };
     const ink =
-      (view.spot === 'ocean'
+      (view.seaRod
         ? `<path d="M${foot.x},${foot.y} Q${tip.x - 22},${tip.y - 17} ${tip.x},${tip.y}" stroke-width="7"/><path d="M${foot.x},${foot.y} Q${tip.x - 22},${tip.y - 17} ${tip.x},${tip.y}" stroke="#a5eafa" stroke-width="4" stroke-dasharray="5 2"/><ellipse class="p" cx="${tip.x}" cy="${tip.y}" rx="10" ry="3"/>`
         : `<path d="M${foot.x},${foot.y} L${tip.x},${tip.y}"/>`) +
       `<path d="M${foot.x - 3.5},${foot.y} v-7 h7 v7"/>` +
@@ -515,7 +518,7 @@ function tackle(view: SceneView): string {
     // The rod springs back up and what is left of the line curls from its tip.
     const shape = rod.held;
     const ink =
-      `<path d="${rodPath(GRIP, shape)}"/>` +
+      `<path ${finish} d="${rodPath(GRIP, shape)}"/>` +
       REEL_INK +
       `<path data-part="broken-line" stroke-width="1.5" d="M${shape.tip.x},${shape.tip.y} q9,7 3,15 q-7,7 2,12 q6,3 2,8"/>`;
     return sketch({ ink, wash: REEL_WASH });
@@ -524,7 +527,7 @@ function tackle(view: SceneView): string {
     // The rod is up with a short line. A snag hangs from it and swings.
     const { tip } = rod.held;
     const rodInk =
-      `<path d="${rodPath(GRIP, rod.held)}"/>` +
+      `<path ${finish} d="${rodPath(GRIP, rod.held)}"/>` +
       REEL_INK +
       `<path data-part="short-line" stroke-width="1.5" d="M${tip.x},${tip.y} v${HANG}"/>`;
     const hung = view.snag
@@ -537,7 +540,7 @@ function tackle(view: SceneView): string {
   // A tiddler pulls the bobber under just as a bite does, and the rod dips the same.
   const biting = view.line === 'biting' || view.line === 'dunk';
   const shape = biting ? rod.bent : rod.held;
-  const rodInk = `<path d="${rodPath(GRIP, shape)}"/>` + REEL_INK;
+  const rodInk = `<path ${finish} d="${rodPath(GRIP, shape)}"/>` + REEL_INK;
   // While the cast is in the air the frame draws the line.
   if (view.line === 'casting' || view.line === 'returning')
     return sketch({ ink: rodInk, wash: REEL_WASH });
@@ -1346,6 +1349,8 @@ export function createScene(svg: SVGSVGElement): Scene {
     // The rod bends with the load on the line, and eases when the button is up.
     const bend = fight.holding ? 0.55 + fight.tension * 0.95 : 0.2 + fight.tension * 0.6;
     const rod = rodAt(view.hasRod ? 'long' : 'short', bend);
+    move(parts.rod, 'stroke', view.seaRod ? 'url(#coil)' : 'inherit');
+    move(parts.rod, 'stroke-width', view.seaRod ? '6' : 'inherit');
     move(parts.rod, 'd', rodPath(grip, rod));
     move(parts.reel, 'cx', String(reel.x));
     move(parts.reel, 'cy', String(reel.y));
@@ -1426,8 +1431,10 @@ export function createScene(svg: SVGSVGElement): Scene {
       }
       // A nibble moves the bobber, not the rod.
       const rodLine = view.line === 'nibble' || view.line === 'bump' ? 'waiting' : view.line;
-      draw('tackle', `${rodLine}|${view.spot}|${view.hasRod}|${view.snag ?? ''}`, () =>
-        tackle(view),
+      draw(
+        'tackle',
+        `${rodLine}|${view.seaRod}|${view.spot}|${view.hasRod}|${view.snag ?? ''}`,
+        () => tackle(view),
       );
       draw('bobber', `${view.line}|${view.spot}`, () => bobberInWater(view));
       // The lightning rod wears a yellow bolt by the reel while it is in the cat's paw.

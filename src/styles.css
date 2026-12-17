@@ -901,6 +901,7 @@ button:focus-visible,
 /* The shop, the notes about the dock, and the two prompts             */
 /* ------------------------------------------------------------------ */
 
+/* The shop keeps two tickets as the Longer Rod upgrades to the Abyssal Coil. */
 #sea-rod {
   order: 3;
   display: grid;

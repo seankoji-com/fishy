@@ -1,21 +1,3 @@
-it('unlocks The Deep Sea once for 300 coins and keeps version 12 saves', () => {
-  const start = fresh({ coins: 303 });
-  expect(buySeaRod(start)).toBe(start);
-  const longer = buy(start, 'rod');
-  const poor = { ...longer, coins: 299 };
-  expect(buySeaRod(poor)).toBe(poor);
-  expect(selectSpot(poor, 'ocean', 0).spot).toBe('deep');
-  const paid = buySeaRod(longer);
-  expect(paid.coins).toBe(0);
-  const saved = toSave({ ...paid, caught: { ...paid.caught, jelly: 1 } });
-  expect(fromSave(saved)?.caught.jelly).toBe(1);
-  expect(fromSave({ ...saved, spot: 'near', seaRod: false })).toBeNull();
-  expect(paid.spot).toBe('ocean');
-  expect(buySeaRod(paid)).toBe(paid);
-  expect(fromSave(toSave(paid))?.spot).toBe('ocean');
-  expect(fromSave({ ...toSave(poor), v: 12, seaRod: undefined })?.seaRod).toBe(false);
-  expect([0, 0.55, 0.85].map((x) => biteFish('ocean', x))).toEqual(['jelly', 'squid', 'chomper']);
-});
 import { useEgg } from './dive';
 import { describe, expect, it } from 'vitest';
 import {
@@ -505,6 +487,25 @@ function playRoute(first: PurchaseId, seed: number) {
 }
 
 describe('prices', () => {
+  it('unlocks The Deep Sea once for 300 coins and keeps version 12 saves', () => {
+    const start = fresh({ coins: 303 });
+    expect(buySeaRod(start)).toBe(start);
+    const longer = buy(start, 'rod');
+    const poor = { ...longer, coins: 299 };
+    expect(buySeaRod(poor)).toBe(poor);
+    expect(selectSpot(poor, 'ocean', 0).spot).toBe('deep');
+    const paid = buySeaRod(longer);
+    expect(paid.coins).toBe(0);
+    const saved = toSave({ ...paid, caught: { ...paid.caught, jelly: 1 } });
+    expect(fromSave(saved)?.caught.jelly).toBe(1);
+    expect(fromSave({ ...saved, spot: 'near', seaRod: false })).toBeNull();
+    expect(paid.spot).toBe('ocean');
+    expect(buySeaRod(paid)).toBe(paid);
+    expect(fromSave(toSave(paid))?.spot).toBe('ocean');
+    expect(fromSave({ ...toSave(poor), v: 12, seaRod: undefined })?.seaRod).toBe(false);
+    expect([0, 0.55, 0.85].map((x) => biteFish('ocean', x))).toEqual(['jelly', 'squid', 'chomper']);
+  });
+
   it('prices every species and both dock purchases', () => {
     expect(FISH_PRICE).toEqual({
       minnow: 1,

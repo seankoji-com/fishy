@@ -133,7 +133,7 @@ function describeScene(view: SceneView, visitor: VisitorView | null): string {
     case 'waiting':
     case 'bump':
     case 'nibble':
-      return `The cat is fishing at the ${view.spot} spot.${describeVisitor(visitor)}${queue}`;
+      return `The cat is fishing ${view.spot === 'ocean' ? 'in The Deep Sea' : 'at the ' + view.spot + ' spot'}.${describeVisitor(visitor)}${queue}`;
     case 'dunk':
       return 'A tiny fish pulls the bobber under. It is too small to keep.';
     case 'snagged':
@@ -221,6 +221,7 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     },
   };
   const sea = need<HTMLButtonElement>(root, '#sea-rod');
+  const seaPrice = need<HTMLElement>(sea, 'span');
   let seaOwned = false;
   const spots: Readonly<
     Record<Exclude<SpotId, 'ocean'>, { button: HTMLButtonElement; label: HTMLElement }>
@@ -703,7 +704,7 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     setHtml(
       'bests',
       bests,
-      `<span aria-hidden="true">Biggest${bySpot ? ` ${state.spot}` : ''}:</span> ${parts.join('')}<span class="sr-only">Biggest catches: ${words}</span>`,
+      `<span aria-hidden="true">Biggest${bySpot ? ` ${state.spot === 'ocean' ? 'in The Deep Sea' : state.spot}` : ''}:</span> ${parts.join('')}<span class="sr-only">Biggest catches: ${words}</span>`,
     );
   }
 
@@ -749,12 +750,12 @@ export function createApp(root: Document, handlers: AppHandlers): App {
           ? 'Fish in The Deep Sea with the Abyssal Coil'
           : 'Upgrade the Longer Rod to the Abyssal Coil for 300 coins to unlock The Deep Sea',
       );
-      setAttr('sea', sea, 'aria-pressed', String(state.spot === 'ocean'));
-      setText(
-        'sea-price',
-        need<HTMLElement>(sea, 'span'),
-        seaOwned ? 'The Deep Sea' : 'Upgrade · $300',
-      );
+      const pressed = seaOwned ? String(state.spot === 'ocean') : '';
+      if (changed('sea-pressed', pressed)) {
+        if (pressed) sea.setAttribute('aria-pressed', pressed);
+        else sea.removeAttribute('aria-pressed');
+      }
+      setText('sea-price', seaPrice, seaOwned ? 'The Deep Sea' : 'Upgrade · $300');
       if (shown.kind !== 'cast' || !shown.ready) charging = null;
       const aim =
         !longRod || charging === null ? null : now - charging >= FAR_CAST_MS ? 'Far' : 'Near';
