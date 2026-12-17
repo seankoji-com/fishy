@@ -1,3 +1,21 @@
+it('unlocks The Deep Sea once for 300 coins and keeps version 12 saves', () => {
+  const start = fresh({ coins: 303 });
+  expect(buySeaRod(start)).toBe(start);
+  const longer = buy(start, 'rod');
+  const poor = { ...longer, coins: 299 };
+  expect(buySeaRod(poor)).toBe(poor);
+  expect(selectSpot(poor, 'ocean', 0).spot).toBe('deep');
+  const paid = buySeaRod(longer);
+  expect(paid.coins).toBe(0);
+  const saved = toSave({ ...paid, caught: { ...paid.caught, jelly: 1 } });
+  expect(fromSave(saved)?.caught.jelly).toBe(1);
+  expect(fromSave({ ...saved, spot: 'near', seaRod: false })).toBeNull();
+  expect(paid.spot).toBe('ocean');
+  expect(buySeaRod(paid)).toBe(paid);
+  expect(fromSave(toSave(paid))?.spot).toBe('ocean');
+  expect(fromSave({ ...toSave(poor), v: 12, seaRod: undefined })?.seaRod).toBe(false);
+  expect([0, 0.55, 0.85].map((x) => biteFish('ocean', x))).toEqual(['jelly', 'squid', 'chomper']);
+});
 import { useEgg } from './dive';
 import { describe, expect, it } from 'vitest';
 import {
@@ -46,6 +64,7 @@ import {
   TIDDLER_UNDER_MS,
   VISIT_MS,
   buy,
+  buySeaRod,
   buyHouse,
   tend,
   pickApple,
@@ -496,6 +515,9 @@ describe('prices', () => {
       eel: 3,
       barracuda: 4,
       angler: 5,
+      jelly: 6,
+      squid: 8,
+      chomper: 12,
     });
     expect(purchaseCost(initialState())).toBe(3);
     expect(purchaseCost({ ...initialState(), hasRod: true })).toBe(6);
@@ -1117,6 +1139,9 @@ describe('fish sizes and pulls', () => {
       eel: 1900,
       barracuda: 1900,
       angler: 1900,
+      jelly: 1900,
+      squid: 1900,
+      chomper: 1900,
     });
     expect(BEGINNER_HOOK_WINDOW_MS).toBe(3000);
     // A minnow leaves plenty.

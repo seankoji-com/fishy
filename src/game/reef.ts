@@ -1,5 +1,5 @@
 import { HOUSE_COST } from './farm';
-import type { GameState } from './rules';
+import { SEA_ROD_COST, type GameState } from './rules';
 
 const rewards = [
   'Coral grew under the dock!',
@@ -23,7 +23,8 @@ export function reef(state: GameState) {
     state.farm.upgradeSpend +
     state.farm.seedSpend +
     (state.farm.housePaid ? HOUSE_COST : 0) +
-    state.dockSpend;
+    state.dockSpend +
+    (state.seaRod ? SEA_ROD_COST : 0);
   if (total < 1) return { level: 0, goal: 'Make a sale to grow coral' };
   if (total < 6) return { level: 1, goal: `Seahorse · ${total}/6 earned` };
   if (!state.hasStall || !state.hasRod)

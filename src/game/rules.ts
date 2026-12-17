@@ -51,11 +51,15 @@ export const FISH_PRICE = {
   eel: 3,
   barracuda: 4,
   angler: 5,
+  jelly: 6,
+  squid: 8,
+  chomper: 12,
 } as const;
 export type FishId = keyof typeof FISH_PRICE;
 export const FISH_IDS = Object.keys(FISH_PRICE) as FishId[];
 type OriginalFish = 'minnow' | 'buttonfish';
 export const SCHOOLS = {
+  ocean: ['jelly', 'squid', 'chomper'],
   near: ['minnow', 'mousefish', 'flying', 'parrot'],
   deep: ['buttonfish', 'eel', 'barracuda', 'angler'],
 } as const;
@@ -63,6 +67,7 @@ export function isFish(id: unknown): id is FishId {
   return typeof id === 'string' && Object.hasOwn(FISH_PRICE, id);
 }
 export function spotFor(fish: FishId): SpotId {
+  if (SCHOOLS.ocean.some((id) => id === fish)) return 'ocean';
   return SCHOOLS.near.some((id) => id === fish) ? 'near' : 'deep';
 }
 function bySpot<T>(near: T, deep: T): Readonly<Record<FishId, T>> {
@@ -70,7 +75,7 @@ function bySpot<T>(near: T, deep: T): Readonly<Record<FishId, T>> {
     FISH_IDS.map((id) => [id, spotFor(id) === 'near' ? near : deep]),
   ) as Record<FishId, T>;
 }
-export type SpotId = 'near' | 'deep';
+export type SpotId = 'near' | 'deep' | 'ocean';
 export type PurchaseId = 'stall' | 'rod';
 export type PlaceId = 'stall' | 'bucket' | 'edge';
 /** What a customer asks for. `pair` is the stall's order: two minnows. */
@@ -86,7 +91,8 @@ export function purchaseCost(state: GameState) {
   return state.hasStall || state.hasRod ? 6 : 3;
 }
 export const STALL_ORDER = { minnows: 2, pays: 6 } as const;
-export const SPOT_FISH: Readonly<Record<SpotId, OriginalFish>> = {
+export const SPOT_FISH: Readonly<Record<SpotId, FishId>> = {
+  ocean: 'jelly',
   near: 'minnow',
   deep: 'buttonfish',
 };
@@ -329,6 +335,9 @@ export const SIZE_CM: Readonly<Record<FishId | 'whiskerfin', readonly [min: numb
     eel: [28, 60],
     barracuda: [32, 75],
     angler: [18, 42],
+    jelly: [18, 40],
+    squid: [30, 75],
+    chomper: [55, 110],
     whiskerfin: [35, 50],
   };
 
@@ -497,6 +506,7 @@ export interface GameState {
   readonly dockSpend: number;
   readonly hasStall: boolean;
   readonly hasRod: boolean;
+  readonly seaRod: boolean;
   /** The spot the next cast goes to. */
   readonly spot: SpotId;
   readonly phase: Phase;
@@ -542,6 +552,7 @@ export function initialState(now = 0): GameState {
     dockSpend: 0,
     hasStall: false,
     hasRod: false,
+    seaRod: false,
     spot: 'near',
     phase: { kind: 'idle' },
     lastOutcome: null,
@@ -992,6 +1003,8 @@ export function biteFish(spot: SpotId, share: number, lightning = false): FishId
   // Whole percentages, so the edges between fish fall exactly where they should.
   const boost = lightning ? Math.round(LIGHTNING_BOOST * 100) : 0;
   const percent = share * 100;
+  if (spot === 'ocean')
+    return percent < 55 - 2 * boost ? 'jelly' : percent < 85 - boost ? 'squid' : 'chomper';
   let edge = 0;
   for (let i = 0; i < BITE_SHARES.length - 1; i += 1) {
     edge += Math.round((BITE_SHARES[i] ?? 0) * 100) + (i ? boost : -3 * boost);
@@ -1028,7 +1041,10 @@ export function cast(state: GameState, now: number, rng: Rng): GameState {
   const rolled = rollCast(rng, fish, castLevel(current));
   const biteAt = now + rolled.biteAfter;
   const pet =
-    rolled.bites && current.farm.house && catchesAt(current, current.spot) >= 2
+    current.spot !== 'ocean' &&
+    rolled.bites &&
+    current.farm.house &&
+    catchesAt(current, current.spot) >= 2
       ? visitingPet(current, fish, roll(rng))
       : null;
   return {
@@ -1038,7 +1054,7 @@ export function cast(state: GameState, now: number, rng: Rng): GameState {
       ...(pet ? { pet } : {}),
       castAt: now,
       fish:
-        rolled.bites && !pet && current.hasStall && current.hasRod
+        rolled.bites && !pet && (current.spot === 'ocean' || (current.hasStall && current.hasRod))
           ? biteFish(current.spot, roll(rng), current.farm.owned.includes('lightning'))
           : fish,
       visitors: rolled.visitors.map((each) => ({
@@ -1384,10 +1400,11 @@ export function rollCrowd(state: GameState, rng: Rng): GameState {
  * be filled.
  */
 function specialOrder(state: GameState): FishId | null {
-  if (!state.hasRod || !state.hasStall) return null;
+  if (!state.seaRod && (!state.hasRod || !state.hasStall)) return null;
   const taken = new Set<OrderId>(state.crowd.queue.map((each) => each.order));
   let best: FishId | null = null;
   for (const id of FISH_IDS) {
+    if ((!state.hasRod || !state.hasStall) && spotFor(id) !== 'ocean') continue;
     if (id === 'minnow' || id === 'buttonfish' || taken.has(id)) continue;
     if (state.carrying?.fish === id) return id;
     if (state.basket[id] && (!best || FISH_PRICE[id] > FISH_PRICE[best])) best = id;
@@ -1623,8 +1640,18 @@ export function buy(state: GameState, item: PurchaseId): GameState {
   };
 }
 
+export const SEA_ROD_COST = 300;
+export function buySeaRod(state: GameState): GameState {
+  if (!state.hasRod || state.seaRod || state.coins < SEA_ROD_COST) return state;
+  return {
+    ...state,
+    coins: state.coins - SEA_ROD_COST,
+    seaRod: true,
+    spot: state.phase.kind === 'idle' ? 'ocean' : state.spot,
+  };
+}
 export function isSpotOpen(state: GameState, spot: SpotId): boolean {
-  return spot === 'near' || state.hasRod;
+  return spot === 'ocean' ? state.seaRod : spot === 'near' || state.hasRod;
 }
 
 /** Choose where the next cast goes. Not while a line is in the water. */

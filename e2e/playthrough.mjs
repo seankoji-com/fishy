@@ -592,6 +592,7 @@ async function fitsTheScreen(page, where, { thumbs = true } = {}) {
       '#walk-right',
       '#buy-stall',
       '#buy-rod',
+      '#sea-rod',
       '#visit',
       '#hint',
       '#coins',
@@ -4255,6 +4256,43 @@ const browser = await chromium.launch({
 });
 
 try {
+  {
+    const { context, page, errors } = await openHandDriven(browser, url, {
+      viewport: PHONE_SMALLEST,
+      save: { ...SEASONED, coins: 303 },
+    });
+    const p = player(page, 'deep-sea');
+    check(await page.locator('#sea-rod').isHidden(), 'the Longer Rod comes first');
+    await p.click('#buy-rod');
+    await p.shot('upgrade');
+    await p.play(100);
+    await p.click('#sea-rod');
+    check((await p.look()).coins === 0, 'the Abyssal Coil upgrade costs 300 coins');
+    await p.click('#spot-near');
+    await p.click('#sea-rod');
+    await fitsTheScreen(page, 'Deep Sea');
+    await p.shot('striped-rod');
+    for (const [id, share, price] of [
+      ['jelly', 0, 6],
+      ['squid', 0.6, 8],
+      ['chomper', 0.95, 12],
+    ]) {
+      await p.walkTo('edge');
+      await p.rolls(0, 0, 0, share);
+      await p.catchFish({ keep: true });
+      await p.play(240);
+      check((await p.look()).carrying === id, 'landed ' + id);
+      await p.shot(id);
+      await page.reload();
+      await p.until({ waiting: 1 }, 60000);
+      check((await p.sell()) === price, 'sold ' + id);
+    }
+    check(
+      (await page.getAttribute('#sea-rod', 'aria-pressed')) === 'true' && !errors.length,
+      'the striped rod returns to The Deep Sea',
+    );
+    await context.close();
+  }
   await breedingCentre(browser, url, DESKTOP);
   await breedingCentre(browser, url, PHONE_SMALLEST);
   await expandedFishing(browser, url, DESKTOP);

@@ -115,6 +115,7 @@ interface Point {
 /** Centre and size of each fishing spot, in scene units. */
 export const SPOTS: Readonly<Record<SpotId, { x: number; y: number; rx: number; ry: number }>> = {
   near: { x: 492, y: 278, rx: 30, ry: 11 },
+  ocean: { x: 410, y: 290, rx: 34, ry: 12 },
   deep: { x: 578, y: 292, rx: 34, ry: 12 },
 };
 
@@ -445,7 +446,7 @@ function stall(): Drawing {
 
 function spotLabel(id: SpotId, view: SceneView): string {
   const spot = SPOTS[id];
-  const open = id === 'near' || view.hasRod;
+  const open = id !== 'deep' || view.hasRod;
   const selected = view.spot === id;
   if (!open) {
     return (
@@ -454,7 +455,7 @@ function spotLabel(id: SpotId, view: SceneView): string {
       text(spot.x - 6, spot.y + 46, 'opens this', { halo: true })
     );
   }
-  const label = id === 'near' ? 'near' : 'deep';
+  const label = id === 'ocean' ? 'The Deep Sea' : id;
   const y = spot.y + spot.ry + 17;
   const underline = selected
     ? `<path d="M${spot.x - 17} ${y + 5}l35 -2" stroke="${COLOUR.yellow}" stroke-width="7"/>`
@@ -500,7 +501,9 @@ function tackle(view: SceneView): string {
     const { foot, tip } = rod.propped;
     const end = { x: tip.x + 3, y: tip.y + 21 };
     const ink =
-      `<path d="M${foot.x},${foot.y} L${tip.x},${tip.y}"/>` +
+      (view.spot === 'ocean'
+        ? `<path d="M${foot.x},${foot.y} Q${tip.x - 22},${tip.y - 17} ${tip.x},${tip.y}" stroke-width="7"/><path d="M${foot.x},${foot.y} Q${tip.x - 22},${tip.y - 17} ${tip.x},${tip.y}" stroke="#a5eafa" stroke-width="4" stroke-dasharray="5 2"/><ellipse class="p" cx="${tip.x}" cy="${tip.y}" rx="10" ry="3"/>`
+        : `<path d="M${foot.x},${foot.y} L${tip.x},${tip.y}"/>`) +
       `<path d="M${foot.x - 3.5},${foot.y} v-7 h7 v7"/>` +
       `<path stroke-width="1.5" d="M${tip.x},${tip.y} q7,9 3,16"/>`;
     return (
@@ -651,7 +654,12 @@ function effects(view: SceneView): string {
   if (view.catchShown && view.held) {
     const [name, size] = catchLabel(view.held, view.heldCm);
     const { x, y } = CATCH_LABEL;
-    const lines = name.length > 15 ? name.split(' ') : [name];
+    const lines =
+      view.held === 'chomper'
+        ? ['Spotty Moonlight', 'Chomper']
+        : name.length > 15
+          ? name.split(' ')
+          : [name];
     return (
       // Water flies where the fish came out.
       `<g transform="translate(${LANDING.x} ${LANDING.y})"><g class="ink splash splash--once" stroke-width="1.8"><path d="M-9,-4 l-6,-9 M9,-4 l6,-9 M0,-6 v-10 M-17,0 l-8,-4 M17,0 l8,-4"/></g></g>` +
@@ -695,6 +703,9 @@ export const FISH_SIZE: Readonly<Record<FishId, number>> = {
   flying: 0.9,
   parrot: 0.9,
   angler: 0.85,
+  jelly: 0.85,
+  squid: 0.85,
+  chomper: 0.85,
   eel: 0.9,
   barracuda: 0.9,
 };
@@ -1387,7 +1398,10 @@ export function createScene(svg: SVGSVGElement): Scene {
       draw(
         'spots',
         `${view.spot}|${view.hasRod}`,
-        () => spotLabel('near', view) + spotLabel('deep', view),
+        () =>
+          spotLabel('near', view) +
+          spotLabel('deep', view) +
+          (view.spot === 'ocean' ? spotLabel('ocean', view) : ''),
       );
       draw('stall', String(view.hasStall), () =>
         view.hasStall

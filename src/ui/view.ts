@@ -523,6 +523,9 @@ export const FISH_NAME: Readonly<Record<FishId, string>> = {
   eel: 'Zebra Eel',
   barracuda: 'Striped Barracuda',
   angler: 'Anglerfish',
+  jelly: 'Ghost Jelly',
+  squid: 'Deep Sea Squid',
+  chomper: 'Spotty Moonlight Chomper',
 };
 
 export const PLACE_NAME: Readonly<Record<PlaceId, string>> = {

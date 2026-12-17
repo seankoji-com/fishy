@@ -901,7 +901,42 @@ button:focus-visible,
 /* The shop, the notes about the dock, and the two prompts             */
 /* ------------------------------------------------------------------ */
 
-/* The shop: two tickets side by side in the top right corner. */
+#sea-rod {
+  order: 3;
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  gap: 2px 6px;
+  justify-items: center;
+  align-content: center;
+  background: var(--paper);
+  border: var(--line) solid var(--ink);
+  border-radius: 10px 14px 9px 13px;
+  padding: 2px 5px;
+  font: inherit;
+  font-size: clamp(14px, calc(var(--u) * 11), 22px);
+  cursor: pointer;
+  color: var(--ink);
+}
+#sea-rod strong {
+  grid-column: 2;
+  font-size: inherit;
+}
+#sea-rod span {
+  grid-column: 1/-1;
+  background: #ffeb68;
+  border-radius: 6px;
+  padding: 2px 6px;
+}
+#sea-rod svg {
+  width: clamp(31px, calc(var(--u) * 27), 60px);
+}
+#sea-rod[aria-pressed='true'] {
+  background: #a5eafa;
+}
+#sea-rod[aria-disabled='true'] {
+  cursor: default;
+}
 .shop {
   display: flex;
   gap: var(--gap);

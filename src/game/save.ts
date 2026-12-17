@@ -10,6 +10,7 @@
 import { APPLES, BED_COUNT, DAY_MS, newFarm, validFarm, type Farm } from './farm';
 import {
   SIZE_CM,
+  spotFor,
   FISH_IDS,
   isFish,
   initialState,
@@ -27,7 +28,7 @@ export const SAVE_KEY = 'fishy.save.v1';
  * paw. Version 3 predates the farm. Version 4 gardens
  * keep their progress and receive the expanded patch.
  */
-export const SAVE_VERSION = 12;
+export const SAVE_VERSION = 13;
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -42,6 +43,7 @@ export interface SaveData {
   readonly dockSpend: number;
   readonly basket: Basket;
   readonly hasStall: boolean;
+  readonly seaRod: boolean;
   readonly hasRod: boolean;
   readonly spot: SpotId;
   readonly caught: Basket;
@@ -60,6 +62,7 @@ export function toSave(state: GameState): SaveData {
     dockSpend: state.dockSpend,
     basket: { ...state.basket },
     hasStall: state.hasStall,
+    seaRod: state.seaRod,
     hasRod: state.hasRod,
     spot: state.spot,
     caught: { ...state.caught },
@@ -87,6 +90,7 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
       raw.v !== 9 &&
       raw.v !== 10 &&
       raw.v !== 11 &&
+      raw.v !== 12 &&
       raw.v !== SAVE_VERSION)
   )
     return null;
@@ -112,6 +116,7 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
     raw.v === 9 ||
     raw.v === 10 ||
     raw.v === 11 ||
+    raw.v === 12 ||
     raw.v === SAVE_VERSION
   ) {
     if (!validFarm(raw.farm, raw.v)) return null;
@@ -163,7 +168,9 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
   )
     return null;
   if (upgrades < 2 && farm.pets.some((id) => id === 'king' || id === 'octopus')) return null;
-  if (raw.spot !== 'near' && raw.spot !== 'deep') return null;
+  const seaRod = raw.v < 13 ? false : raw.seaRod;
+  if (typeof seaRod !== 'boolean' || (seaRod && !raw.hasRod)) return null;
+  if (raw.spot !== 'near' && raw.spot !== 'deep' && !(seaRod && raw.spot === 'ocean')) return null;
   // Buttonfish and the deep spot both need the rod; a save that says
   // otherwise has been edited or damaged.
   if (!raw.hasRod && (raw.spot === 'deep' || basket.buttonfish > 0)) return null;
@@ -183,7 +190,7 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
       fish !== 'minnow' &&
       fish !== 'buttonfish' &&
       (basket[fish] || caught[fish]) &&
-      upgrades < 2
+      (spotFor(fish) === 'ocean' ? !seaRod : upgrades < 2)
     )
       return null;
   }
@@ -194,6 +201,7 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
     dockSpend,
     basket,
     hasStall: raw.hasStall,
+    seaRod,
     hasRod: raw.hasRod,
     spot: raw.spot,
     caught,

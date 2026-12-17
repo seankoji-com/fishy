@@ -10,6 +10,7 @@ import { crops, sideDish } from '../game/farm';
 import {
   FIGHT_START,
   FAR_CAST_MS,
+  SEA_ROD_COST,
   ORDERS,
   purchaseCost,
   FISH_IDS,
@@ -63,6 +64,7 @@ export interface AppHandlers {
   stride(direction: Direction): void;
   /** A place on the dock was tapped: walk there. */
   go(place: PlaceId): void;
+  seaRod(): void;
   buy(item: PurchaseId): void;
   spot(id: SpotId): void;
   pauseFor(dialog: HTMLDialogElement): void;
@@ -218,7 +220,11 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       label: need<HTMLElement>(root, '#go-edge-label'),
     },
   };
-  const spots: Readonly<Record<SpotId, { button: HTMLButtonElement; label: HTMLElement }>> = {
+  const sea = need<HTMLButtonElement>(root, '#sea-rod');
+  let seaOwned = false;
+  const spots: Readonly<
+    Record<Exclude<SpotId, 'ocean'>, { button: HTMLButtonElement; label: HTMLElement }>
+  > = {
     near: {
       button: need<HTMLButtonElement>(root, '#spot-near'),
       label: need<HTMLElement>(root, '#spot-near-label'),
@@ -575,6 +581,7 @@ export function createApp(root: Document, handlers: AppHandlers): App {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   items.stall.button.addEventListener('click', () => handlers.buy('stall'));
   items.rod.button.addEventListener('click', () => handlers.buy('rod'));
+  sea.addEventListener('click', () => (seaOwned ? handlers.spot('ocean') : handlers.seaRod()));
   spots.near.button.addEventListener('click', () => handlers.spot('near'));
   spots.deep.button.addEventListener('click', () => handlers.spot('deep'));
   for (const place of PLACES) {
@@ -729,7 +736,25 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       if (!fight) presses.clear();
 
       shown = shownAction(state, now);
-      longRod = state.hasRod;
+      longRod = state.hasRod && state.spot !== 'ocean';
+      seaOwned = state.seaRod;
+      sea.hidden = !state.hasRod;
+      items.rod.card.hidden = state.hasRod;
+      setDisabled('sea', sea, seaOwned ? state.phase.kind !== 'idle' : state.coins < SEA_ROD_COST);
+      setAttr(
+        'sea',
+        sea,
+        'aria-label',
+        seaOwned
+          ? 'Fish in The Deep Sea with the Abyssal Coil'
+          : 'Upgrade the Longer Rod to the Abyssal Coil for 300 coins to unlock The Deep Sea',
+      );
+      setAttr('sea', sea, 'aria-pressed', String(state.spot === 'ocean'));
+      setText(
+        'sea-price',
+        need<HTMLElement>(sea, 'span'),
+        seaOwned ? 'The Deep Sea' : 'Upgrade · $300',
+      );
       if (shown.kind !== 'cast' || !shown.ready) charging = null;
       const aim =
         !longRod || charging === null ? null : now - charging >= FAR_CAST_MS ? 'Far' : 'Near';
