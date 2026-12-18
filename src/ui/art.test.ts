@@ -263,8 +263,17 @@ describe('fish drawings', () => {
 });
 
 describe('customers, their orders and the bucket', () => {
-  it('each of the six customers has a different drawing', () => {
-    expect(CUSTOMER_NAMES).toEqual(['duck', 'frog', 'rabbit', 'cow', 'octopus', 'jellyfish']);
+  it('each of the eight customers has a different drawing', () => {
+    expect(CUSTOMER_NAMES).toEqual([
+      'duck',
+      'frog',
+      'rabbit',
+      'cow',
+      'octopus',
+      'jellyfish',
+      'Turtle Bub',
+      'Disco Penguin',
+    ]);
     expect(CUSTOMER_HEIGHT).toHaveLength(CUSTOMER_NAMES.length);
     const drawings = CUSTOMER_NAMES.map((_, look) => customer(look).ink);
     expect(new Set(drawings).size).toBe(CUSTOMER_NAMES.length);
@@ -273,7 +282,7 @@ describe('customers, their orders and the bucket', () => {
       expect(ink).toContain('data-part="head"');
     }
     // A look past the end still draws somebody.
-    expect(customer(7).ink).toBe(customer(1).ink);
+    expect(customer(9).ink).toBe(customer(1).ink);
   });
 
   it('a customer shows how the visit went', () => {

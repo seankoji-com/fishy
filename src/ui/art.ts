@@ -507,10 +507,19 @@ export function thing(id: ThingId): Drawing {
  */
 export type Mood = 'calm' | 'happy' | 'sad';
 
-export const CUSTOMER_NAMES = ['duck', 'frog', 'rabbit', 'cow', 'octopus', 'jellyfish'] as const;
+export const CUSTOMER_NAMES = [
+  'duck',
+  'frog',
+  'rabbit',
+  'cow',
+  'octopus',
+  'jellyfish',
+  'Turtle Bub',
+  'Disco Penguin',
+] as const;
 
 /** How tall each customer stands, for placing the order bubble over its head. */
-export const CUSTOMER_HEIGHT: readonly number[] = [62, 60, 80, 69, 61, 62];
+export const CUSTOMER_HEIGHT: readonly number[] = [62, 60, 80, 69, 61, 62, 54, 64];
 
 interface Face {
   readonly y: number;
@@ -581,6 +590,26 @@ export function customer(
       `<ellipse cx="0" cy="-22" rx="15" ry="17" fill="${COLOUR.yellow}"/>` +
       `<circle cx="0" cy="-49" r="12" fill="${COLOUR.yellow}"/>` +
       `<ellipse cx="0" cy="-45" rx="7.5" ry="3.6" fill="${COLOUR.orange}"/>`;
+  } else if (kind === 'Turtle Bub') {
+    const shell = 'M-20 -16Q-20 -40 -3 -41Q13 -41 17 -17Q2 -8 -20 -16Z';
+    ink = `<path class="p" d="M-15 -16Q-27 -3 -17 -2Q-9 -4 -5 -14M8 -15Q3 3 16 -2L17 -17"/>
+      <path class="p" data-part="body" d="${shell}"/>
+      <path d="M-17 -30L-8 -27L-9 -18M-8 -27L-2 -35L7 -30L4 -21L-8 -20M4 -21L13 -17M-2 -35V-41"/>
+      <path class="p" d="M9 -20Q21 -10 23 -24L23 -38H12Z"/>
+      <ellipse data-part="head" class="p" cx="16" cy="-41" rx="13" ry="11"/>
+      <g transform="translate(17 0)">${face({ y: -44, gap: 5, mouthY: -38 }, mood)}</g>`;
+    wash = `<path fill="#79ce91" d="${shell}"/><path fill="#ffe94d" d="M-8 -27L-2 -35L7 -30L4 -21L-8 -20Z"/><ellipse cx="16" cy="-41" rx="13" ry="11" fill="#b3fabb"/>`;
+  } else if (kind === 'Disco Penguin') {
+    const feet = 'M-3 -7Q-20 -5 -13 -1H-3ZM4 -8V-1H16Q19 -6 4 -8Z';
+    ink = `<path class="p" d="${feet}"/><path class="k" data-part="body" d="M-12 -39Q-29 -30 -22 -16L-16 -22Q-19 -3 3 -6Q21 -5 16 -24L24 -17Q29 -32 11 -41Z"/>
+      <ellipse class="p" cy="-22" rx="11" ry="14"/>
+      <path d="M-3 -56Q-8 -65 0 -62M1 -55Q3 -65 8 -61M5 -56Q9 -61 13 -58"/>
+      <circle data-part="head" class="k" cy="-44" r="15"/>
+      <path class="p" d="M0 -49C-15 -59 -17 -31 0 -32C17 -31 15 -59 0 -49Z"/>
+      ${face({ y: -45, gap: 6, mouthY: null }, mood)}
+      <path class="p" d="M-5 -41L1 -43L6 -40L1 -37Z"/>
+      <path class="p" d="M-9 -34L0 -30L9 -34V-25L0 -29L-9 -25Z"/>`;
+    wash = `<path fill="#ffb45c" d="${feet} M-5 -41L1 -43L6 -40L1 -37Z"/><path fill="#ff4fa0" d="M-9 -34L0 -30L9 -34V-25L0 -29L-9 -25Z"/>`;
   } else if (kind === 'frog') {
     ink =
       `<ellipse class="p" cx="-10" cy="-2" rx="8" ry="3.2"/>` +
