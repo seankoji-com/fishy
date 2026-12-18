@@ -117,6 +117,16 @@ body[data-sunset='true'] #scene > rect:first-of-type {
   inset: auto 1% 2%;
   flex-direction: column;
   gap: calc(3 * var(--u));
+  /* The space round the news and the buttons lets taps through to the yard,
+     so the sign to the pier works on a phone too. */
+  pointer-events: none;
+}
+#farm footer > *,
+#farm .tools > * {
+  pointer-events: auto;
+}
+#farm .tools {
+  pointer-events: none;
 }
 .tools {
   gap: 2vw;
@@ -137,11 +147,13 @@ body[data-sunset='true'] #scene > rect:first-of-type {
   transform: rotate(-3deg);
   border-style: dashed;
 }
-#farm #dock {
-  background: var(--blue);
-}
 #farm #sleep {
   background: var(--pink);
+}
+/* The scuba gear: round-ended, like a tank, and dashed once it is on. */
+#farm #scuba {
+  background: var(--blue);
+  border-radius: 999px;
 }
 #farm #sleep[aria-disabled='true'] {
   background: #eee;
@@ -225,9 +237,6 @@ body[data-sunset='true'] #scene > rect:first-of-type {
 
 #farm .tools button {
   min-width: clamp(80px, 14vw, 230px);
-}
-#farm #trail {
-  background: var(--mint);
 }
 #farm #upgrades {
   background: var(--mint);
@@ -341,6 +350,7 @@ body[data-sunset='true'] #scene > rect:first-of-type {
 /* The bag and the portal lie in the drawing; their buttons are see-through. */
 #farm #bag,
 #farm #portal,
+#farm #path,
 #farm #feed {
   position: absolute;
   min-height: 0;
@@ -351,6 +361,7 @@ body[data-sunset='true'] #scene > rect:first-of-type {
 }
 #farm #bag:focus-visible,
 #farm #portal:focus-visible,
+#farm #path:focus-visible,
 #farm #feed:focus-visible,
 #farm .boxes button:focus-visible {
   outline: 3px dashed var(--ink);

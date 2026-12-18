@@ -117,6 +117,8 @@ export interface CatMove {
   readonly blink?: boolean;
   /** The catch has just come out of the water: it pops up into the paw. */
   readonly lift?: boolean;
+  /** Scuba gear: a tank on the back, a mask over the eyes and a snorkel. */
+  readonly scuba?: boolean;
 }
 
 export const CAT = {
@@ -138,6 +140,21 @@ export const CAT = {
   pawRight: 'M5,-63 q5.5,11 11,0',
   rodArm: 'M21,-68 Q32,-71 42,-68 C50,-67 50,-58 42,-57 Q34,-56 26,-56',
   raisedArm: 'M12,-75 Q20,-92 27,-104 C32,-112 43,-106 39,-98 Q32,-82 24,-63',
+} as const;
+
+/** The scuba gear, in the cat's own coordinates. Neither arm is used, so the paws stay. */
+const SCUBA = {
+  tank:
+    '<g data-part="tank"><rect class="p" x="-40" y="-82" width="15" height="42" rx="7.5"/>' +
+    '<path d="M-33 -82 v-6 h6 M-33 -60 h-7 M-25 -74 q10 -2 14 4"/></g>',
+  mask:
+    '<g data-part="mask"><rect class="p" x="-15" y="-104" width="30" height="14" rx="6"/>' +
+    '<path d="M-15 -99 L-17 -100 M15 -99 L17 -100"/>' +
+    '<path class="p" data-part="snorkel" d="M16 -92 Q23 -92 23 -100 V-124 H27"/></g>',
+  wash:
+    '<rect x="-40" y="-82" width="15" height="42" rx="7.5" fill="#FFE94D"/>' +
+    '<rect x="-15" y="-104" width="30" height="14" rx="6" fill="#80DBFF" fill-opacity=".55"/>' +
+    '<path d="M20 -98 V-124 H27 V-120 H24 V-98 Z" fill="#FF8CC0"/>',
 } as const;
 
 /** The cat is drawn at this scale in the scene. */
@@ -216,6 +233,7 @@ export function cat(
     if (pose === 'fight') ink.push(`<path data-part="brows" d="${CAT.brows}"/>`);
   }
   ink.push(`<path d="${CAT.mouth}"/>`);
+  if (move.scuba) ink.push(SCUBA.mask);
   // One paw per arm: the paw of an arm that is out is not on the chest.
   ink.push(`<path data-part="paw-left" d="${CAT.pawLeft}"/>`);
   if (!armOut) ink.push(`<path data-part="paw-right" d="${CAT.pawRight}"/>`);
@@ -228,6 +246,11 @@ export function cat(
     `<path d="M6,-112 L14.5,-120 L12,-108 Z" fill="${COLOUR.pinkSoft}"/>`,
   ];
   if (pose === 'strain') wash.push(`<path d="${CAT.sweat}" fill="${COLOUR.waterDark}"/>`);
+  if (move.scuba) {
+    // The tank goes on behind the body, so it is drawn first.
+    ink.splice(1, 0, SCUBA.tank);
+    wash.push(SCUBA.wash);
+  }
 
   if (pose === 'caught') {
     if (held) {
@@ -653,34 +676,60 @@ export function orderBubble(order: OrderId): Drawing {
 /** Where each fish pokes out of the bucket, left to right. */
 export const BUCKET_SLOTS: readonly number[] = [-10, -3.5, 3.5, 10];
 
+/** Where the water stands in the bucket, and where the fish come up out of it. */
+export const BUCKET_WATER_Y = -25;
+
 /**
- * The bucket, with the middle of its base at (0, 0). Up to four fish show
- * their tails over the rim; `data-flop` marks each so the scene can wag it.
+ * The bucket, with the middle of its base at (0, 0), open at the top with
+ * water in it. Up to four fish come up out of the water: turn about, a head
+ * with an eye and a gulp, then a tail. `data-flop` marks each so the scene
+ * can bob it, wag it and make it leap; `data-splash` is the spray it throws.
  */
 export function bucket(fishes: readonly FishId[]): Drawing {
   const shown = fishes.slice(0, BUCKET_SLOTS.length);
-  const tails = shown
+  const w = BUCKET_WATER_Y;
+  const head =
+    `<path class="p" d="M-3.6,${w} C-3.6,${w - 8} -1.6,${w - 11} 0,${w - 11} C1.6,${w - 11} 3.6,${w - 8} 3.6,${w}"/>` +
+    `<circle class="k" cx="1.3" cy="${w - 6.5}" r="0.9"/>` +
+    `<circle cx="0" cy="${w - 12.8}" r="0.9" stroke-width="0.9"/>`;
+  const tail = `<path class="p" d="M0,${w + 1} c-1,-5 -4,-8 -4,-11 c3,1 5,1 7,-1 c0,4 -1,8 -1,12"/>`;
+  const fishInk = shown
     .map((_, i) => {
       const x = BUCKET_SLOTS[i] ?? 0;
-      return `<g data-flop="${i}" transform="translate(${x} 0)"><path class="p" d="M0,-24 c-1,-5 -4,-8 -4,-11 c3,1 5,1 7,-1 c0,4 -1,8 -1,12"/></g>`;
+      return `<g data-flop="${i}" transform="translate(${x} 0)">${i % 2 ? tail : head}</g>`;
     })
     .join('');
-  const tailWash = shown
+  const fishWash = shown
     .map((id, i) => {
       const x = BUCKET_SLOTS[i] ?? 0;
       const colour =
         id === 'buttonfish' ? COLOUR.orange : id === 'minnow' ? COLOUR.minnow : CATCHES[id].colour;
-      return `<g data-flop="${i}" transform="translate(${x} 0)"><circle cx="-0.5" cy="-31" r="5" fill="${colour}"/></g>`;
+      return `<g data-flop="${i}" transform="translate(${x} 0)"><circle cx="-0.5" cy="${w - 6}" r="4.6" fill="${colour}"/></g>`;
     })
     .join('');
+  // Spray thrown up when the fish splash: hidden until the scene shows it.
+  const drops = [-15, -6, 6, 15]
+    .map((x, i) => {
+      const y = w - 9 - (i % 2) * 5;
+      return `M${x},${y} q-2,3 0,4.2 q2,-1.2 0,-4.2 Z`;
+    })
+    .join(' ');
   const body = 'M-20,-26 L-15.5,0 H15.5 L20,-26 Z';
+  const mouth = `<ellipse class="p" data-part="water" cx="0" cy="-26" rx="20" ry="3.6"/>`;
   return {
     // The band across an empty bucket makes way for the count on a full one.
     ink:
-      tails +
       `<path class="p" data-part="bucket" d="${body}"/>` +
+      mouth +
+      (fishes.length ? `<path data-slosh d="M-13,${w} q3,-1.6 6.5,0 t6.5,0 t6.5,0 t6.5,0"/>` : '') +
+      fishInk +
+      `<g data-splash opacity="0"><path class="p" d="${drops}" stroke-width="1.4"/></g>` +
       (fishes.length === 0 ? `<path d="M-18.5,-17 H18.5"/>` : ''),
-    wash: tailWash + `<path d="${body}" fill="${COLOUR.dockLight}"/>`,
+    wash:
+      `<path d="${body}" fill="${COLOUR.dockLight}"/>` +
+      `<ellipse cx="0" cy="-26" rx="18" ry="3" fill="${COLOUR.waterDark}"/>` +
+      fishWash +
+      `<g data-splash opacity="0"><path d="${drops}" fill="${COLOUR.waterLight}"/></g>`,
   };
 }
 

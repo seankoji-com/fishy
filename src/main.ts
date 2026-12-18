@@ -13,6 +13,7 @@ import {
   purchaseCost,
   buy,
   buySeaRod,
+  inScuba,
   SEA_ROD_COST,
   canBuy,
   catX,
@@ -169,14 +170,23 @@ const app = createApp(document, {
   },
   seaRod() {
     if (!state.hasRod) return say('Buy the Longer Rod before upgrading to the Abyssal Coil.');
+    if (state.seaRod)
+      return say(
+        inScuba(state)
+          ? 'Walk to the pier to fish The Deep Sea.'
+          : 'Put on your scuba gear at home, then walk to the pier.',
+      );
     if (state.coins < SEA_ROD_COST)
       return say(`Save ${SEA_ROD_COST - state.coins} more coins for the Abyssal Coil.`);
     commit(buySeaRod(state), () => {
-      news.push('Your Abyssal Coil unlocks The Deep Sea!');
+      news.push(
+        'Your Abyssal Coil unlocks The Deep Sea! Put on your scuba gear at home, then walk to the pier.',
+      );
     });
     state = withCrowd(state);
   },
   spot(id: SpotId) {
+    if (inScuba(state)) return say('Take off your scuba gear at home first.');
     if (!isSpotOpen(state, id)) return say('The Longer Rod opens the deep spot.');
     const now = clock.now();
     const current = tick(state, now);
@@ -399,10 +409,11 @@ const yard = createFarm(
         : {}),
     });
   },
-  (walk) => {
+  () => {
+    // The path from home comes out at the end of the pier, ready to cast.
     clock.resume();
-    commit(startShift(state, clock.now()));
-    if (walk) commit(walkTo({ ...state, x: PLACE_X.stall, walk: null }, 'edge', clock.now()));
+    commit(startShift({ ...state, x: PLACE_X.edge, walk: null }, clock.now()));
+    if (inScuba(state)) say('Diving into The Deep Sea!');
     returnedAt = clock.now();
     document.querySelector<HTMLButtonElement>('#action')!.focus({ preventScroll: true });
     startLoop();
@@ -527,3 +538,11 @@ if (state.carrying) state = startShift(state, clock.now());
 render();
 if (!state.carrying) visitFarm();
 startLoop();
+
+// Install the game and play it offline. Only the built game has a service
+// worker; a browser without one, or that refuses it, plays as before.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}

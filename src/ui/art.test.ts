@@ -148,7 +148,8 @@ describe("the cat's paws", () => {
     for (const pose of CAT_POSES) {
       for (const step of [0, 1, 2] as const) {
         for (const blink of [false, true]) {
-          const { ink } = cat(pose, 'minnow', 0.5, { step, blink, lift: step === 1 });
+          const scuba = blink && step !== 1;
+          const { ink } = cat(pose, 'minnow', 0.5, { step, blink, lift: step === 1, scuba });
           const arms = count(ink, CAT.rodArm) + count(ink, CAT.raisedArm);
           const paws = count(ink, CAT.pawLeft) + count(ink, CAT.pawRight);
           expect(arms + paws).toBe(2);
@@ -156,6 +157,22 @@ describe("the cat's paws", () => {
         }
       }
     }
+  });
+
+  it('scuba gear adds a tank, a mask and a snorkel, and uses neither paw', () => {
+    for (const pose of CAT_POSES) {
+      const plain = cat(pose, 'minnow').ink;
+      const { ink, wash } = cat(pose, 'minnow', 0.5, { scuba: true });
+      expect(ink).toContain('data-part="tank"');
+      expect(ink).toContain('data-part="mask"');
+      expect(ink).toContain('data-part="snorkel"');
+      expect(wash).toContain('#80DBFF');
+      expect(count(ink, CAT.pawLeft)).toBe(count(plain, CAT.pawLeft));
+      expect(count(ink, CAT.pawRight)).toBe(count(plain, CAT.pawRight));
+      // The tank is behind the body.
+      expect(ink.indexOf('data-part="tank"')).toBeLessThan(ink.indexOf('data-part="body"'));
+    }
+    expect(cat('stand').ink).not.toContain('data-part="mask"');
   });
 
   it('walking with free paws: both paws stay on the chest while the legs step', () => {
@@ -291,6 +308,19 @@ describe('customers, their orders and the bucket', () => {
       // No words: the order is read from the pictures.
       expect(orderBubble(order).ink).not.toContain('<text');
     }
+  });
+
+  it('the bucket holds water, with heads and tails coming up out of it and spray kept hidden', () => {
+    const full = bucket(['buttonfish', 'minnow', 'minnow']);
+    expect(full.ink).toContain('data-part="water"');
+    expect(full.ink).toContain('data-slosh');
+    expect(bucket([]).ink).not.toContain('data-slosh');
+    // Heads, with an eye, take turns with tails.
+    expect(count(full.ink, 'class="k"')).toBe(2);
+    expect(count(full.ink, 'data-splash opacity="0"')).toBe(1);
+    expect(count(full.wash, 'data-splash opacity="0"')).toBe(1);
+    // The fish come after the bucket, so they are in front of its water.
+    expect(full.ink.indexOf('data-flop')).toBeGreaterThan(full.ink.indexOf('data-part="water"'));
   });
 
   it('the bucket shows a tail for each fish, up to four', () => {

@@ -61,10 +61,26 @@ import { LETTER_SIZE, fish, icon } from './art';
 import { bag, centreScene, portalTo } from './centre';
 import { FISH_NAME } from './view';
 import { basketCount, type FishId } from '../game/rules';
-import { animateYard, drawKitty, eggArt, landscape, plantArt, FEED_SECONDS } from './homestead';
+import {
+  animateYard,
+  drawKitty,
+  eggArt,
+  landscape,
+  plantArt,
+  FEED_SECONDS,
+  PIER_SIGN,
+} from './homestead';
 import { createTrip } from './trip';
 import { countCoins } from './view';
-import { buyHouse, improve, tend, pickApple, type GameState } from '../game/rules';
+import {
+  buyHouse,
+  changeGear,
+  improve,
+  inScuba,
+  tend,
+  pickApple,
+  type GameState,
+} from '../game/rules';
 import { sellHaul, useEgg, EGG_PRICE } from '../game/dive';
 
 /** "Minnow", "Parrotfish": a fish's name to start a line with. */
@@ -132,7 +148,7 @@ const ARROWS: Readonly<Record<string, readonly [Heading, Heading]>> = {
 export function createFarm(
   game: () => GameState,
   write: (farm: Farm) => void,
-  resume: (walk: boolean) => void,
+  resume: () => void,
   commit: (state: GameState) => void,
   time: () => number,
   cluck: () => void = () => {},
@@ -364,12 +380,17 @@ export function createFarm(
     button('upgrade').setAttribute('aria-disabled', String(game().coins < HOUSE_COST));
     beds.hidden = !farm.plots.length;
     button('seed').hidden = !farm.plots.length;
-    button('trail').hidden = night;
     news.textContent = message;
-    button('dock').hidden = night;
+    // The sign to the pier can be tapped: the cat walks down the path.
+    placeOver(button('path'), PIER_SIGN.x - 2, PIER_SIGN.y - 18, 96, 44);
+    button('path').hidden = night;
     button('sleep').hidden = false;
     button('sleep').textContent = night ? 'Sleep till dawn' : 'End day';
     button('sleep').setAttribute('aria-disabled', String(!night && !farm.sales));
+    const suited = inScuba(game());
+    button('scuba').hidden = night || !game().seaRod;
+    button('scuba').setAttribute('aria-pressed', String(suited));
+    button('scuba').textContent = suited ? 'Scuba gear · on' : 'Scuba gear';
     {
       // One button picks the seed: each press moves on to the next crop.
       const { name, cost, nights, yield: count } = crops[seed];
@@ -460,8 +481,8 @@ export function createFarm(
       'upgrade',
       'seed',
       'sleep',
-      'trail',
-      'dock',
+      'scuba',
+      'path',
       'bag',
       'portal',
       'feed',
@@ -722,6 +743,30 @@ export function createFarm(
         : `You sprinkle some food. ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} gobble it up!`;
   }
 
+  /** Put the scuba gear on or take it off, in the daytime, once the Abyssal Coil is bought. */
+  function changeIntoGear() {
+    if (night || leaving) return;
+    const before = game();
+    if (!before.seaRod) {
+      news.textContent = 'The Abyssal Coil opens The Deep Sea. Buy it at the dock.';
+      return;
+    }
+    const after = changeGear(before);
+    if (after === before) return;
+    commit(after);
+    draw(
+      inScuba(after)
+        ? 'Scuba gear on! Walk to the pier to dive into The Deep Sea.'
+        : 'Scuba gear off. Back to the deep spot.',
+    );
+  }
+
+  /** The door by day: the scuba gear once there is a coil, otherwise the end of the day. */
+  function useDoor() {
+    if (!night && game().seaRod) return changeIntoGear();
+    goToBed();
+  }
+
   function goToBed() {
     if (!night && !read().sales) {
       news.textContent = 'Sell at least one fish before bedtime.';
@@ -755,9 +800,13 @@ export function createFarm(
           ? farm.haul?.length
             ? 'dinner first'
             : 'sleep'
-          : farm.sales
-            ? 'end the day'
-            : 'sell a fish first';
+          : game().seaRod
+            ? inScuba(game())
+              ? 'take off scuba gear'
+              : 'put on scuba gear'
+            : farm.sales
+              ? 'end the day'
+              : 'sell a fish first';
       case 'eggs':
         return farm.laid ? 'pick up an egg' : 'no eggs yet';
       case 'bed': {
@@ -794,7 +843,7 @@ export function createFarm(
       case 'pond':
         return feedFish();
       case 'door':
-        return goToBed();
+        return useDoor();
       case 'eggs':
         return collectEgg();
       case 'bed':
@@ -900,26 +949,30 @@ export function createFarm(
     // The yard itself has the focus, so Space uses things and the arrows walk.
     dialog.focus({ preventScroll: true });
   }
-  function leave(walkOn = false) {
+  /** The cat has walked down the path: it comes out at the end of the pier. */
+  function leave() {
     if (night) return;
     held.clear();
     dialog.close();
-    resume(walkOn);
+    resume();
   }
+  // Escape heads for the pier too: the only way there is down the path.
   dialog.oncancel = (e) => {
     e.preventDefault();
-    leave();
+    if (where === 'yard') startWalk();
   };
-  button('dock').onclick = () => leave();
+  /** Trot down to the path along the bottom of the yard, then along it off the edge. */
   function startWalk() {
-    if (night || leaving) return;
+    if (night || leaving || where !== 'yard') return;
     held.clear();
-    held.set('trail', [1, 0]);
+    held.set('trail', [1, 1]);
+    running = true;
     steer();
-    news.textContent = 'Off to the dock!';
+    news.textContent = 'Off down the path to the pier!';
   }
-  button('trail').onclick = startWalk;
+  button('path').onclick = startWalk;
   button('sleep').onclick = goToBed;
+  button('scuba').onclick = changeIntoGear;
 
   /** Space and Enter belong to a button that has the focus. Anywhere else, Space uses things. */
   function onControl(event: KeyboardEvent) {
@@ -1015,7 +1068,7 @@ export function createFarm(
       if (!portal) armed = true;
       if (where === 'yard' && !night && !leaving && atYardExit(at)) {
         leaving = true;
-        leave(true);
+        leave();
         return;
       }
       if (where === 'yard' && night && atYardExit(at) && !warnedNight) {
@@ -1039,6 +1092,7 @@ export function createFarm(
         blink: t % 4 > 3.75,
         size: 1 - 0.58 * inside ** 5,
         t,
+        scuba: inScuba(game()),
       });
       const pond = pondShape(farm);
       animateYard(land, now - since, calm.matches, {

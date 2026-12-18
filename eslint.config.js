@@ -26,7 +26,11 @@ export default defineConfig(
   },
   {
     // Runs in Node, and hands functions to the page to run in the browser.
-    files: ['e2e/**/*.mjs'],
+    files: ['e2e/**/*.mjs', 'scripts/**/*.mjs', 'sw/plugin.mjs'],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
+  },
+  {
+    files: ['sw/**/*.js'],
+    languageOptions: { globals: globals.serviceworker },
   },
 );
