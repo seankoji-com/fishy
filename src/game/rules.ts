@@ -24,6 +24,8 @@
  */
 
 import { newDinner, type Dinner } from './dinner';
+import { atMirror } from './house';
+import type { YardPoint } from './yard';
 import {
   crops,
   ROW_SIZE,
@@ -1785,13 +1787,21 @@ export function inScuba(state: GameState): boolean {
 }
 
 /**
- * Put the scuba gear on, or take it off, at home. With it on, the next walk
+ * Change gear at the house mirror by day. With it on, the next walk
  * to the pier fishes The Deep Sea; taking it off goes back to the deep spot.
  * Needs the Abyssal Coil, and no line in the water. The dock's clock stands
  * still while the cat is at home, so this takes no time.
  */
-export function changeGear(state: GameState): GameState {
-  if (!state.seaRod || state.phase.kind !== 'idle') return state;
+export function changeGear(state: GameState, at: YardPoint): GameState {
+  if (
+    !state.farm.house ||
+    !state.farm.insideHouse ||
+    !atMirror(at) ||
+    !state.farm.remainingMs ||
+    !state.seaRod ||
+    state.phase.kind !== 'idle'
+  )
+    return state;
   return { ...state, spot: inScuba(state) ? 'deep' : 'ocean' };
 }
 export function isSpotOpen(state: GameState, spot: SpotId): boolean {

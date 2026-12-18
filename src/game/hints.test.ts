@@ -260,7 +260,7 @@ describe('hints', () => {
 
   it('sends the cat home for its scuba gear once the Abyssal Coil is bought', () => {
     const coil = fresh({ hasRod: true, hasStall: true, seaRod: true, spot: 'deep' });
-    expect(hintFor(coil, 0)).toEqual({ id: 'scuba', text: 'Put on scuba gear at home!' });
+    expect(hintFor(coil, 0)).toEqual({ id: 'scuba', text: 'Use the mirror for scuba!' });
     // Away from the edge the dock's own hints come first.
     expect(hintFor({ ...coil, x: PLACE_X.stall }, 0).id).toBe('walk');
     expect(hintFor({ ...coil, spot: 'ocean' }, 0).text).toBe('Cast in The Deep Sea');

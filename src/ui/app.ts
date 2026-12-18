@@ -763,17 +763,17 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       seaOwned = state.seaRod;
       sea.hidden = !state.hasRod;
       items.rod.card.hidden = state.hasRod;
-      // Once owned, the coil is not a way to sea: the scuba gear at home is.
+      // Once owned, the coil is not a way to sea: the scuba gear at the house mirror is.
       setDisabled('sea', sea, seaOwned || state.coins < SEA_ROD_COST);
       setAttr(
         'sea',
         sea,
         'aria-label',
         seaOwned
-          ? 'Abyssal Coil: owned. Put on your scuba gear at home, then walk to the pier to fish The Deep Sea'
+          ? 'Abyssal Coil: owned. Put on your scuba gear at the house mirror, then walk to the pier to fish The Deep Sea'
           : 'Upgrade the Longer Rod to the Abyssal Coil for 300 coins to unlock The Deep Sea',
       );
-      setText('sea-price', seaPrice, seaOwned ? 'Owned · Scuba at home' : 'Upgrade · $300');
+      setText('sea-price', seaPrice, seaOwned ? 'Owned · House mirror' : 'Upgrade · $300');
       if (shown.kind !== 'cast' || !shown.ready) charging = null;
       const aim =
         !longRod || charging === null ? null : now - charging >= FAR_CAST_MS ? 'Far' : 'Near';
@@ -880,7 +880,7 @@ export function createApp(root: Document, handlers: AppHandlers): App {
           `spot-${id}-label`,
           label,
           suited
-            ? `${id === 'near' ? 'Near' : 'Deep'} spot: take off your scuba gear at home first.`
+            ? `${id === 'near' ? 'Near' : 'Deep'} spot: take off your scuba gear at the house mirror first.`
             : state.hasStall && state.hasRod
               ? `${id === 'near' ? 'Near' : 'Deep'} spot: ${SCHOOLS[id].map((f) => FISH_NAME[f]).join(', ')}`
               : id === 'near'

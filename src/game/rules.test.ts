@@ -648,16 +648,22 @@ describe('prices', () => {
     // The coil does not take the cat to sea: the scuba gear at home does.
     expect(paid.spot).toBe('deep');
     expect(selectSpot(paid, 'ocean', 0)).toBe(paid);
-    expect(changeGear(longer).spot).toBe('deep');
-    const suited = changeGear(paid);
+    const mirror = { x: 525, y: 217 };
+    expect(changeGear(paid, mirror)).toBe(paid);
+    const home = { ...paid, farm: { ...paid.farm, house: true, insideHouse: true } };
+    expect(changeGear({ ...home, seaRod: false }, mirror).spot).toBe('deep');
+    expect(changeGear(home, { x: 420, y: 217 })).toBe(home);
+    const dark = { ...home, farm: { ...home.farm, remainingMs: 0 } };
+    expect(changeGear(dark, mirror)).toBe(dark);
+    const suited = changeGear(home, mirror);
     expect(inScuba(suited)).toBe(true);
     expect(suited.spot).toBe('ocean');
     expect(selectSpot(suited, 'near', 0).spot).toBe('ocean');
     expect(fromSave(toSave(suited))?.spot).toBe('ocean');
-    expect(changeGear(suited).spot).toBe('deep');
+    expect(changeGear(suited, mirror).spot).toBe('deep');
     const casting = cast(suited, 0, castDice('jelly', []));
     expect(casting.phase.kind).toBe('waiting');
-    expect(changeGear(casting).spot).toBe('ocean');
+    expect(changeGear(casting, mirror).spot).toBe('ocean');
     expect(fromSave({ ...toSave(poor), v: 12, seaRod: undefined })?.seaRod).toBe(false);
     expect([0, 0.45, 0.55, 0.85].map((x) => biteFish('ocean', x))).toEqual([
       'jelly',

@@ -8,6 +8,7 @@
  */
 import { validDinner } from './dinner';
 import { APPLES, BED_COUNT, DAY_MS, newFarm, validFarm, type Farm } from './farm';
+import { newKitten, validKitten } from './house';
 import {
   SIZE_CM,
   spotFor,
@@ -143,6 +144,13 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
   // the garden grew only carrots and melons.
   if (raw.v < 12)
     farm = { ...farm, laid: 0, capsicums: 0, cucumbers: 0, bananas: 0, boxes: [{ broods: [] }] };
+  if (raw.v < 15) farm = { ...farm, insideHouse: false, kitten: newKitten() };
+  if (
+    typeof farm.insideHouse !== 'boolean' ||
+    !validKitten(farm.kitten) ||
+    (!farm.house && (farm.insideHouse || farm.kitten.name))
+  )
+    return null;
   // Only real fish live in the breeding boxes.
   if (farm.boxes.some((box) => box.broods.some((brood) => !isFish(brood.kind)))) return null;
   const canes = raw.v < 15 ? 0 : raw.canes;
@@ -210,6 +218,7 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
   if (raw.v < 15) return game;
   const { westont, dinner } = raw;
   if (westont !== null && westont !== 'room' && westont !== 'path') return null;
+  if (farm.insideHouse && (onPier || westont)) return null;
   if (westont && (farm.remainingMs || onPier)) return null;
   if (westont === 'room' && !farm.owned.includes('restaurant')) return null;
   if (!validDinner(dinner, game) || (dinner.status !== 'closed' && westont !== 'room')) return null;

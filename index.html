@@ -242,6 +242,13 @@
       <div class="yard-frame">
         <div class="yard">
           <svg id="land" viewBox="0 0 640 400" aria-hidden="true"></svg>
+          <button
+            type="button"
+            hidden
+            id="front-door"
+            aria-label="Enter the house"
+            aria-haspopup="dialog"
+          ></button>
           <button type="button" hidden id="pick-apple"></button>
           <button type="button" hidden id="sell-egg"></button>
           <div class="beds"></div>
@@ -279,12 +286,12 @@
           <button id="upgrade" type="button">Upgrade house</button>
           <button id="seed" type="button">Carrot</button>
           <button id="sleep" type="button">Go home</button>
-          <button id="scuba" type="button" hidden aria-pressed="false">Scuba gear</button>
           <button id="buy-box" type="button" hidden>Box · 50 coins</button>
           <button id="home-portal" type="button" hidden>Portal home</button>
         </div>
       </footer>
     </dialog>
+    <dialog id="house" aria-label="Bloop’s house" tabindex="-1"></dialog>
     <dialog id="market" aria-labelledby="market-title">
       <h2 id="market-title">Home upgrades</h2>
       <div id="wares"></div>

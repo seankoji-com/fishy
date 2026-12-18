@@ -1,4 +1,5 @@
 import { ingredients, validHaul, type Ingredient } from './dive';
+import { newKitten, type Kitten } from './house';
 
 export const petNames = {
   queen: 'Queen Fish',
@@ -78,6 +79,10 @@ function stored(farm: Farm): number {
 export type Plot = { crop: Crop; nights: number } | null;
 export interface Farm {
   house: boolean;
+  insideHouse: boolean;
+  kitten: Kitten;
+  /** Lifetime meals delivered at Westont, including takeaway. */
+  meals: number;
   chickens: number;
   /** Eggs the cat has picked up, ready to sell or cook. */
   eggs: number;
@@ -88,7 +93,6 @@ export interface Farm {
   apples: number;
   storedApples: number;
   fridge: readonly Ingredient[];
-  meals: number;
   seedSpend: number;
   owned: readonly Improvement[];
   /** Excludes ponds supplied free to keep pets from older saves. */
@@ -212,6 +216,9 @@ function validBox(box: unknown): box is Box {
 export function newFarm(): Farm {
   return {
     house: false,
+    insideHouse: false,
+    kitten: newKitten(),
+    meals: 0,
     chickens: 0,
     eggs: 0,
     laid: 0,
@@ -219,7 +226,6 @@ export function newFarm(): Farm {
     apples: 0,
     storedApples: 0,
     fridge: [],
-    meals: 0,
     seedSpend: 0,
     owned: [],
     upgradeSpend: 0,
@@ -264,6 +270,8 @@ export function sleep(farm: Farm, random: () => number): Farm {
   return {
     ...unpack(farm),
     day: farm.day + 1,
+    insideHouse: false,
+    kitten: { ...farm.kitten, played: [] },
     laid: farm.laid + farm.layIn.filter((days) => days === 1).length,
     layIn: farm.layIn.map((days) => (days === 1 ? layingInterval(random) : days - 1)),
     apples: farm.owned.includes('tree') ? APPLES : 0,

@@ -71,17 +71,10 @@ import {
   PIER_SIGN,
 } from './homestead';
 import { createWestont } from './westont';
+import { createHouse } from './house';
 import { createTrip } from './trip';
 import { countCoins } from './view';
-import {
-  buyHouse,
-  changeGear,
-  improve,
-  inScuba,
-  tend,
-  pickApple,
-  type GameState,
-} from '../game/rules';
+import { buyHouse, improve, inScuba, tend, pickApple, type GameState } from '../game/rules';
 import { sellHaul, sellEgg, EGG_PRICE } from '../game/dive';
 
 /** "Minnow", "Parrotfish": a fish's name to start a line with. */
@@ -390,13 +383,11 @@ export function createFarm(
       'aria-label',
       night ? 'Walk down the path to Westont' : 'Walk down the path to the pier',
     );
-    button('sleep').hidden = false;
+    button('sleep').hidden = night && upgraded;
+    button('front-door').hidden = !upgraded;
+    placeOver(button('front-door'), YARD_DOOR.x, 178, 52, 52);
     button('sleep').textContent = night ? 'Sleep till dawn' : 'End day';
     button('sleep').setAttribute('aria-disabled', String(!night && !farm.sales));
-    const suited = inScuba(game());
-    button('scuba').hidden = night || !game().seaRod;
-    button('scuba').setAttribute('aria-pressed', String(suited));
-    button('scuba').textContent = suited ? 'Scuba gear · on' : 'Scuba gear';
     {
       // One button picks the seed: each press moves on to the next crop.
       const { name, cost, nights, yield: count } = crops[seed];
@@ -487,7 +478,7 @@ export function createFarm(
       'upgrade',
       'seed',
       'sleep',
-      'scuba',
+      'front-door',
       'path',
       'bag',
       'portal',
@@ -749,28 +740,25 @@ export function createFarm(
         : `You sprinkle some food. ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} gobble it up!`;
   }
 
-  /** Put the scuba gear on or take it off, in the daytime, once the Abyssal Coil is bought. */
-  function changeIntoGear() {
-    if (night || leaving) return;
-    const before = game();
-    if (!before.seaRod) {
-      news.textContent = 'The Abyssal Coil opens The Deep Sea. Buy it at the dock.';
-      return;
-    }
-    const after = changeGear(before);
-    if (after === before) return;
-    commit(after);
-    draw(
-      inScuba(after)
-        ? 'Scuba gear on! Walk to the pier to dive into The Deep Sea.'
-        : 'Scuba gear off. Back to the deep spot.',
-    );
-  }
+  const house = createHouse(
+    game,
+    commit,
+    time,
+    () => {
+      write({ ...read(), insideHouse: false });
+      arrive(!read().remainingMs, 'door');
+    },
+    goToBed,
+  );
 
-  /** The door by day: the scuba gear once there is a coil, otherwise the end of the day. */
   function useDoor() {
-    if (!night && game().seaRod) return changeIntoGear();
-    goToBed();
+    if (!read().house) return goToBed();
+    if (leaving || where !== 'yard' || house.room.open) return;
+    held.clear();
+    running = false;
+    steer();
+    write({ ...read(), insideHouse: true });
+    house.open();
   }
 
   function goToBed() {
@@ -779,10 +767,13 @@ export function createFarm(
       return;
     }
     if (!night) {
-      write(endDay(read()));
+      write({ ...endDay(read()), insideHouse: false });
       return arrive(true, 'stay');
     }
-    if (read().haul?.length && !read().owned.includes('restaurant')) return supper();
+    if (read().haul?.length && !read().owned.includes('restaurant')) {
+      write({ ...read(), insideHouse: false });
+      return supper();
+    }
     const before = read();
     const morning = sleep(before, Math.random);
     write(morning);
@@ -802,14 +793,10 @@ export function createFarm(
       case 'pond':
         return farm.pets.length ? 'feed the fish' : 'empty pond';
       case 'door':
-        return night
-          ? farm.haul?.length
-            ? 'dinner first'
-            : 'sleep'
-          : game().seaRod
-            ? inScuba(game())
-              ? 'take off scuba gear'
-              : 'put on scuba gear'
+        return farm.house
+          ? 'enter the house'
+          : night
+            ? 'sleep'
             : farm.sales
               ? 'end the day'
               : 'sell a fish first';
@@ -994,7 +981,7 @@ export function createFarm(
   }
   button('path').onclick = startWalk;
   button('sleep').onclick = goToBed;
-  button('scuba').onclick = changeIntoGear;
+  button('front-door').onclick = useDoor;
 
   /** Space and Enter belong to a button that has the focus. Anywhere else, Space uses things. */
   function onControl(event: KeyboardEvent) {
@@ -1071,12 +1058,14 @@ export function createFarm(
 
   return {
     dialog,
-    open: () => {
-      arrive(!read().remainingMs, 'path');
-      if (game().westont) westont.open();
+    open() {
+      arrive(!read().remainingMs, read().insideHouse ? 'door' : 'path');
+      if (read().insideHouse) house.open();
+      else if (game().westont) westont.open();
     },
     frame(now: number) {
       if (westont.dialog.open) return westont.frame(now, calm.matches);
+      if (house.room.open) return house.frame(now, calm.matches);
       if (tripView.open()) return tripView.frame(now, calm.matches);
       if (!since) since = now;
       if (enteredAt === null) enteredAt = now;

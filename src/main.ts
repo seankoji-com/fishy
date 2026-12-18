@@ -184,20 +184,20 @@ const app = createApp(document, {
       return say(
         inScuba(state)
           ? 'Walk to the pier to fish The Deep Sea.'
-          : 'Put on your scuba gear at home, then walk to the pier.',
+          : 'Put on your scuba gear at the house mirror, then walk to the pier.',
       );
     if (state.coins < SEA_ROD_COST)
       return say(`Save ${SEA_ROD_COST - state.coins} more coins for the Abyssal Coil.`);
     commit(buySeaRod(state), () => {
       news.push(
-        'Your Abyssal Coil unlocks The Deep Sea! Put on your scuba gear at home, then walk to the pier.',
+        'Your Abyssal Coil unlocks The Deep Sea! Put on your scuba gear at the house mirror, then walk to the pier.',
       );
     });
     state = withCrowd(state);
   },
   spot(id: SpotId) {
     commit(cancelDeparture(state, clock.now()));
-    if (inScuba(state)) return say('Take off your scuba gear at home first.');
+    if (inScuba(state)) return say('Take off your scuba gear at the house mirror first.');
     if (!isSpotOpen(state, id)) return say('The Longer Rod opens the deep spot.');
     const now = clock.now();
     const current = tick(state, now);
