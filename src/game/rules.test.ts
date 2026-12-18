@@ -503,7 +503,12 @@ describe('prices', () => {
     expect(buySeaRod(paid)).toBe(paid);
     expect(fromSave(toSave(paid))?.spot).toBe('ocean');
     expect(fromSave({ ...toSave(poor), v: 12, seaRod: undefined })?.seaRod).toBe(false);
-    expect([0, 0.55, 0.85].map((x) => biteFish('ocean', x))).toEqual(['jelly', 'squid', 'chomper']);
+    expect([0, 0.45, 0.55, 0.85].map((x) => biteFish('ocean', x))).toEqual([
+      'jelly',
+      'catty',
+      'squid',
+      'chomper',
+    ]);
   });
 
   it('prices every species and both dock purchases', () => {
@@ -518,6 +523,7 @@ describe('prices', () => {
       angler: 5,
       jelly: 6,
       squid: 8,
+      catty: 10,
       chomper: 12,
     });
     expect(purchaseCost(initialState())).toBe(3);
@@ -1142,6 +1148,7 @@ describe('fish sizes and pulls', () => {
       angler: 1900,
       jelly: 1900,
       squid: 1900,
+      catty: 1900,
       chomper: 1900,
     });
     expect(BEGINNER_HOOK_WINDOW_MS).toBe(3000);

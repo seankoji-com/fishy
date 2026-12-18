@@ -53,13 +53,14 @@ export const FISH_PRICE = {
   angler: 5,
   jelly: 6,
   squid: 8,
+  catty: 10,
   chomper: 12,
 } as const;
 export type FishId = keyof typeof FISH_PRICE;
 export const FISH_IDS = Object.keys(FISH_PRICE) as FishId[];
 type OriginalFish = 'minnow' | 'buttonfish';
 export const SCHOOLS = {
-  ocean: ['jelly', 'squid', 'chomper'],
+  ocean: ['jelly', 'catty', 'squid', 'chomper'],
   near: ['minnow', 'mousefish', 'flying', 'parrot'],
   deep: ['buttonfish', 'eel', 'barracuda', 'angler'],
 } as const;
@@ -337,6 +338,7 @@ export const SIZE_CM: Readonly<Record<FishId | 'whiskerfin', readonly [min: numb
     angler: [18, 42],
     jelly: [18, 40],
     squid: [30, 75],
+    catty: [35, 80],
     chomper: [55, 110],
     whiskerfin: [35, 50],
   };
@@ -1004,7 +1006,13 @@ export function biteFish(spot: SpotId, share: number, lightning = false): FishId
   const boost = lightning ? Math.round(LIGHTNING_BOOST * 100) : 0;
   const percent = share * 100;
   if (spot === 'ocean')
-    return percent < 55 - 2 * boost ? 'jelly' : percent < 85 - boost ? 'squid' : 'chomper';
+    return percent < 45 - 3 * boost
+      ? 'jelly'
+      : percent < 55 - 2 * boost
+        ? 'catty'
+        : percent < 85 - boost
+          ? 'squid'
+          : 'chomper';
   let edge = 0;
   for (let i = 0; i < BITE_SHARES.length - 1; i += 1) {
     edge += Math.round((BITE_SHARES[i] ?? 0) * 100) + (i ? boost : -3 * boost);

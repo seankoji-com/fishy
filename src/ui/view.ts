@@ -527,6 +527,7 @@ export const FISH_NAME: Readonly<Record<FishId, string>> = {
   angler: 'Anglerfish',
   jelly: 'Ghost Jelly',
   squid: 'Deep Sea Squid',
+  catty: 'Deepsea Catty-fish',
   chomper: 'Spotty Moonlight Chomper',
 };
 

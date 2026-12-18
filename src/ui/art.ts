@@ -156,6 +156,7 @@ export const HELD: Readonly<Record<FishId, { x: number; y: number; scale: number
   barracuda: SMALL_HOLD,
   jelly: { x: 48, y: -130, scale: 1 },
   squid: { x: 48, y: -130, scale: 1 },
+  catty: { x: 48, y: -130, scale: 1 },
   chomper: { x: 48, y: -130, scale: 1 },
   angler: { x: 47, y: -129, scale: 1 },
   minnow: { x: 41, y: -117, scale: 1.05 },
@@ -357,6 +358,17 @@ const CATCHES = {
     secondEye: [4, -9],
     detail: 'M-5 -2Q0 -9 5 -3L3 2L0 0L-4 2Z',
   },
+  catty: {
+    // The inherited marker stroke fills the gaps between the ears, eyes and stripes.
+    outlineWidth: 1.8,
+    shape:
+      'M-8 -15Q-7 -20 -4 -22Q-2 -21 -3 -15Q2 -15 6 -14Q9 -19 12 -20L11 -12Q17 -9 13 -7L12 -3Q20 -3 22 1L20 1L22 3L20 3L22 6Q16 3 10 1Q5 10 -2 12Q-3 22 -5 22L-5 17L-8 21L-6 11Q-11 9 -11 0Q-16 1 -21 7L-20 4L-23 5L-20 2L-23 2Q-18 -4 -11 -5L-11 -9Q-14 -12 -8 -15Z',
+    colour: '#ffb36b',
+    eye: [-5, -12],
+    secondEye: [9, -10],
+    detail:
+      'M-11 -9Q-1 -7 13 -7M-11 -5L-11 0M12 -3L10 1M-6 11L-2 12M-6 -15L-5 -18L-4 -15M8 -13L10 -16L10 -12M0 -9L2 -11L3 -9ZM-3 -10L-1 -9M4 -10L6 -11M-9 -5l2 -1 2 2 3 -2 2 2 3 -1 2 2 3 -1M-9 -1l3 -1 2 2 3 -1 2 2 3 -1 2 1M-8 3l3 -1 2 2 3 -1 3 1',
+  },
   chomper: {
     shape:
       'M-20 0L-28 7L-24 -2Q-22 -11 -7 -13L-5 -19L-2 -14L1 -18L3 -13Q18 -12 21 -6L28 -7L25 -4L29 -1L23 0Q19 16 1 16Q-16 15 -20 0Z',
@@ -380,11 +392,12 @@ export function fish(id: FishId): Drawing {
   if (id === 'buttonfish') return buttonfish();
   if (id === 'minnow') return minnow();
   const art = CATCHES[id];
+  const outline = 'outlineWidth' in art ? ` stroke-width="${art.outlineWidth}"` : '';
   const eye = ([x, y]: readonly [number, number]) =>
     `<circle class="k" cx="${x}" cy="${y}" r="1.6"/>`;
   return {
     ink:
-      `<path class="p" data-fish="${id}" d="${art.shape}"/><path d="${art.detail}" stroke-width="1.6"/>` +
+      `<path class="p" data-fish="${id}" d="${art.shape}"${outline}/><path d="${art.detail}" stroke-width="1.6"/>` +
       ('bands' in art ? `<path stroke-width="4" d="${art.bands}"/>` : '') +
       eye(art.eye) +
       ('secondEye' in art ? eye(art.secondEye) : ''),
