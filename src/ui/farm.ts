@@ -177,6 +177,8 @@ export function createFarm(
   let since = 0;
   let key = '';
   let leaving = false;
+  /** True while `leave()` closes the dialog itself. */
+  let closing = false;
   let walk: YardWalk = standAt(YARD_DOOR);
   let facing: -1 | 1 = 1;
   let entry: Entry = 'door';
@@ -953,7 +955,9 @@ export function createFarm(
   function leave() {
     if (night) return;
     held.clear();
+    closing = true;
     dialog.close();
+    closing = false;
     resume();
   }
   // Escape heads for the pier too: the only way there is down the path.
@@ -961,6 +965,18 @@ export function createFarm(
     e.preventDefault();
     if (where === 'yard') startWalk();
   };
+  // A browser closes the dialog on a second Escape whatever the page says.
+  // By day in the yard that goes on to the pier; anywhere else home stays open.
+  dialog.addEventListener('close', () => {
+    if (closing) return;
+    if (!night && where === 'yard') {
+      held.clear();
+      resume();
+    } else {
+      dialog.showModal();
+      dialog.focus({ preventScroll: true });
+    }
+  });
   /** Trot down to the path along the bottom of the yard, then along it off the edge. */
   function startWalk() {
     if (night || leaving || where !== 'yard') return;

@@ -16,7 +16,10 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE)
-      .then((cache) => cache.addAll(BUILD.files))
+      // Past the browser's own cache, so the page and the files it names match.
+      .then((cache) =>
+        cache.addAll(BUILD.files.map((file) => new Request(file, { cache: 'reload' }))),
+      )
       .then(() => self.skipWaiting()),
   );
 });
@@ -43,17 +46,10 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   if (request.mode === 'navigate') {
-    // The game is one page: offline, any page of the site opens the game.
+    // The game is one page: offline, any page of the site opens the copy of
+    // it cached with this build, which names the files cached beside it.
     event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response.ok && url.pathname === '/') {
-            const copy = response.clone();
-            caches.open(CACHE).then((cache) => cache.put('/', copy));
-          }
-          return response;
-        })
-        .catch(() => caches.match('/').then((page) => page ?? Response.error())),
+      fetch(request).catch(() => caches.match('/').then((page) => page ?? Response.error())),
     );
     return;
   }

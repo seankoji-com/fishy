@@ -4306,8 +4306,16 @@ async function deepSea(browser, url) {
     'scuba gear on, and the cat at home wears it',
   );
   await p.shot('scuba-at-home');
-  await leaveHome(page);
+  // Escape starts the walk to the pier; a second Escape, which the browser
+  // always lets close the dialog, still lands the cat on the dock.
+  await page.keyboard.press('Escape');
+  await p.play(30);
+  await page.keyboard.press('Escape');
   await p.play(400);
+  check(
+    !(await page.locator('#farm').isVisible()) && (await p.look()).label.includes('Cast'),
+    'a second Escape at home goes on to the pier, ready to cast',
+  );
   check(
     (await page.getAttribute('#spot-near', 'aria-disabled')) === 'true' &&
       (await page.textContent('#spot-near-label')).includes('scuba'),

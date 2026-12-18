@@ -413,7 +413,7 @@ const yard = createFarm(
     // The path from home comes out at the end of the pier, ready to cast.
     clock.resume();
     commit(startShift({ ...state, x: PLACE_X.edge, walk: null }, clock.now()));
-    if (inScuba(state)) say('Diving into The Deep Sea!');
+    if (inScuba(state)) say('Scuba gear on: cast into The Deep Sea!');
     returnedAt = clock.now();
     document.querySelector<HTMLButtonElement>('#action')!.focus({ preventScroll: true });
     startLoop();
