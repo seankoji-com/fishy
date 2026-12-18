@@ -782,17 +782,17 @@ export function createFarm(
     const morning = sleep(before, Math.random);
     write(morning);
     arrive(false, 'door');
+    const updates = [];
     if (before.kitten.name && !before.kitten.fed) {
-      news.textContent =
-        before.kitten.name +
-        ' went to bed hungry. Friendship lost: ' +
-        (before.kitten.hearts - morning.kitten.hearts) +
-        ' ♥.';
-      return;
+      const lost = before.kitten.hearts - morning.kitten.hearts;
+      updates.push(before.kitten.name + ' went to bed hungry.' + (lost ? ' −' + lost + ' ♥.' : ''));
     }
     const laid = morning.laid - before.laid;
     if (laid)
-      news.textContent = `${laid} fresh egg${laid === 1 ? '' : 's'} in the barn! Pick ${laid === 1 ? 'it' : 'them'} up to sell or cook.`;
+      updates.push(
+        `${laid} fresh egg${laid === 1 ? '' : 's'} in the barn! Pick ${laid === 1 ? 'it' : 'them'} up to sell or cook.`,
+      );
+    if (updates.length) news.textContent = updates.join(' ');
   }
 
   /** What Space would do where the cat stands, in a couple of words. */

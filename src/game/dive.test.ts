@@ -140,3 +140,10 @@ it('steers diagonally at swimming speed, turns without jumping and stops at the 
   expect(diveAt(fast, 5250).position.x).toBeCloseTo(at.x - 20 - 4250 / 15);
   expect(diveAt(fast, 12000).position.x).toBe(18);
 });
+it('keeps the remaining sprint when turning back to the boat', () => {
+  const moving = steerDive(beginning, 0, 1, 0);
+  const back = swimTo(sprint(moving, 3000), 'boat', 3100);
+  expect(back.swim!.end).toBe(4700);
+  expect(diveAt(back, 3900).position.y).toBeCloseTo(buoy.y + 1600 / 15);
+  expect(diveAt(back, 4700).result).toBe('safe');
+});

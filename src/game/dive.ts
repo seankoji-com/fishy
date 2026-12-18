@@ -92,7 +92,9 @@ export function diveAt(d: Dive, now: number): Dive {
   if (!d.swim) return d;
   const { target, start, end, from } = d.swim;
   const to = target === 'boat' ? buoy : approachSite(target);
-  const t = (now - start) / (end - start);
+  const elapsed = now - start;
+  const extra = Math.max(0, Math.min(now, d.boostUntil) - start);
+  const t = extra ? Math.min(1, (elapsed + extra) / travelMs(from, to)) : elapsed / (end - start);
   return { ...d, position: { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t } };
 }
 
@@ -107,6 +109,10 @@ export function steerDive(dive: Dive, x: number, y: number, now: number): Dive {
   };
 }
 
+export function swimMs(d: Dive, to: Point, now: number) {
+  const normal = travelMs(d.position, to);
+  return Math.ceil(Math.max(normal / 2, normal - Math.max(0, d.boostUntil - now)));
+}
 export function swimTo(dive: Dive, target: number | 'boat', now: number): Dive {
   const d = diveAt(dive, now);
   if (d.result || d.swim?.target === target || d.swim?.target === 'boat') return d;
@@ -115,7 +121,7 @@ export function swimTo(dive: Dive, target: number | 'boat', now: number): Dive {
     (!sites[target] || d.picked.includes(target) || d.picked.length >= d.capacity)
   )
     return d;
-  const end = now + travelMs(d.position, target === 'boat' ? buoy : approachSite(target));
+  const end = now + swimMs(d, target === 'boat' ? buoy : approachSite(target), now);
   return diveAt({ ...d, steering: null, swim: { from: d.position, start: now, end, target } }, now);
 }
 

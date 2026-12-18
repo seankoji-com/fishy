@@ -4506,8 +4506,10 @@ async function diveAndCook(browser, url) {
   await swim('ArrowRight', 500);
   await swim('ArrowDown', 1350);
   await p.click('#net');
-  await p.click('#surface');
-  await p.click('#sprint');
+  await page.locator('#surface').focus();
+  await page.keyboard.press('Space');
+  await page.locator('#sprint').focus();
+  await page.keyboard.press('Space');
   await p.play(2400);
   await page.reload();
   await p.play(1800);

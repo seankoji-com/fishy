@@ -82,6 +82,10 @@ export function guestPosition(dinner: Dinner, guest: Guest): Position {
   return { x: x + (guest.chair ? 45 : -45), y };
 }
 
+export function serviceSpot(d: Dinner, g: Guest) {
+  const { x, y } = guestPosition(d, g);
+  return { x: x + (g.chair ? 30 : -30), y: y + 42 };
+}
 function unpaid(guest: Guest) {
   return guest.stage !== 'sauce' && guest.stage !== 'served';
 }
@@ -445,8 +449,7 @@ export function advanceDinner(game: DinnerGame, elapsedMs: number): DinnerGame {
     game = change(game, { remainingMs, trip });
     if (trip && remainingMs === arrival) {
       const g = d.guests.find((g) => g.id === trip.id)!;
-      const { x, y } = guestPosition(d, g);
-      game = change(game, { server: { x, y: y + 34 }, trip: null });
+      game = change(game, { server: serviceSpot(d, g), trip: null });
       if (trip.kind === 'clear')
         game = change(game, {
           guests: d.guests.filter((o) => o.table !== g.table),

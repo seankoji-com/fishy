@@ -1,6 +1,7 @@
 import './westont.css';
 import {
   guestPosition,
+  serviceSpot,
   tripMs,
   advanceDinner,
   dinnerAction,
@@ -116,9 +117,8 @@ export function createWestont(
       serverKey = key;
       legs = [];
       if (g) {
-        const { x, y } = guestPosition(d, g);
         if (source) legs.push(leg(d.server, source));
-        legs.push(leg(source ?? d.server, { x, y: y + 34 }));
+        legs.push(leg(source ?? d.server, serviceSpot(d, g)));
       }
       server.innerHTML =
         squirrel(0, 0) +

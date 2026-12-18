@@ -14,7 +14,7 @@ import {
   startDive,
   swimTo,
   sprint,
-  travelMs,
+  swimMs,
   type Dive,
   type Ingredient,
 } from '../game/dive';
@@ -204,7 +204,20 @@ export function createTrip(
       e.preventDefault();
       e.stopPropagation();
       if (!e.repeat) {
+        find('#net').focus({ preventScroll: true });
         held.set(e.key, e.key);
+        steer();
+      }
+      return;
+    }
+    if (e.key !== ' ' && e.key !== 'Enter') return;
+    if (e.target instanceof HTMLButtonElement) {
+      const key = e.target.dataset.swim;
+      if (!key) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) {
+        held.set(e.key, key);
         steer();
       }
       return;
@@ -246,7 +259,7 @@ export function createTrip(
     }
 
     const air = until - now;
-    const back = swim?.target === 'boat' ? swim.end - now : travelMs(position, buoy);
+    const back = swim?.target === 'boat' ? swim.end - now : swimMs(dive, buoy, now);
     label('#sprint', 'Sprint ×' + dive.sprints);
     find('#sprint').setAttribute(
       'aria-disabled',

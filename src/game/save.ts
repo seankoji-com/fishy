@@ -227,6 +227,7 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
   };
   if (raw.v < 15) return game;
   const { westont } = raw;
+  // Version 16 introduced waiter trips. Preserve in-flight deliveries from that version.
   const dinner =
     raw.v === 15 &&
     raw.dinner &&
