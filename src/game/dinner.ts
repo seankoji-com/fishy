@@ -46,7 +46,7 @@ export type DinnerOption = Position & { action: DinnerAction; label: string };
 export const DINNER_MS = 90_000;
 export const reception = { x: 75, y: 220 };
 export const kitchen = { x: 370, y: 70 };
-export const tableSlots: readonly Position[] = [160, 260].flatMap((y) =>
+export const tableSlots: readonly Position[] = [180, 282].flatMap((y) =>
   [220, 370, 520].map((x) => ({ x, y })),
 );
 export const dinnerCosts = { table: 3, moomoo: 30, squirlez: 50 };
@@ -58,7 +58,7 @@ export function newDinner(): Dinner {
     remainingMs: 0,
     status: 'closed',
     message: '',
-    tables: [tableSlots[0]!],
+    tables: [tableSlots[4]!],
     moomoo: false,
     squirlez: false,
     guests: [],
@@ -562,8 +562,8 @@ export function validDinner(raw: unknown, game: GameState): raw is Dinner {
     !fits(d.tables) ||
     (!d.completedDay &&
       (dinnerSpend(d) ||
-        d.tables[0]!.x !== tableSlots[0]!.x ||
-        d.tables[0]!.y !== tableSlots[0]!.y)) ||
+        d.tables[0]!.x !== tableSlots[4]!.x ||
+        d.tables[0]!.y !== tableSlots[4]!.y)) ||
     (d.completedDay && !game.farm.owned.includes('restaurant')) ||
     !Array.isArray(d.guests) ||
     d.guests.length > d.tables.length * 2 + 1 ||

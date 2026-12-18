@@ -332,19 +332,24 @@ export interface KittyView {
   readonly t: number;
   /** In scuba gear, ready to dive at the pier. */
   readonly scuba?: boolean;
+  readonly serving?: boolean;
 }
 
 /** The cat at home is smaller than on the dock. */
 const YARD_CAT_SCALE = 0.62;
 
 export function drawKitty(kitty: SVGGElement, view: KittyView) {
-  const key = `${view.step}-${view.blink}-${view.facing}-${!!view.scuba}`;
+  const key = `${view.step}-${view.blink}-${view.facing}-${!!view.scuba}-${!!view.serving}`;
   if (kitty.dataset.pose !== key) {
     kitty.dataset.pose = key;
     // Drawn as on the dock, then shrunk whole, so the marker line and the
     // highlighter keep the same size against the cat as they have there.
     const drawn = sketch(
-      cat('stand', null, 0.5, { step: view.step, blink: view.blink, scuba: view.scuba }),
+      cat(view.serving ? 'serve' : 'stand', null, 0.5, {
+        step: view.step,
+        blink: view.blink,
+        scuba: view.scuba,
+      }),
       {
         scale: CAT_SCALE,
         at: `scale(${CAT_SCALE})`,

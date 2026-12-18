@@ -113,7 +113,6 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
     if (!validFarm(raw.farm, raw.v)) return null;
     farm = raw.farm;
   }
-  if (raw.v < 15) farm = { ...farm, fridge: [], storedApples: 0, meals: 0 };
   if (raw.v < 7) farm = { ...farm, haul: null };
   if (raw.v < 8) {
     farm = {
@@ -144,7 +143,16 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
   // the garden grew only carrots and melons.
   if (raw.v < 12)
     farm = { ...farm, laid: 0, capsicums: 0, cucumbers: 0, bananas: 0, boxes: [{ broods: [] }] };
-  if (raw.v < 15) farm = { ...farm, insideHouse: false, kitten: newKitten() };
+  // Version 14 added pier visits. Version 15 keeps the whole evening in one snapshot.
+  if (raw.v < 15)
+    farm = {
+      ...farm,
+      fridge: [],
+      storedApples: 0,
+      meals: 0,
+      insideHouse: false,
+      kitten: newKitten(),
+    };
   if (
     typeof farm.insideHouse !== 'boolean' ||
     !validKitten(farm.kitten) ||

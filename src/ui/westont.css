@@ -123,6 +123,9 @@
   padding: 0.7em;
   text-align: center;
 }
+.restaurant:has([data-panel]:not([hidden])) :is(header, footer, [data-stations]) {
+  visibility: hidden;
+}
 .restaurant:has([data-panel]:not([hidden])) > svg {
   opacity: 0.35;
 }
@@ -140,7 +143,7 @@
 .restaurant [data-panel] button[aria-pressed='true'] {
   background: var(--yellow);
 }
-.restaurant [data-panel] button:last-child {
+.restaurant [data-panel] > button:last-child {
   background: var(--pink);
 }
 .restaurant .menu {

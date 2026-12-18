@@ -99,6 +99,16 @@ describe('saving', () => {
     expect(fromSave({ ...old, carrying: { fish: 'minnow', sizeCm: 5 } })?.onPier).toBe(true);
     expect(fromSave({ ...old, v: 14 })).toBeNull();
     expect(fromSave({ ...old, v: 14, onPier: 1 })).toBeNull();
+    expect(
+      fromSave({
+        ...old,
+        v: 14,
+        onPier: true,
+        canes: undefined,
+        dinner: undefined,
+        westont: undefined,
+      }),
+    ).toMatchObject({ onPier: true, canes: 0, westont: null, dinner: { status: 'closed' } });
     expect(fromSave(toSave(startShift(progress, 0)))?.onPier).toBe(false);
   });
 

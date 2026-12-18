@@ -148,8 +148,8 @@ describe('solo service', () => {
       ['disco', 'waiting'],
     ]);
     expect(seated.dinner.guests.map((g) => guestPosition(seated.dinner, g))).toEqual([
-      { x: 175, y: 160 },
-      { x: 265, y: 160 },
+      { x: 325, y: 282 },
+      { x: 415, y: 282 },
     ]);
     const ordered = play(seated, order(2), order(1));
     expect(dinnerOptions(ordered)).toMatchObject([{ ...kitchen, action: cook(2) }]);

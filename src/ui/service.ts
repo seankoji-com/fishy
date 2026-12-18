@@ -30,6 +30,9 @@ function stock(game: GameState) {
   );
 }
 
+export function queueLooks(game: GameState) {
+  return game.farm.owned.includes('restaurant') ? dinnerQueue(game).map(look) : [];
+}
 function approach(game: GameState, reason: string) {
   const stations: Station[] = [
     {
@@ -49,12 +52,12 @@ function approach(game: GameState, reason: string) {
       height: 96,
       at: { x: 229, y: 305 },
       action: 'door',
-      reason,
+      reason: game.dinner.completedDay && game.dinner.completedDay !== game.farm.day ? '' : reason,
     },
   ];
   return {
     plate: '',
-    diners: lettering(226, 155, 'Door'),
+    diners: '',
     stations,
     tools: game.farm.owned.includes('restaurant')
       ? '<button data-tool="menu">Menu &amp; fridge</button>'
@@ -76,7 +79,14 @@ const kitchen = { hit: { x: 340, y: 74 }, at: { x: 340, y: 105 }, width: 176, he
 function beforeService(game: GameState) {
   const closed = game.dinner.completedDay === game.farm.day;
   const stations: Station[] = [exit];
-  if (!closed) stations.push({ ...reception, id: 'open', label: 'Open doors', action: 'open' });
+  if (!closed)
+    stations.push({
+      ...reception,
+      id: 'open',
+      label: 'Open doors',
+      action: 'open',
+      reason: openingReason(game) ?? undefined,
+    });
   const tools =
     '<button data-tool="menu">Menu &amp; fridge</button>' +
     (game.dinner.completedDay && !closed
@@ -84,12 +94,17 @@ function beforeService(game: GameState) {
       : '');
   return {
     plate: '',
-    diners: closed ? '' : lettering(75, 160, 'Open doors'),
+    diners: closed
+      ? ''
+      : lettering(75, 160, 'Open doors') +
+        queueLooks(game)
+          .map((id, i) => guest(id, 27 + i * 44, 139, 0.75))
+          .join(''),
     stations,
     tools,
     message: closed
       ? game.dinner.message
-      : 'Visit the desk to open the doors. You’ll have 90 seconds!',
+      : (openingReason(game) ?? 'Visit the desk to open the doors. You’ll have 90 seconds!'),
   };
 }
 
@@ -159,7 +174,14 @@ export function serviceView(game: GameState) {
       (o.action.kind === 'deliver' &&
         d.guests.find((g) => g.id === d.carrying?.id)?.table === null),
   );
-  if (desk) stations.push({ ...reception, id: 'desk', label: desk.label, action: desk.action });
+  if (desk)
+    stations.push({
+      ...reception,
+      id: 'desk',
+      label: desk.label,
+      action: desk.action,
+      detail: desk.label + ' at reception',
+    });
   const order = options.find((o) => o.action.kind === 'cook');
   if (order)
     stations.push({
@@ -182,12 +204,14 @@ export function serviceView(game: GameState) {
       detail: soy.label,
     });
   if (d.moomoo) diners += guest(3, 116, 180, 0.81);
-  if (d.squirlez) diners += squirrel(563, 91) + lettering(567, 112, 'Squirlez');
+  if (d.squirlez) diners += squirrel(605, 121) + lettering(606, 137, 'Squirlez');
   if (d.pickup !== null) {
     const pickup = d.guests.find((g) => g.id === d.pickup)!;
     diners += `<g transform="translate(505 43)">${plateArt(pickup.portion.name)}</g>`;
   }
   if (desk) diners += lettering(73, 159, desk.label);
+  if (d.status === 'open')
+    diners += d.tables.map(({ x, y }, i) => lettering(x, y + 29, 'Table ' + (i + 1))).join('');
   if (order) diners += lettering(344, 47, order.label);
   if (d.status === 'soldOut') diners += lettering(325, 190, 'Sold out! Close at the desk.');
   let plate = '';

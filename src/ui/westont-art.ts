@@ -96,7 +96,14 @@ export function interior() {
   ${line('M-600 92H1260')}
   <path d="${Array.from({ length: 17 }, (_, i) => `M-600 ${100 + 40 * i}h1860`).join(' ')}" stroke="#f3dfbe" fill="none" stroke-width="2"/>
   </g><g filter="url(#wob)">
+  <path d="M151 123Q373 116 589 125L593 322Q380 333 145 318Z" fill="#ffe7cd"/>
+  <path d="M160 131Q373 124 581 133L583 313Q380 322 155 310Z" fill="none" stroke="#eeaf80" stroke-width="2.5" stroke-dasharray="8 6"/>
   ${paint('M179 16L520 14V85H180Z', '#fffdf2')}
+  ${paint('M601 260Q583 240 594 234Q601 232 606 245Q604 215 615 219Q621 222 613 244Q633 220 633 235Q634 246 615 261Z', '#80cd92')}
+  ${paint('M590 255H628L621 282L596 283Z', '#ec9668')}
+  ${line('M593 264H625M601 270l4 5 5 -5 5 5 4 -5')}
+  ${paint('M110 51Q129 23 152 51L160 39V63L152 53Q132 74 110 51Z', '#ff8dbd')}
+  ${line('M120 50v1m12 -6q-5 6 0 11m6 -10q-5 6 0 10')}
   ${line('M191 44H508M206 16v16q4 12 9 0V16M230 16v17a6 6 0 1 0 8 0V16M444 16V32m14 -16v16m15 -16v15')}
   ${paint('M263 55H313L309 38L269 39Z', '#90bdde')}
   ${line('M277 37Q268 32 277 23M290 36Q282 29 289 23M303 37Q294 30 303 21')}

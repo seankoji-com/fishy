@@ -4189,8 +4189,9 @@ async function dinnerRush(browser, url, viewport) {
   await use('seat-0-1');
   await use('kitchen');
   await p.shot('cooked');
-  const plate = await saved();
+  // Hiding commits the last fraction of a second before the clock stops.
   await p.game('hide', true);
+  const plate = await saved();
   await p.play(15000);
   await p.game('hide', false);
   check(
@@ -4233,6 +4234,65 @@ async function dinnerRush(browser, url, viewport) {
   await sleepIndoors(page, p);
   await p.play(1500);
   check((await saved()).farm.day === 4, label + ' sleeps after service');
+  // Set up a second night with three portions. The staff serve a pair
+  // while Bloop cooks and hands a takeaway over at reception.
+  await page.evaluate((key) => {
+    const save = JSON.parse(localStorage.getItem(key));
+    save.farm.remainingMs = 0;
+    save.basket.minnow = 3;
+    localStorage.setItem(key, JSON.stringify(save));
+  }, SAVE_KEY);
+  await page.reload();
+  await p.play(500);
+  await p.click('#path');
+  await p.play(3000);
+  await use('door');
+  await p.click('[data-tool="layout"]');
+  const board = page.locator('#westont [data-panel]');
+  check(
+    await board.evaluate(
+      (el) =>
+        el.getBoundingClientRect().top >= 0 && el.getBoundingClientRect().bottom <= innerHeight,
+    ),
+    label + ' floor plan fits',
+  );
+  await p.shot('layout');
+  await p.click('[data-table="0"]');
+  await p.click('.layout button:first-child');
+  await p.click('.layout button:nth-child(5)');
+  await p.click('[data-action*="moomoo"]');
+  await p.click('[data-action*="squirlez"]');
+  await p.click('[data-close]');
+  await page.reload();
+  await p.play(100);
+  const ready = await saved();
+  check(
+    ready.dinner.tables.length === 2 &&
+      ready.dinner.tables[0].x === 220 &&
+      ready.dinner.moomoo &&
+      ready.dinner.squirlez &&
+      ready.coins === 37,
+    label + ' saves both hires and two table positions',
+  );
+  await use('open');
+  await p.play(8100);
+  await fits();
+  await p.shot('staff');
+  for (let i = 0; i < 3; i++) {
+    await use('kitchen');
+    const shift = (await saved()).dinner;
+    if (shift.carrying) {
+      check(shift.carrying.id === 3, label + ' Bloop handles the takeaway only');
+      await p.shot('takeaway');
+      await use('desk');
+    }
+    await p.play(3200);
+  }
+  const end = await saved();
+  check(
+    end.dinner.status === 'soldOut' && end.farm.meals === 5 && end.coins === 88,
+    label + ' two staff meals, soy sauce and one takeaway are each paid once',
+  );
   check(!errors.length, label + ' has no browser errors ' + errors.join(' '));
   await context.close();
 }

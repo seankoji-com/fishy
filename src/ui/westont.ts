@@ -6,7 +6,7 @@ import { aisle, diningFloor, distance, follow } from '../game/aisles';
 import { standAt, steerYard, yardAt, type Heading, type YardPoint } from '../game/yard';
 import { drawKitty } from './homestead';
 import { interior, outside, table } from './westont-art';
-import { serviceView, menuBoard, furnitureBoard, plateArt } from './service';
+import { serviceView, menuBoard, furnitureBoard, plateArt, queueLooks } from './service';
 
 export interface Station {
   id: string;
@@ -145,7 +145,9 @@ export function createWestont(
   }
   function advance(now: number, force = false) {
     const elapsed = Math.floor(now) - last;
-    if (paused || elapsed <= 0 || (!force && elapsed < 100)) return;
+    if (paused || elapsed <= 0) return;
+    // Check the bell on every frame. Batch only the ordinary countdown writes.
+    if (!force && elapsed < Math.min(100, read().dinner.remainingMs)) return;
     last = Math.floor(now);
     const game = read();
     if (game.dinner.status !== 'open') return;
@@ -219,11 +221,7 @@ export function createWestont(
       layout = key;
       find('[data-room]').innerHTML = room
         ? interior() + d.tables.map(({ x, y }) => table(x, y)).join('')
-        : outside(
-            d.completedDay === game.farm.day || !game.farm.owned.includes('restaurant')
-              ? []
-              : [6, 7],
-          );
+        : outside(queueLooks(game));
     }
     if (snapshot !== game) {
       snapshot = game;
@@ -282,12 +280,13 @@ export function createWestont(
       ...at,
       t: now / 1000,
       size: room ? 0.72 : 1,
+      serving: !!view.plate,
       facing,
       step: moving ? (Math.floor(now / 145) % 2 ? 1 : 2) : 0,
       blink: now % 4000 > 3780,
     });
     if (view.plate)
-      plate.setAttribute('transform', `translate(${at.x + facing * 23} ${at.y - 20})`);
+      plate.setAttribute('transform', `translate(${at.x + facing * 25} ${at.y - 36})`);
     current = targets
       .filter((t) => distance(at, t.at) < 42)
       .sort((a, b) => distance(a.at, at) - distance(b.at, at))[0];
@@ -346,6 +345,12 @@ export function createWestont(
       walk = standAt({ x: 85, y: 311 }, time());
     }
     showPanel(furnitureBoard(read(), selected, holdMessage));
+  };
+  dialog.onclose = () => {
+    if (!dialog.open && read().westont) {
+      dialog.showModal();
+      focus();
+    }
   };
   dialog.oncancel = (e) => {
     e.preventDefault();
