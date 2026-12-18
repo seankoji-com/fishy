@@ -549,8 +549,9 @@ body[data-night='true'] :is([data-move='sun'], [data-gulls], [data-move^='cloud'
   padding: 0 8px;
   font-size: clamp(16px, calc(var(--u) * 15), 34px);
   line-height: 1.25;
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
+  text-wrap: balance;
+  background-size: 100% 1.25em;
+  background-repeat: repeat-y;
 }
 
 .hint[data-hint='hook'],

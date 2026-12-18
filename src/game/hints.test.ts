@@ -6,6 +6,7 @@ import {
   FIRST_WAIT,
   MISS_NOTICE_MS,
   MISS_TEXT,
+  NIGHT_HINT,
   NOT_A_FISH,
   PULLING,
   TOO_SMALL,
@@ -167,6 +168,29 @@ describe('hints', () => {
 
     const escaped = tick(fight, biteAt + 60_000);
     expect(hintFor(escaped, escaped.lastOutcome?.at ?? 0).text).toBe('It got away! Keep reeling.');
+  });
+
+  it('reports the fight result across sunset before pointing home', () => {
+    const waiting = cast(seasoned(), 0, half);
+    const at = waitingPhase(waiting).biteAt + 50;
+    const fight = { ...hook(waiting, at, low), dayEndsAt: at + 100 };
+    const snap = tick(holdStart(fight, at), at + 10_000);
+    const escape = tick(fight, at + 60_000);
+    for (const state of [snap, escape]) {
+      const result = state.lastOutcome!;
+      if (result.kind !== 'missed') throw new Error('expected a lost fish');
+      expect(result.at).toBeGreaterThan(fight.dayEndsAt);
+      expect(hintFor(state, result.at)).toEqual({ id: 'missed', text: missText(result) });
+      expect(hintFor(state, result.at + MISS_NOTICE_MS).text).toBe(NIGHT_HINT);
+    }
+    const landed = fightWell(fight, at);
+    const caught = landed.state.lastOutcome!;
+    if (caught.kind !== 'caught') throw new Error('expected a catch');
+    for (const extra of [{ cane: true }, { pet: 'queen' as const }, {}]) {
+      const state = { ...landed.state, lastOutcome: { ...caught, ...extra } };
+      expect(hintFor(state, landed.now).id).toBe('caught');
+      expect(hintFor(state, landed.now + 4000).text).toBe(NIGHT_HINT);
+    }
   });
 
   it('casting again straight after a miss keeps the news on screen for a moment', () => {

@@ -123,6 +123,23 @@ export function interior() {
   </g>`;
 }
 
+export function moomoo(x: number, y: number) {
+  return (
+    guest(3, x, y, 0.81) +
+    `<g transform="translate(${x} ${y})">
+  ${paint('M-3 -27H6L10 -10H-8Z', COLOUR.minnow)}
+  ${line('M-3 -19H5Q5 -11 -3 -15Z')}</g>`
+  );
+}
+
+export function takeawayBag() {
+  return `<g data-takeaway>
+  ${line('M-7 -6Q-7 -26 0 -25Q8 -26 8 -6')}
+  ${paint('M-14 -10L14 -10L16 14L-15 14Z', '#ffd58a')}
+  ${paint('M-5 2Q0 -6 10 2Q3 10 -5 3L-9 7V-2Z', COLOUR.pinkSoft)}
+  ${line('M6 1v1')}</g>`;
+}
+
 export function squirrel(x: number, y: number) {
   return `<g transform="translate(${x} ${y}) scale(.82)">
   ${paint('M-7 -9C-51 -7 -43 -56 -22 -47Q-12 -41 -23 -34Q-32 -30 -13 -21Z', '#ffaf68')}

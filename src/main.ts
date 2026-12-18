@@ -401,7 +401,7 @@ function speak(hint: Hint): void {
       // "Take it to the bucket" has been said with the catch.
     } else if (hint.id === 'caught') {
       // The catch is already in the news. Say only where it goes.
-      if (state.carrying) parts.push('Take it to the bucket.');
+      if (state.carrying && state.farm.remainingMs) parts.push('Take it to the bucket.');
     } else if (hint.id !== 'hook' && hint.id !== 'pull' && hint.id !== 'tight' && !settling) {
       // The bite and the pull were alerts.
       parts.push(hint.text);

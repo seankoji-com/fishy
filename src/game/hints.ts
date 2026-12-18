@@ -126,9 +126,6 @@ export function hintFor(state: GameState, now: number, touch = false): Hint {
 
   const place = standingAt(state);
   if (state.walk?.home) return { id: 'home', text: 'Walking home…' };
-  if (!timeLeft(state, now))
-    return { id: 'home', text: place === 'stall' ? 'Walk home · press ← again' : NIGHT_HINT };
-
   if (last?.kind === 'caught' && last.cane && now - last.at < CATCH_NOTICE_MS && place === 'edge')
     return { id: 'caught', text: 'A giant candy cane too!' };
   if (last?.kind === 'caught' && last.pet && now - last.at < 3500) {
@@ -137,6 +134,12 @@ export function hintFor(state: GameState, now: number, touch = false): Hint {
       id: 'caught',
       text: `${size}${petNames[last.pet]} joined your ${capacity(state.farm) === 1 ? 'fishbowl' : 'pond'}!`,
     };
+  }
+  if (missed) return { id: 'missed', text: missText(missed) };
+  if (!timeLeft(state, now)) {
+    if (state.carrying && last?.kind === 'caught' && now - last.at < CATCH_NOTICE_MS)
+      return { id: 'caught', text: last.newBest ? 'New best!' : 'Got one!' };
+    return { id: 'home', text: place === 'stall' ? 'Walk home · press ← again' : NIGHT_HINT };
   }
   if (state.carrying) {
     if (place === 'bucket') return { id: 'stow', text: 'Put it in the bucket!' };
@@ -151,8 +154,6 @@ export function hintFor(state: GameState, now: number, touch = false): Hint {
     }
     return { id: 'carry', text: 'Take it to the bucket' };
   }
-
-  if (missed) return { id: 'missed', text: missText(missed) };
 
   const stall = canBuy(state, 'stall');
   const rod = canBuy(state, 'rod');

@@ -268,13 +268,13 @@ async function leaveHome(page) {
 async function openHandDriven(
   browser,
   url,
-  { home = false, viewport, seed = null, save = null, ...options },
+  { home = false, viewport, seed = null, save = null, offline = false, ...options },
 ) {
-  // The hand-driven clock leaves the service worker out; installable() covers it.
+  // Opt in for playthroughs that must run from the installed cache.
   const context = await browser.newContext({
     viewport,
     deviceScaleFactor: 2,
-    serviceWorkers: 'block',
+    serviceWorkers: offline ? 'allow' : 'block',
     ...options,
   });
   await context.addInitScript(handDriven, { seed, save, saveKey: SAVE_KEY });
@@ -285,6 +285,19 @@ async function openHandDriven(
     if (message.type() === 'error') errors.push(message.text());
   });
   await page.goto(url);
+  if (offline) {
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+    });
+    await page.reload();
+    // The manual clock does not run animation frames while this awaits control.
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null, null, {
+      polling: 100,
+    });
+    await context.setOffline(true);
+    await page.reload();
+    check(await page.evaluate(() => !navigator.onLine), 'playing from the installed cache offline');
+  }
   if (!home) await leaveHome(page);
   await page.evaluate(() => document.fonts.ready);
   return { context, page, errors };
@@ -4052,7 +4065,25 @@ async function walkUnderStars(browser, url) {
   await p.click('#sleep');
   await p.play(1800);
   await leaveHome(page);
-  await advance(180000);
+  await advance(177500);
+  await p.tap();
+  await p.until({ line: 'biting' }, 2200);
+  await p.play(150);
+  await p.tap();
+  await p.until({ mode: 'cast' });
+  const lost = await p.look();
+  check(
+    (await saved()).farm.remainingMs === 0 &&
+      lost.hint === 'It got away! Keep reeling.' &&
+      lost.status.includes(lost.hint),
+    'a fish escaping after sunset still gives visible and spoken feedback',
+  );
+  await p.shot('night-escape');
+  await p.play(2600);
+  check(
+    (await p.look()).hint === "It's night. Walk home to rest.",
+    'the night hint returns after the fight result',
+  );
   await page.reload();
   await p.play(100);
   check(
@@ -4107,10 +4138,40 @@ async function twoTabs(browser, url) {
   check(!errors.length, 'no save conflict errors');
   await context.close();
 }
+async function roomFits(page, selector) {
+  return page.locator(selector + ' button:visible').evaluateAll(
+    (buttons) =>
+      buttons.length > 0 &&
+      buttons.every((b) => {
+        const r = b.getBoundingClientRect();
+        return (
+          r.left >= 0 &&
+          r.top >= 0 &&
+          r.right <= innerWidth &&
+          r.bottom <= innerHeight &&
+          b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+        );
+      }),
+  );
+}
+
+async function checkRoomSizes(page, selector) {
+  const original = page.viewportSize();
+  for (const viewport of [...TARGETS, PHONE_WIDE, PHONE_SMALLEST]) {
+    await page.setViewportSize(viewport);
+    check(
+      await roomFits(page, selector),
+      selector + ' controls fit at ' + viewport.width + '×' + viewport.height,
+    );
+  }
+  await page.setViewportSize(original);
+}
+
 async function dinnerRush(browser, url, viewport) {
   const phone = viewport.width === 667;
   const { context, page, errors } = await openHandDriven(browser, url, {
     viewport,
+    offline: phone,
     home: true,
     hasTouch: phone,
     reducedMotion: phone ? 'reduce' : 'no-preference',
@@ -4151,23 +4212,7 @@ async function dinnerRush(browser, url, viewport) {
     await p.play(2550);
   }
   async function fits() {
-    check(
-      await page.locator('#westont button:visible').evaluateAll(
-        (buttons) =>
-          buttons.length > 1 &&
-          buttons.every((b) => {
-            const r = b.getBoundingClientRect();
-            return (
-              r.left >= 0 &&
-              r.top >= 0 &&
-              r.right <= innerWidth &&
-              r.bottom <= innerHeight &&
-              b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
-            );
-          }),
-      ),
-      label + ' controls fit and can be pressed',
-    );
+    check(await roomFits(page, '#westont'), label + ' controls fit and can be pressed');
   }
   await p.play(1000);
   await p.click('#path');
@@ -4277,12 +4322,17 @@ async function dinnerRush(browser, url, viewport) {
   await use('open');
   await p.play(8100);
   await fits();
+  if (phone) await checkRoomSizes(page, '#westont');
   await p.shot('staff');
   for (let i = 0; i < 3; i++) {
     await use('kitchen');
     const shift = (await saved()).dinner;
     if (shift.carrying) {
       check(shift.carrying.id === 3, label + ' Bloop handles the takeaway only');
+      check(
+        await page.locator('[data-plate] [data-takeaway]').isVisible(),
+        label + ' carries a takeaway bag',
+      );
       await p.shot('takeaway');
       await use('desk');
     }
@@ -4733,6 +4783,7 @@ async function kittenGames(browser, url, viewport) {
   const { page, context, errors } = await openHandDriven(browser, url, {
     home: true,
     viewport,
+    offline: viewport === PHONE_SMALLEST,
     hasTouch: true,
     reducedMotion: viewport === TABLET ? 'reduce' : 'no-preference',
     save: { ...SEASONED, coins: 4, hasRod: true, caught: { minnow: 2, buttonfish: 1 } },
@@ -4742,22 +4793,9 @@ async function kittenGames(browser, url, viewport) {
   await p.click('#upgrade');
   await enterHouse(page, p);
   const hearts = async (n) => (await page.textContent('#friendship')) === 'Pepper · ♥ ' + n;
-  const fits = async () =>
-    page.locator('#house button:visible').evaluateAll(
-      (buttons) =>
-        buttons.length > 0 &&
-        buttons.every((b) => {
-          const r = b.getBoundingClientRect();
-          return (
-            r.left >= 0 &&
-            r.right <= innerWidth &&
-            r.top >= 0 &&
-            r.bottom <= innerHeight &&
-            b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
-          );
-        }),
-    );
+  const fits = () => roomFits(page, '#house');
   check((await hearts(0)) && (await fits()), label + ' names the kitten and fits room controls');
+  if (viewport === PHONE_SMALLEST) await checkRoomSizes(page, '#house');
   await p.shot('house');
   await p.click('#mirror');
   await p.play(2000);

@@ -14,10 +14,19 @@ import {
 import { stockAt } from '../game/menu';
 import { CUSTOMER_NAMES } from './art';
 import type { Station } from './westont';
-import { guest, bubble, squirrel, foodPicture, lettering } from './westont-art';
+import {
+  guest,
+  bubble,
+  moomoo,
+  squirrel,
+  takeawayBag,
+  foodPicture,
+  lettering,
+} from './westont-art';
 
 export function plateArt(food: string) {
   if (!food) return '';
+  if (food === 'Takeaway') return takeawayBag();
   return `<ellipse class="ink" cy="9" rx="18" ry="5" stroke-width="2" style="fill:var(--paper)"/>${foodPicture(food)}`;
 }
 
@@ -203,13 +212,23 @@ export function serviceView(game: GameState) {
       label: 'Soy sauce',
       detail: soy.label,
     });
-  if (d.moomoo) diners += guest(3, 116, 180, 0.81);
+  if (d.moomoo) diners += moomoo(123, 180);
   if (d.squirlez) diners += squirrel(605, 121) + lettering(606, 137, 'Squirlez');
   if (d.pickup !== null) {
     const pickup = d.guests.find((g) => g.id === d.pickup)!;
     diners += `<g transform="translate(505 43)">${plateArt(pickup.portion.name)}</g>`;
   }
-  if (desk) diners += lettering(73, 159, desk.label);
+  if (desk) {
+    const word =
+      desk.action.kind === 'deliver'
+        ? 'Give bag'
+        : desk.action.kind === 'takeaway'
+          ? 'Takeaway'
+          : desk.action.kind === 'close'
+            ? 'Close'
+            : desk.label;
+    diners += lettering(55, 159, word);
+  }
   if (d.status === 'open')
     diners += d.tables.map(({ x, y }, i) => lettering(x, y + 29, 'Table ' + (i + 1))).join('');
   if (order) diners += lettering(344, 47, order.label);
@@ -222,7 +241,7 @@ export function serviceView(game: GameState) {
     const name = CUSTOMER_NAMES[look(g.look)];
     const target = d.carrying?.id === g.id;
     if (target) {
-      plate = food;
+      plate = toGo ? 'Takeaway' : food;
       diners += `<ellipse cx="${x}" cy="${y + 4}" rx="25" ry="10" fill="var(--yellow)" stroke="var(--ink)" stroke-width="2" stroke-dasharray="4 3"/>`;
     }
     diners += guest(
