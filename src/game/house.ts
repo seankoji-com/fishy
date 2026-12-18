@@ -17,17 +17,20 @@ export function atMirror(at: YardPoint) {
 export interface Kitten {
   name: string;
   hearts: number;
+  fed: boolean;
   played: readonly Toy[];
 }
 
 export function newKitten(): Kitten {
-  return { name: '', hearts: 0, played: [] };
+  return { name: '', fed: false, hearts: 0, played: [] };
 }
 
 export function validKitten(value: unknown): value is Kitten {
   if (!value || typeof value !== 'object') return false;
-  const { name, hearts, played } = value as Kitten;
+  const { name, hearts, played, fed } = value as Kitten;
   return (
+    typeof fed === 'boolean' &&
+    (!fed || !!name) &&
     typeof name === 'string' &&
     name === name.trim() &&
     name.length <= 20 &&
@@ -41,6 +44,12 @@ export function validKitten(value: unknown): value is Kitten {
   );
 }
 
+export function canSnuggle(k: Kitten) {
+  return k.fed && k.hearts >= SNUGGLES;
+}
+export function kittenAtDawn(k: Kitten): Kitten {
+  return { ...k, played: [], fed: false, hearts: k.fed ? k.hearts : Math.max(0, k.hearts - 5) };
+}
 export function nameKitten(kitten: Kitten, input: string): Kitten {
   const name = input.trim();
   return kitten.name || !name || name.length > 20 ? kitten : { ...kitten, name };

@@ -18,6 +18,8 @@ export interface Guest {
 }
 
 export interface Dinner {
+  readonly server: Position;
+  readonly trip: { start: number; id: number; kind: 'plate' | 'sauce' | 'clear' | 'order' } | null;
   readonly completedDay: number;
   readonly serviceDay: number;
   readonly remainingMs: number;
@@ -36,7 +38,10 @@ export interface Dinner {
 
 export type DinnerAction =
   | { kind: 'open' | 'close' }
-  | { kind: 'seat' | 'takeaway' | 'order' | 'cook' | 'deliver' | 'sauce' | 'decline'; id: number }
+  | {
+      kind: 'clear' | 'seat' | 'takeaway' | 'order' | 'cook' | 'deliver' | 'sauce' | 'decline';
+      id: number;
+    }
   | { kind: 'hire'; who: 'moomoo' | 'squirlez' }
   | { kind: 'addTable'; at: Position }
   | { kind: 'moveTable'; table: number; at: Position };
@@ -53,6 +58,8 @@ export const dinnerCosts = { table: 3, moomoo: 30, squirlez: 50 };
 
 export function newDinner(): Dinner {
   return {
+    server: { x: 605, y: 121 },
+    trip: null,
     completedDay: 0,
     serviceDay: 0,
     remainingMs: 0,
@@ -75,6 +82,10 @@ export function guestPosition(dinner: Dinner, guest: Guest): Position {
   return { x: x + (guest.chair ? 45 : -45), y };
 }
 
+export function serviceSpot(d: Dinner, g: Guest) {
+  const { x, y } = guestPosition(d, g);
+  return { x: x + (g.chair ? 30 : -30), y: y + 42 };
+}
 function unpaid(guest: Guest) {
   return guest.stage !== 'sauce' && guest.stage !== 'served';
 }
@@ -154,6 +165,16 @@ export function guestLabel(guest: Guest) {
     : 'Table ' + (guest.table + 1) + (guest.chair ? ' right' : ' left');
 }
 
+export function finished(d: Dinner, g: Guest) {
+  return g.stage === 'served' && d.guests.every((o) => o.table !== g.table || o.stage === 'served');
+}
+export function serverBusy(d: Dinner, g: Guest) {
+  return (
+    d.trip?.id === g.id ||
+    (d.trip?.kind === 'clear' &&
+      d.guests.find((other) => other.id === d.trip?.id)?.table === g.table)
+  );
+}
 function oldestOrder(dinner: Dinner) {
   return dinner.guests
     .filter((guest) => guest.stage === 'ordered')
@@ -171,9 +192,12 @@ export function dinnerOptions(game: DinnerGame): DinnerOption[] {
   const { carrying, pickup, guests } = dinner;
   for (const guest of guests) {
     const { id, stage } = guest;
+    if (serverBusy(dinner, guest)) continue;
     const at = guestPosition(dinner, guest);
     const where = guestLabel(guest);
-    if (carrying?.id === id) {
+    if (finished(dinner, guest) && !carrying)
+      options.push({ ...at, label: 'Clear dishes', action: { kind: 'clear', id } });
+    else if (carrying?.id === id) {
       options.unshift({ ...at, label: 'Deliver · ' + where, action: { kind: 'deliver', id } });
     } else if (stage === 'waiting') {
       options.push({ ...at, label: 'Order · ' + where, action: { kind: 'order', id } });
@@ -283,7 +307,10 @@ function updateGuest(
   changes: Partial<Dinner>,
 ) {
   let guests = game.dinner.guests.map((g) => (g.id === guest.id ? { ...guest, ...patch } : g));
-  if (guests.every((g) => g.table !== guest.table || g.stage === 'served')) {
+  if (
+    guest.table === null &&
+    guests.every((g) => g.table !== guest.table || g.stage === 'served')
+  ) {
     guests = guests.filter((g) => g.table !== guest.table);
   }
   return change(game, { ...changes, guests });
@@ -314,6 +341,7 @@ function deliver(game: DinnerGame, guest: Guest, staff: boolean): DinnerGame {
   if (next.dinner.guests.some(unpaid) || dinnerMenu(next).length) return next;
   return change(next, {
     status: 'soldOut',
+    trip: null,
     guests: [],
     carrying: null,
     message: 'Thanks, Bloop! Sold out!',
@@ -350,6 +378,11 @@ export function dinnerAction(game: DinnerGame, action: DinnerAction): DinnerGame
   if (action.kind === 'seat' || action.kind === 'takeaway') return admit(game);
   const guest = dinner.guests.find((g) => g.id === id)!;
   switch (action.kind) {
+    case 'clear':
+      return change(game, {
+        guests: dinner.guests.filter((g) => g.table !== guest.table),
+        message: 'Table cleared.',
+      });
     case 'order':
       return updateGuest(
         game,
@@ -387,39 +420,51 @@ export function dinnerAction(game: DinnerGame, action: DinnerAction): DinnerGame
   }
 }
 
-function staffTurn(game: DinnerGame) {
-  if (game.dinner.moomoo) {
-    const option = receptionOption(game);
-    if (option) game = dinnerAction(game, option.action);
-  }
-  const { squirlez, pickup, guests, carrying } = game.dinner;
-  if (!squirlez) return game;
-  if (pickup !== null)
-    return deliver(
-      game,
-      guests.find((g) => g.id === pickup)!,
-      true,
-    );
-  const sauce = guests.find((g) => g.stage === 'sauce' && g.id !== carrying?.id);
-  if (sauce) return deliver(game, sauce, true);
-  const waiting = guests.find((g) => g.stage === 'waiting');
-  return waiting ? dinnerAction(game, { kind: 'order', id: waiting.id }) : game;
+function dispatch(d: Dinner): Dinner['trip'] {
+  if (!d.squirlez) return null;
+  const start = d.remainingMs;
+  if (d.pickup !== null) return { kind: 'plate', id: d.pickup, start };
+  const sauce = d.guests.find((g) => g.stage === 'sauce' && g.id !== d.carrying?.id);
+  if (sauce) return { kind: 'sauce', id: sauce.id, start };
+  const dirty = d.guests.find((g) => finished(d, g));
+  if (dirty) return { kind: 'clear', id: dirty.id, start };
+  const order = d.guests.find((g) => g.stage === 'waiting');
+  return order ? { kind: 'order', id: order.id, start } : null;
 }
-
-// Staff each do one job every three seconds. A bell on the same frame wins.
+export function tripMs(trip: NonNullable<Dinner['trip']>) {
+  return trip.kind === 'plate' ? 2200 : trip.kind === 'sauce' ? 1800 : 1400;
+}
 const STAFF_MS = 3000;
 export function advanceDinner(game: DinnerGame, elapsedMs: number): DinnerGame {
   const { dinner } = game;
   if (dinner.status !== 'open' || !Number.isFinite(elapsedMs) || elapsedMs <= 0) return game;
   const left = dinner.remainingMs - elapsedMs;
-  if (dinner.moomoo || dinner.squirlez) {
-    const next = Math.ceil(dinner.remainingMs / STAFF_MS) - 1;
-    for (let turn = next; turn > 0 && turn * STAFF_MS >= left; turn--) {
-      game = staffTurn(change(game, { remainingMs: turn * STAFF_MS }));
-      if (game.dinner.status === 'soldOut') return game;
+  while (game.dinner.remainingMs > left) {
+    const d = game.dinner;
+    const trip = d.trip ?? dispatch(d);
+    const staff = d.moomoo ? (Math.ceil(d.remainingMs / STAFF_MS) - 1) * STAFF_MS : -Infinity;
+    const arrival = trip ? trip.start - tripMs(trip) : -Infinity;
+    const remainingMs = Math.max(left, staff, arrival);
+    if (remainingMs <= 0) return closeDinner(game);
+    game = change(game, { remainingMs, trip });
+    if (trip && remainingMs === arrival) {
+      const g = d.guests.find((g) => g.id === trip.id)!;
+      game = change(game, { server: serviceSpot(d, g), trip: null });
+      if (trip.kind === 'clear')
+        game = change(game, {
+          guests: d.guests.filter((o) => o.table !== g.table),
+          message: 'Squirlez cleared the table.',
+        });
+      else if (trip.kind === 'order') game = dinnerAction(game, { kind: 'order', id: g.id });
+      else game = deliver(game, g, true);
     }
+    if (game.dinner.status === 'open' && remainingMs === staff) {
+      const option = receptionOption(game);
+      if (option) game = dinnerAction(game, option.action);
+    }
+    if (game.dinner.status === 'soldOut') return game;
   }
-  return left <= 0 ? closeDinner(game) : change(game, { remainingMs: left });
+  return game;
 }
 
 function positive(n: number) {
@@ -524,7 +569,6 @@ function validOrders(dinner: Dinner, game: GameState) {
     const [first, second] = party;
     if (
       party.length > 2 ||
-      party.every((g) => g.stage === 'served') ||
       first!.chair !== 0 ||
       (!second && first!.id % 4 === 1 && nextId !== first!.id + 1) ||
       (second && (second.chair !== 1 || second.id !== first!.id + 1))
@@ -549,6 +593,42 @@ function validOrders(dinner: Dinner, game: GameState) {
 export function validDinner(raw: unknown, game: GameState): raw is Dinner {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
   const d = raw as Dinner;
+  if (
+    !Number.isFinite(d.server?.x) ||
+    !Number.isFinite(d.server?.y) ||
+    d.server.x < 25 ||
+    d.server.x > 615 ||
+    d.server.y < 101 ||
+    d.server.y > 330
+  )
+    return false;
+  if (d.trip !== null) {
+    const j = d.trip;
+    if (
+      !j ||
+      !d.squirlez ||
+      d.status !== 'open' ||
+      !Array.isArray(d.guests) ||
+      !Number.isFinite(j.start) ||
+      j.start > DINNER_MS ||
+      j.start < d.remainingMs ||
+      j.start - d.remainingMs >= tripMs(j)
+    )
+      return false;
+    const g = d.guests.find((g) => g?.id === j.id);
+    if (
+      !g ||
+      g.table === null ||
+      !(j.kind === 'plate'
+        ? d.pickup === g.id
+        : j.kind === 'order'
+          ? g.stage === 'waiting'
+          : j.kind === 'clear'
+            ? d.guests.every((o) => o && (o.table !== g.table || o.stage === 'served'))
+            : j.kind === 'sauce' && g.stage === 'sauce' && d.carrying?.id !== g.id)
+    )
+      return false;
+  }
   if (
     !Number.isSafeInteger(d.completedDay) ||
     d.completedDay < 0 ||

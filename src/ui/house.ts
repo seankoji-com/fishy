@@ -1,3 +1,4 @@
+import { FISH_NAME } from './view';
 import {
   atMirror,
   featherTile,
@@ -6,14 +7,14 @@ import {
   MIRROR,
   nameKitten,
   playTurn,
-  SNUGGLES,
+  canSnuggle,
   startPlay,
   TOYS,
   toys,
   type Play,
   type Toy,
 } from '../game/house';
-import { changeGear, inScuba, type GameState } from '../game/rules';
+import { feedKitten, kittenFish, changeGear, inScuba, type GameState } from '../game/rules';
 import { type YardPoint, YARD_RUN_SPEED, YARD_SPEED } from '../game/yard';
 import { bedroom, kittenArt, toyArt } from './house-art';
 import { drawKitty } from './homestead';
@@ -24,6 +25,7 @@ const places = {
   drawers: { x: 320, y: 184 },
   mirror: MIRROR,
   door: { x: 320, y: 265 },
+  kitten: { x: 366, y: 265 },
   tiles: { x: 175, y: 255 },
 };
 type Place = keyof typeof places;
@@ -66,7 +68,7 @@ export function createHouse(
         <button>Say hello</button>
       </form>
       <div id="furniture" class="choices">
-        <button id="room-bed">Bed</button>
+        <button id="feed-kitty">Feed</button><button id="room-bed">Bed</button>
         <button id="drawers">Toy drawers</button>
         <button id="mirror">Walk to mirror</button>
         <button id="wardrobe">Wardrobe</button>
@@ -101,7 +103,7 @@ export function createHouse(
 
   function position(now: number) {
     const end = places[destination];
-    const t = duration ? Math.min(1, (now - started) / duration) : 1;
+    const t = duration ? Math.max(0, Math.min(1, (now - started) / duration)) : 1;
     return { x: from.x + (end.x - from.x) * t, y: from.y + (end.y - from.y) * t };
   }
 
@@ -112,10 +114,19 @@ export function createHouse(
     room.querySelector('#friendship')!.textContent = k.name
       ? `${k.name} · ♥ ${k.hearts}`
       : 'A little kitten!';
+    const fish = kittenFish(game().basket);
+    const hungry = !!k.name && !k.fed && !remainingMs;
+    const feed = get('feed-kitty');
+    feed.textContent = k.fed ? 'Fed ✓' : fish ? 'Feed · ' + FISH_NAME[fish] : 'Feed · 1 fish';
+    feed.setAttribute('aria-disabled', String(k.fed || !fish));
     news.textContent = message;
     meeting.hidden = !!k.name;
     get('furniture').hidden = !k.name || busy;
-    get('room-bed').textContent = remainingMs ? 'End day' : 'Sleep till dawn';
+    get('room-bed').textContent = remainingMs
+      ? 'End day'
+      : hungry
+        ? 'Sleep hungry · −5 ♥'
+        : 'Sleep till dawn';
     get('room-bed').setAttribute('aria-disabled', String(!!remainingMs && !sales));
     get('mirror').hidden = near;
     get('wardrobe').hidden = !near;
@@ -143,10 +154,10 @@ export function createHouse(
         tileNames[i] + ' tile' + (star ? ', star' : mark ? ', kitten' : yarn ? ', yarn' : ''),
       );
     }
-    const nextPose = pose ?? 'stand';
+    const nextPose = pose ?? (hungry && !busy ? 'sad' : 'stand');
     if (kitten.dataset.pose !== nextPose) {
       kitten.dataset.pose = nextPose;
-      kitten.innerHTML = kittenArt(pose === 'plush');
+      kitten.innerHTML = kittenArt(pose === 'plush', nextPose === 'sad');
     }
     const toy = play?.toy ?? (fetchTile !== null ? 'plush' : '');
     if (prop.dataset.toy !== toy) {
@@ -165,7 +176,14 @@ export function createHouse(
     beat = -1;
   }
 
+  let pending: (() => void) | undefined;
+  function approach(to: Place, act: () => void) {
+    if (!duration && destination === to) return act();
+    move(to, true);
+    pending = act;
+  }
   function move(to: Place, run = false) {
+    pending = undefined;
     const now = time();
     from = position(now);
     started = now;
@@ -177,15 +195,8 @@ export function createHouse(
     refresh('Walking to the ' + to + '…');
   }
 
-  function gather(to: 'tiles' | 'bed') {
-    stopPlay();
-    destination = to;
-    from = places[to];
-    duration = 0;
-  }
-
   function showToys() {
-    gather('tiles');
+    stopPlay();
     choosing = true;
     refresh('Pick a toy. Each one earns a heart once a day.');
     get('yarn').focus();
@@ -243,12 +254,13 @@ export function createHouse(
     refresh('Arrows walk to things. Space uses them.');
     get('drawers').focus();
   };
-  get('cuddle').onclick = () => {
-    gather('tiles');
-    pose = 'cuddle';
-    refresh(farm().kitten.name + ' curls up in your paws. Purrr!');
-  };
-  get('drawers').onclick = showToys;
+  get('cuddle').onclick = () =>
+    approach('tiles', () => {
+      stopPlay();
+      pose = 'cuddle';
+      refresh(farm().kitten.name + ' curls up in your paws. Purrr!');
+    });
+  get('drawers').onclick = () => approach('tiles', showToys);
   get('mirror').onclick = () => move('mirror');
   get('wardrobe').onclick = () => {
     const before = game();
@@ -269,20 +281,34 @@ export function createHouse(
     );
   };
 
-  get('room-bed').onclick = () => {
-    if (farm().remainingMs && !farm().sales) return refresh('Sell a fish before ending the day.');
-    if (!farm().remainingMs && farm().kitten.hearts >= SNUGGLES && pose !== 'snuggle') {
-      gather('bed');
-      pose = 'snuggle';
-      refresh('Bedtime snuggles with ' + farm().kitten.name + '! Press Sleep till dawn to rest.');
-      return;
-    }
-    room.close();
-    sleep();
+  get('feed-kitty').onclick = () => {
+    if (farm().kitten.fed) return refresh('Already fed today.');
+    if (!kittenFish(game().basket))
+      return refresh('Keep one fish in the bucket for ' + farm().kitten.name + '.');
+    approach('kitten', () => {
+      const next = feedKitten(game());
+      if (next === game()) return;
+      commit(next);
+      refresh(next.farm.kitten.name + ' ate a fish. Purrr!');
+    });
   };
+  get('room-bed').onclick = () =>
+    approach('bed', () => {
+      if (farm().remainingMs && !farm().sales) return refresh('Sell a fish before ending the day.');
+      if (!farm().remainingMs && canSnuggle(farm().kitten) && pose !== 'snuggle') {
+        stopPlay();
+        pose = 'snuggle';
+        refresh('Bedtime snuggles with ' + farm().kitten.name + '! Press Sleep till dawn to rest.');
+        return;
+      }
+      room.close();
+      sleep();
+    });
   function exit() {
-    room.close();
-    leave();
+    approach('door', () => {
+      room.close();
+      leave();
+    });
   }
   get('back-yard').onclick = exit;
   // A browser can close the top dialog on a second Escape, even over a toy.
@@ -322,6 +348,7 @@ export function createHouse(
           drawers: 'drawers',
           mirror: 'wardrobe',
           door: 'back-yard',
+          kitten: 'feed-kitty',
           tiles: 'drawers',
         }[destination],
       ).click();
@@ -332,13 +359,18 @@ export function createHouse(
     room,
     open() {
       stopPlay();
+      pending = undefined;
       destination = 'door';
       from = places.door;
       duration = 0;
       input.value = '';
       refresh(
         farm().kitten.name
-          ? 'Arrows walk to things. Space uses them.'
+          ? !farm().kitten.fed
+            ? 'Keep one fish for ' +
+              farm().kitten.name +
+              ' today. Hungry kittens skip snuggles and lose 5 hearts.'
+            : 'Arrows walk to things. Space uses them.'
           : 'What shall we call our new friend?',
       );
       room.showModal();
@@ -348,16 +380,21 @@ export function createHouse(
       const at = position(now);
       if (duration && now >= started + duration) {
         duration = 0;
-        refresh(
-          'Space: ' +
-            {
-              bed: 'use the bed',
-              drawers: 'pick a toy',
-              mirror: 'open the wardrobe',
-              door: 'back to the yard',
-              tiles: 'pick a toy',
-            }[destination],
-        );
+        const action = pending;
+        pending = undefined;
+        if (action) action();
+        else
+          refresh(
+            'Space: ' +
+              {
+                bed: 'use the bed',
+                drawers: 'pick a toy',
+                mirror: 'open the wardrobe',
+                door: 'back to the yard',
+                kitten: 'feed the kitten',
+                tiles: 'pick a toy',
+              }[destination],
+          );
       }
       if (play?.toy === 'wand') {
         const tile = featherTile(play, now);
@@ -367,8 +404,8 @@ export function createHouse(
             beat === 1 ? 'Middle · Pounce now!' : tileNames[beat] + ' · Wait for the middle…';
         }
       }
-      const x = pose === 'snuggle' ? 89 : at.x;
-      const y = pose === 'snuggle' ? 144 : at.y;
+      const x = at.x;
+      const y = at.y;
       drawKitty(bloop, {
         x,
         y,

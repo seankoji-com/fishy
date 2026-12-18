@@ -1493,6 +1493,29 @@ export function stow(state: GameState, now: number): GameState {
   };
 }
 
+export function kittenFish(basket: Basket) {
+  return FISH_IDS.filter((id) => id !== 'seal' && (basket[id] ?? 0) > 0).sort(
+    (a, b) => FISH_PRICE[a] - FISH_PRICE[b],
+  )[0];
+}
+export function feedKitten(state: GameState): GameState {
+  const { farm, basket } = state;
+  const fish = kittenFish(basket);
+  if (
+    !farm.insideHouse ||
+    !farm.kitten.name ||
+    farm.kitten.fed ||
+    !fish ||
+    state.dinner.status !== 'closed'
+  )
+    return state;
+  return {
+    ...state,
+    basket: addFish(basket, fish, -1),
+    farm: { ...farm, kitten: { ...farm.kitten, fed: true } },
+  };
+}
+
 export function basketCount(basket: Basket): number {
   return FISH_IDS.reduce((sum, id) => sum + (basket[id] ?? 0), 0);
 }

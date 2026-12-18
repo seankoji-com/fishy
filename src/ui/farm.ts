@@ -1,3 +1,4 @@
+import { aisle, follow } from '../game/aisles';
 import {
   petNames,
   crops,
@@ -27,6 +28,8 @@ import {
 } from '../game/farm';
 import {
   CENTRE_ARRIVAL,
+  CENTRE_PORTAL,
+  type YardPoint,
   EGGS_SHOWN,
   YARD_ARRIVAL,
   YARD_BAG,
@@ -550,7 +553,7 @@ export function createFarm(
    * is open would never be heard. Stop the cat before it opens.
    */
   function stopWalking() {
-    if (!held.size && !running) return;
+    if (!route && !held.size && !running) return;
     held.clear();
     running = false;
     steer();
@@ -641,6 +644,7 @@ export function createFarm(
 
   /** Step through a portal to the other place. */
   function teleport(to: Where) {
+    route = null;
     where = to;
     held.clear();
     walk = standAt(to === 'centre' ? CENTRE_ARRIVAL : YARD_ARRIVAL, time());
@@ -778,9 +782,17 @@ export function createFarm(
     const morning = sleep(before, Math.random);
     write(morning);
     arrive(false, 'door');
+    const updates = [];
+    if (before.kitten.name && !before.kitten.fed) {
+      const lost = before.kitten.hearts - morning.kitten.hearts;
+      updates.push(before.kitten.name + ' went to bed hungry.' + (lost ? ' −' + lost + ' ♥.' : ''));
+    }
     const laid = morning.laid - before.laid;
     if (laid)
-      news.textContent = `${laid} fresh egg${laid === 1 ? '' : 's'} in the barn! Pick ${laid === 1 ? 'it' : 'them'} up to sell or cook.`;
+      updates.push(
+        `${laid} fresh egg${laid === 1 ? '' : 's'} in the barn! Pick ${laid === 1 ? 'it' : 'them'} up to sell or cook.`,
+      );
+    if (updates.length) news.textContent = updates.join(' ');
   }
 
   /** What Space would do where the cat stands, in a couple of words. */
@@ -868,7 +880,17 @@ export function createFarm(
     return groundOf(read(), where);
   }
 
+  let route: { steps: YardPoint[]; action: () => void } | null = null;
+  function approach(to: YardPoint, action: () => void) {
+    stopWalking();
+    const now = time();
+    walk = standAt(catAt(now), now);
+    const steps = aisle(ground(), walk.from, to);
+    if (steps.length) route = { steps, action };
+    dialog.focus({ preventScroll: true });
+  }
   function catAt(now: number) {
+    if (route) return follow(walk.from, route.steps, now - walk.since);
     return yardAt(ground(), walk, now);
   }
 
@@ -879,11 +901,15 @@ export function createFarm(
 
   button('bag').onclick = () => openBag();
   button('feed').onclick = () => feedFish();
-  button('portal').onclick = () => teleport('centre');
-  button('home-portal').onclick = () => teleport('yard');
+  button('portal').onclick = () => approach(YARD_PORTAL, () => teleport('centre'));
+  button('home-portal').onclick = () => approach(CENTRE_PORTAL, () => teleport('yard'));
   button('buy-box').onclick = buyABox;
 
   function steer() {
+    if (route) {
+      walk = standAt(catAt(time()), time());
+      route = null;
+    }
     let dx = 0;
     let dy = 0;
     for (const [x, y] of held.values()) {
@@ -981,7 +1007,7 @@ export function createFarm(
   }
   button('path').onclick = startWalk;
   button('sleep').onclick = goToBed;
-  button('front-door').onclick = useDoor;
+  button('front-door').onclick = () => approach(YARD_DOOR, useDoor);
 
   /** Space and Enter belong to a button that has the focus. Anywhere else, Space uses things. */
   function onControl(event: KeyboardEvent) {
@@ -1076,10 +1102,21 @@ export function createFarm(
             : `brightness(${0.55 + (0.45 * (now - since)) / 320})`;
       const farm = read();
       const at = catAt(now);
+      if (route) {
+        if (at === route.steps.at(-1)) {
+          const { action } = route;
+          route = null;
+          walk = standAt(at, now);
+          action();
+          return;
+        }
+        const prev = catAt(now - 16);
+        if (at.x !== prev.x) facing = at.x > prev.x ? 1 : -1;
+      }
       // Stepping on a portal takes the cat to the other side, once it has
       // stepped off the one it arrived on.
       const portal = (where === 'centre' || breedingOpen(game())) && onPortal(at, where);
-      if (portal && armed) return teleport(where === 'yard' ? 'centre' : 'yard');
+      if (!route && portal && armed) return teleport(where === 'yard' ? 'centre' : 'yard');
       if (!portal) armed = true;
       if (where === 'yard' && !leaving && atYardExit(at)) {
         leaving = true;
@@ -1092,9 +1129,9 @@ export function createFarm(
       // Up the path from the dock, the cat takes its last few steps into view.
       const arriving =
         entry === 'path' && !calm.matches ? 1 - Math.min(1, (now - enteredAt) / PATH_MS) : 0;
-      const stepping = walk.dx !== 0 || walk.dy !== 0 || arriving > 0;
+      const stepping = !!route || walk.dx !== 0 || walk.dy !== 0 || arriving > 0;
       const t = (now - since) / 1000;
-      const pace = walk.run ? STEP_MS / 2 : STEP_MS;
+      const pace = route || walk.run ? STEP_MS / 2 : STEP_MS;
       drawKitty(kitty, {
         x: at.x + arriving * 48,
         y: at.y - 29 * inside ** 2,

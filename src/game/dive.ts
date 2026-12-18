@@ -14,9 +14,18 @@ export const sites = [
 type Point = typeof buoy;
 export interface Dive {
   position: Point;
-  swim: { from: Point; start: number; end: number; target: number | 'boat' } | null;
+  steering: { from: Point; start: number; dx: number; dy: number } | null;
+  boostUntil: number;
+  swim: {
+    from: Point;
+    start: number;
+    end: number;
+    target: number | 'boat';
+    boosted?: boolean;
+  } | null;
   until: number;
   capacity: number;
+  sprints: number;
   picked: readonly number[];
   result: 'safe' | 'rescued' | null;
 }
@@ -26,9 +35,12 @@ export function startDive(state: GameState, now: number): Dive | null {
     return null;
   return {
     position: buoy,
+    steering: null,
+    boostUntil: now,
     swim: null,
     until: now + (state.hasRod ? 23000 : 17000),
-    capacity: state.hasStall ? 4 : 3,
+    capacity: sites.length,
+    sprints: state.hasStall ? 2 : 1,
     picked: [],
     result: null,
   };
@@ -38,32 +50,104 @@ export function travelMs(from: Point, to: Point) {
   return Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) * 15);
 }
 
+/** Stop with the hoop over the catch, leaving room for Bloop beside it. */
+export function approachSite(index: number) {
+  const { x, y } = sites[index]!;
+  return { x: x - 36, y: y - 4 };
+}
+export function inReach(d: Dive) {
+  if (d.result || d.swim?.target === 'boat' || d.picked.length >= d.capacity) return -1;
+  return sites.findIndex((_, i) => {
+    const p = approachSite(i);
+    return !d.picked.includes(i) && Math.hypot(p.x - d.position.x, p.y - d.position.y) <= 18;
+  });
+}
+export function scoop(dive: Dive, now: number) {
+  const d = diveAt(dive, now);
+  const i = inReach(d);
+  return i < 0 ? d : { ...d, picked: [...d.picked, i], swim: d.swim?.target === i ? null : d.swim };
+}
+
 // Resolve arrivals before an air deadline, including when a frame spans both.
 export function diveAt(d: Dive, now: number): Dive {
   if (d.result) return d;
   const leg = d.swim;
   if (leg && leg.end <= Math.min(now, d.until)) {
     if (leg.target === 'boat') return { ...d, position: buoy, swim: null, result: 'safe' };
-    d = { ...d, position: sites[leg.target]!, swim: null, picked: [...d.picked, leg.target] };
+    d = { ...d, position: approachSite(leg.target), swim: null };
   }
-  if (now >= d.until) return { ...d, swim: null, result: 'rescued', picked: d.picked.slice(0, 1) };
+  if (now >= d.until) return { ...d, steering: null, swim: null, result: 'rescued', picked: [] };
+  if (d.steering) {
+    const { from, start, dx, dy } = d.steering;
+    const elapsed = Math.max(0, now - start);
+    const distance = (elapsed + Math.max(0, Math.min(now, d.boostUntil) - start)) / 15;
+    return {
+      ...d,
+      position: {
+        x: Math.max(18, Math.min(583, from.x + dx * distance)),
+        y: Math.max(80, Math.min(315, from.y + dy * distance)),
+      },
+    };
+  }
   if (!d.swim) return d;
   const { target, start, end, from } = d.swim;
-  const to = target === 'boat' ? buoy : sites[target]!;
-  const t = (now - start) / (end - start);
+  const to = target === 'boat' ? buoy : approachSite(target);
+  const elapsed = now - start;
+  const extra = Math.max(0, Math.min(now, d.boostUntil) - start);
+  const t = extra ? Math.min(1, (elapsed + extra) / travelMs(from, to)) : elapsed / (end - start);
   return { ...d, position: { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t } };
 }
 
-export function swimTo(dive: Dive, target: number | 'boat', now: number): Dive {
+export function steerDive(dive: Dive, x: number, y: number, now: number): Dive {
   const d = diveAt(dive, now);
   if (d.result || d.swim?.target === 'boat') return d;
+  const length = Math.hypot(x, y);
+  return {
+    ...d,
+    swim: null,
+    steering: length ? { from: d.position, start: now, dx: x / length, dy: y / length } : null,
+  };
+}
+
+export function swimMs(d: Dive, to: Point, now: number) {
+  const normal = travelMs(d.position, to);
+  return Math.ceil(Math.max(normal / 2, normal - Math.max(0, d.boostUntil - now)));
+}
+export function swimTo(dive: Dive, target: number | 'boat', now: number): Dive {
+  const d = diveAt(dive, now);
+  if (d.result || d.swim?.target === target || d.swim?.target === 'boat') return d;
   if (
     target !== 'boat' &&
     (!sites[target] || d.picked.includes(target) || d.picked.length >= d.capacity)
   )
     return d;
-  const end = now + travelMs(d.position, target === 'boat' ? buoy : sites[target]!);
-  return diveAt({ ...d, swim: { from: d.position, start: now, end, target } }, now);
+  const end = now + swimMs(d, target === 'boat' ? buoy : approachSite(target), now);
+  return diveAt({ ...d, steering: null, swim: { from: d.position, start: now, end, target } }, now);
+}
+
+// A kick speeds up the rest of the current leg, including the return.
+export function sprint(dive: Dive, now: number): Dive {
+  const d = diveAt(dive, now);
+  if (d.result || d.boostUntil > now) return d;
+  if (d.steering && d.sprints)
+    return {
+      ...d,
+      sprints: d.sprints - 1,
+      boostUntil: now + 2000,
+      steering: { ...d.steering, start: now, from: d.position },
+    };
+  if (!d.swim || d.swim.boosted || !d.sprints) return d;
+  return {
+    ...d,
+    sprints: d.sprints - 1,
+    swim: {
+      ...d.swim,
+      boosted: true,
+      from: d.position,
+      start: now,
+      end: now + Math.ceil((d.swim.end - now) / 2),
+    },
+  };
 }
 
 export function cargo(d: Dive) {
@@ -72,7 +156,7 @@ export function cargo(d: Dive) {
 
 // A reload at sea counts as a rescue. Only a safe return banks the full haul.
 export function saveDive(state: GameState, dive: Dive): GameState {
-  const haul = dive.result === 'safe' ? cargo(dive) : cargo(dive).slice(0, 1);
+  const haul = dive.result === 'safe' ? cargo(dive) : [];
   return { ...state, farm: { ...state.farm, haul } };
 }
 
@@ -80,7 +164,7 @@ export function validHaul(value: unknown): value is Ingredient[] | null {
   return (
     value === null ||
     (Array.isArray(value) &&
-      value.length <= 4 &&
+      value.length <= sites.length &&
       value.every(
         (item) => ingredients.includes(item) && value.filter((i) => i === item).length <= 2,
       ))

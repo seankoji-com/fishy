@@ -72,7 +72,7 @@ export function outside(queue: readonly number[]) {
   ${queue.map((look, i) => guest(look, 320 + i * 61, 285, 0.91, false, true)).join('')}`;
 }
 
-function plate(x: number, y: number) {
+export function emptyPlate(x: number, y: number) {
   return `<g transform="translate(${x} ${y})">${paint('M-12 0C-12 -10 12 -10 12 0S-12 10 -12 0Z', '#fff')}${line('M-6 0q5 4 11 0')}</g>`;
 }
 
@@ -82,7 +82,6 @@ export function table(x: number, y: number) {
     ${line('M-21 -3v27M22 -2v26')}
     ${paint('M-32 -14Q-34 -32 0 -32Q33 -32 32 -13L35 8Q25 16 15 10Q6 18 -5 11Q-18 17 -23 9Q-29 15 -35 8Z', '#ff9da8')}
     ${paint('M-32 -13C-32 -38 32 -38 32 -13S-32 8 -32 -13Z', '#fff3da')}
-    ${plate(-16, -13)}${plate(16, -13)}
     ${line('M1 -20l-4 -13M1 -20l6 -11')}
     ${paint('M-4 -22H5L4 -15H-3Z', COLOUR.minnow)}
     ${paint('M-3 -31q-10 -3 -3 -9q5 -3 7 3q6 -7 8 0q1 5 -12 6Z', COLOUR.pink)}

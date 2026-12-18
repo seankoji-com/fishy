@@ -29,7 +29,7 @@ export const SAVE_KEY = 'fishy.save.v1';
  * paw. Version 3 predates the farm. Version 4 gardens
  * keep their progress and receive the expanded patch.
  */
-export const SAVE_VERSION = 15;
+export const SAVE_VERSION = 17;
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -153,6 +153,8 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
       insideHouse: false,
       kitten: newKitten(),
     };
+  if (raw.v < 17 && farm.kitten && typeof farm.kitten === 'object')
+    farm = { ...farm, kitten: { ...farm.kitten, fed: false } };
   if (
     typeof farm.insideHouse !== 'boolean' ||
     !validKitten(farm.kitten) ||
@@ -224,7 +226,16 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
     carrying,
   };
   if (raw.v < 15) return game;
-  const { westont, dinner } = raw;
+  const { westont } = raw;
+  // Version 16 introduced waiter trips. Preserve in-flight deliveries from that version.
+  const dinner =
+    raw.v === 15 &&
+    raw.dinner &&
+    typeof raw.dinner === 'object' &&
+    'pickup' in raw.dinner &&
+    'remainingMs' in raw.dinner
+      ? { ...raw.dinner, server: { x: 605, y: 121 }, trip: null }
+      : raw.dinner;
   if (westont !== null && westont !== 'room' && westont !== 'path') return null;
   if (farm.insideHouse && (onPier || westont)) return null;
   if (westont && (farm.remainingMs || onPier)) return null;

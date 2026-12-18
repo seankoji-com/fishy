@@ -193,8 +193,10 @@ describe('solo service', () => {
       deliver(2),
     );
     expect(done.coins).toBe(50);
-    expect(done.dinner.guests).toEqual([]);
-    expect(play(done, { kind: 'seat', id: 4 }).dinner.guests).toHaveLength(1);
+    expect(dinnerAction(done, { kind: 'seat', id: 4 })).toBe(done);
+    expect(
+      play(done, { kind: 'clear', id: 1 }, { kind: 'seat', id: 4 }).dinner.guests,
+    ).toHaveLength(1);
   });
 
   it('adds a coin for sauce, never a second meal, and waits indefinitely for manual closing', () => {
@@ -275,7 +277,9 @@ describe('expansion', () => {
     expect(ready.dinner).toMatchObject({ pickup: 1, carrying: null });
     expect(dinnerAction(ready, deliver(1))).toBe(ready);
     expect(dinnerAction(ready, cook(2))).toBe(ready);
-    const meal = resume(advanceDinner(ready, 3000));
+    const midway = resume(advanceDinner(ready, 1300));
+    expect(midway.farm.meals).toBe(0);
+    const meal = resume(advanceDinner(midway, 900));
     expect(meal.farm).toMatchObject({ meals: 1, earnings: 10 });
     const helped = resume(advanceDinner(meal, 3000));
     expect(helped.farm.earnings).toBe(11);
@@ -289,11 +293,25 @@ describe('expansion', () => {
     });
   });
 
+  it('keeps dirty seats reserved until Squirlez arrives and rejects stale clears', () => {
+    const start = play(secondNight(4), squirlez, open, seat, takeaway, cook(3), deliver(3));
+    const ordered = advanceDinner(start, 2800);
+    const first = advanceDinner(play(ordered, cook(1)), 4000);
+    const dirty = resume(advanceDinner(play(first, cook(2)), 2200));
+    const pending = resume(advanceDinner(dirty, 1399));
+    const next = { kind: 'seat', id: 4 } as const;
+    expect(dinnerAction(pending, next)).toBe(pending);
+    expect(dinnerAction(pending, { kind: 'clear', id: 1 })).toBe(pending);
+    const seated = play(advanceDinner(pending, 1), next);
+    expect(dinnerAction(seated, { kind: 'clear', id: 1 })).toBe(seated);
+    expect(seated.farm.meals).toBe(3);
+  });
+
   it('resolves both staff in time order across a late frame and keeps the takeaway bag in Bloop’s paws', () => {
     const game = play(secondNight(3), moomoo, squirlez, open);
     const first = resume(advanceDinner(game, 3000));
     expect(advanceDinner(advanceDinner(game, 2999), 3001)).toEqual(advanceDinner(game, 6000));
-    const seated = resume(advanceDinner(play(first, order(2)), 3000));
+    const seated = resume(advanceDinner(first, 3000));
     const ready = play(seated, cook(1));
     const both = play(advanceDinner(ready, 3000), cook(2), cook(3));
     expect(both.dinner).toMatchObject({ pickup: 2, carrying: { kind: 'plate', id: 3 } });
@@ -301,8 +319,8 @@ describe('expansion', () => {
     expect(served.farm).toMatchObject({ meals: 2, earnings: 21 });
     expect(play(served, deliver(3)).farm).toMatchObject({ meals: 3, earnings: 51 });
     const sold = resume(advanceDinner(play(both, deliver(3)), DINNER_MS));
-    expect(sold.dinner).toMatchObject({ status: 'soldOut', remainingMs: DINNER_MS - 12000 });
-    expect(sold.farm).toMatchObject({ meals: 3, earnings: 50 });
+    expect(sold.dinner).toMatchObject({ status: 'soldOut', remainingMs: DINNER_MS - 12200 });
+    expect(sold.farm).toMatchObject({ meals: 3, earnings: 51 });
   });
 });
 

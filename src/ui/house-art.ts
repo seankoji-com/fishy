@@ -29,14 +29,14 @@ export function bedroom() {
   `;
 }
 
-export const kittenArt = (highFive: boolean) =>
+export const kittenArt = (highFive: boolean, sad = false) =>
   sketch(
     {
       ink: `<path class="p" d="M10 -4C37 1 30 -23 23 -18Q20 -6 9 -10"/>
     <path class="p" d="M-10 -17Q-21 1 -8 0H10Q22 0 10 -20Z"/>
     ${highFive ? '<path class="p" d="M-9 -8Q-34 -23 -24 -26L-10 -18"/>' : ''}
     <path class="p" d="M-16 -30L-16 -45L-5 -37Q0 -39 7 -37L17 -45L16 -30Q22 -13 0 -13Q-22 -13 -16 -30Z"/>
-    <path d="M-7 -5V0M6 -5V0M-13 -24l-8 -2M13 -24l8 -2M-5 -21Q-2 -18 0 -22Q2 -18 5 -21"/>
+    <path d="M-7 -5V0M6 -5V0M-13 -24l-8 -2M13 -24l8 -2${sad ? 'M-5 -19Q0 -25 5 -19M-11 -32l6 -3M11 -32l-6 -3' : 'M-5 -21Q-2 -18 0 -22Q2 -18 5 -21'}"/>
     <circle class="k" cx="-7" cy="-27" r="1.4"/><circle class="k" cx="7" cy="-27" r="1.4"/>`,
       wash: `<path fill="${dock}" d="M-16 -30L-16 -45L-5 -37Q0 -39 7 -37L17 -45L16 -30Q22 -13 0 -13Q-22 -13 -16 -30ZM10 -4C37 1 30 -23 23 -18Q20 -6 9 -10"/>`,
     },

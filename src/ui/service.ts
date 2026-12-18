@@ -8,6 +8,8 @@ import {
   openingReason,
   guestLabel,
   guestPosition,
+  finished,
+  serverBusy,
   type GuestLook,
   type DinnerAction,
 } from '../game/dinner';
@@ -16,9 +18,9 @@ import { CUSTOMER_NAMES } from './art';
 import type { Station } from './westont';
 import {
   guest,
+  emptyPlate,
   bubble,
   moomoo,
-  squirrel,
   takeawayBag,
   foodPicture,
   lettering,
@@ -165,7 +167,7 @@ export function furnitureBoard(game: GameState, selected: number | null, message
   });
   return `<h2>Tables &amp; staff · ${coins} coins</h2><p>Choose a table, then an empty spot to move it for free.</p>
     <div class="layout">${slots.join('')}</div>${hires.join('')}
-    <p role="status">${message || 'Squirlez takes orders, delivers plates and brings soy sauce.'}</p>
+    <p role="status">${message || 'Squirlez takes orders, serves meals and clears tables.'}</p>
     <button data-close>Done</button>`;
 }
 
@@ -213,10 +215,9 @@ export function serviceView(game: GameState) {
       detail: soy.label,
     });
   if (d.moomoo) diners += moomoo(123, 180);
-  if (d.squirlez) diners += squirrel(605, 121) + lettering(606, 137, 'Squirlez');
-  if (d.pickup !== null) {
-    const pickup = d.guests.find((g) => g.id === d.pickup)!;
-    diners += `<g transform="translate(505 43)">${plateArt(pickup.portion.name)}</g>`;
+  if (d.pickup !== null && d.trip?.kind !== 'plate') {
+    const plate = d.guests.find((g) => g.id === d.pickup)!;
+    diners += `<g transform="translate(340 85)">${plateArt(plate.portion.name)}</g>`;
   }
   if (desk) {
     const word =
@@ -244,46 +245,58 @@ export function serviceView(game: GameState) {
       plate = toGo ? 'Takeaway' : food;
       diners += `<ellipse cx="${x}" cy="${y + 4}" rx="25" ry="10" fill="var(--yellow)" stroke="var(--ink)" stroke-width="2" stroke-dasharray="4 3"/>`;
     }
-    diners += guest(
-      look(g.look),
-      x,
-      y,
-      0.71,
-      g.stage === 'served' || g.stage === 'sauce',
-      !!g.chair,
-    );
-    if (g.stage === 'waiting') diners += lettering(x, y - 48, '?');
-    else if (g.stage !== 'served') diners += bubble(x, y - 60, food);
-    if (toGo) continue;
+    const dirty = finished(d, g);
+    const dishX = x + (g.chair ? -29 : 29);
+    if (dirty) {
+      diners += emptyPlate(dishX, y - 13);
+      if (!g.chair) diners += lettering(x + 45, y - 47, 'Clear');
+    } else {
+      if (g.stage === 'served' || g.stage === 'sauce')
+        diners += `<g transform="translate(${dishX} ${y - 20}) scale(.7)">${plateArt(g.portion.name)}</g>`;
+      diners +=
+        `<g data-guest="${g.id}">` +
+        guest(look(g.look), x, y, 0.71, g.stage === 'served' || g.stage === 'sauce', !!g.chair);
+      if (g.stage === 'waiting') diners += lettering(x, y - 48, '?');
+      else if (g.stage !== 'served') diners += bubble(x, y - 60, food);
+      diners += '</g>';
+    }
+    if (toGo || (dirty && g.chair)) continue;
     const action = options.find(
       (o) =>
         'id' in o.action &&
         o.action.id === g.id &&
-        ['deliver', 'order', 'decline'].includes(o.action.kind),
+        ['clear', 'deliver', 'order', 'decline'].includes(o.action.kind),
     );
-    const label = target
-      ? 'Deliver'
-      : g.stage === 'sauce'
-        ? 'No sauce'
-        : g.stage === 'waiting'
-          ? 'Take order'
-          : g.stage === 'served'
-            ? 'Served'
-            : 'Waiting';
+    const label = dirty
+      ? 'Clear dishes'
+      : target
+        ? 'Deliver'
+        : g.stage === 'sauce'
+          ? 'No sauce'
+          : g.stage === 'waiting'
+            ? 'Take order'
+            : g.stage === 'served'
+              ? 'Served'
+              : 'Waiting';
     stations.push({
       id: `seat-${g.table}-${g.chair}`,
       label,
-      hit: { x, y: y - 19 },
+      hit: { x: dirty ? x + 45 : x, y: y - 19 },
+      width: dirty ? 82 : 48,
       at: { x, y: y + 34 },
       detail: `${label} · ${name} · ${guestLabel(g)}` + (g.stage === 'waiting' ? '' : ' · ' + food),
       action: action?.action ?? { kind: 'order', id: g.id },
       reason: action
         ? ''
-        : g.stage === 'served'
-          ? 'Already served.'
-          : g.stage === 'cooked'
-            ? 'Plate ready for Squirlez.'
-            : 'Cook at the kitchen.',
+        : serverBusy(d, g)
+          ? 'Squirlez is on the way.'
+          : dirty
+            ? 'Deliver what you’re holding first.'
+            : g.stage === 'served'
+              ? 'Already served.'
+              : g.stage === 'cooked'
+                ? 'Plate ready for Squirlez.'
+                : 'Cook at the kitchen.',
     });
   }
   return {
