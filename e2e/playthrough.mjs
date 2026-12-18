@@ -122,12 +122,13 @@ const SEASONED = {
  * `variety` picks which thing drifts in, whether a tiddler pulls the bobber
  * under (0.6 and up) and whether a fish sniffs the bait (0.5 and up). Every
  * visit and every gap is the shortest there is, and the fish bites.
+ * The last two rolls pick the seal and the hidden cane on this regular cast.
  */
-function castDice(...visitors) {
+function castDice(visitors, { seal = 0, cane = 0.5 } = {}) {
   const KIND = { fish: 0.1, tiddler: 0.4, thing: 0.8 };
   const values = [(visitors.length + 0.5) / 3, 0];
   for (const [kind, variety = 0] of visitors) values.push(KIND[kind], variety, 0, 0);
-  values.push(0);
+  values.push(0, seal, cane);
   return values;
 }
 
@@ -254,7 +255,7 @@ async function leaveHome(page) {
   const left = await page.evaluate(() => {
     const farm = document.querySelector('#farm');
     const path = document.querySelector('#path');
-    if (!farm?.open || path.hidden) return true;
+    if (!farm?.open || path.hidden || farm.dataset.night === 'true') return true;
     path.click();
     // A page on the real clock walks on its own; wait for it below.
     if (!window.game_) return null;
@@ -267,13 +268,13 @@ async function leaveHome(page) {
 async function openHandDriven(
   browser,
   url,
-  { home = false, viewport, seed = null, save = null, ...options },
+  { home = false, viewport, seed = null, save = null, offline = false, ...options },
 ) {
-  // The hand-driven clock leaves the service worker out; installable() covers it.
+  // Opt in for playthroughs that must run from the installed cache.
   const context = await browser.newContext({
     viewport,
     deviceScaleFactor: 2,
-    serviceWorkers: 'block',
+    serviceWorkers: offline ? 'allow' : 'block',
     ...options,
   });
   await context.addInitScript(handDriven, { seed, save, saveKey: SAVE_KEY });
@@ -284,6 +285,19 @@ async function openHandDriven(
     if (message.type() === 'error') errors.push(message.text());
   });
   await page.goto(url);
+  if (offline) {
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+    });
+    await page.reload();
+    // The manual clock does not run animation frames while this awaits control.
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null, null, {
+      polling: 100,
+    });
+    await context.setOffline(true);
+    await page.reload();
+    check(await page.evaluate(() => !navigator.onLine), 'playing from the installed cache offline');
+  }
   if (!home) await leaveHome(page);
   await page.evaluate(() => document.fonts.ready);
   return { context, page, errors };
@@ -613,6 +627,7 @@ async function fitsTheScreen(page, where, { thumbs = true } = {}) {
       '#buy-rod',
       '#sea-rod',
       '#visit',
+      '#walk-home',
       '#hint',
       '#coins',
     ];
@@ -629,6 +644,7 @@ async function fitsTheScreen(page, where, { thumbs = true } = {}) {
       laidOver: pick([
         '.corner',
         '#visit',
+        '#walk-home',
         '#hint',
         '.shop',
         '.pad',
@@ -1094,9 +1110,29 @@ async function stallFirst(browser, url, viewport, label, options = {}, input = '
   });
   await p.play(1600);
   check(
-    await page.locator('#farm[data-night=true]').isVisible(),
-    'the cat goes home at the fishing deadline',
+    (await page.locator('[data-night-sky]').isVisible()) &&
+      !(await page.locator('#farm').isVisible()),
+    'sunset leaves the cat on the pier',
   );
+  await p.shot('night-pier');
+  await fitsTheScreen(page, label + ' at night');
+  await p.down('#walk-left');
+  await p.play(3000);
+  await p.up();
+  check(
+    (await p.look()).mode === 'sell' && !(await page.locator('#farm').isVisible()),
+    'holding left stops at the stall',
+  );
+  await p.down('#walk-left');
+  await p.up();
+  await p.play(1600);
+  check(
+    await page.locator('#farm[data-night=true]').isVisible(),
+    'a fresh left press at the stall takes the cat home after sunset',
+  );
+  check(await page.locator('#westont[open]').isVisible(), 'the night path passes Westont');
+  await p.click('[data-station="home"]');
+  await p.play(1500);
   await p.shot('night');
   check(
     (await page.locator('#farm-news').textContent()).includes('6 served · 18 coins earned'),
@@ -1246,7 +1282,7 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
 
   // Cast 1. An old boot drifts into the circle 1500 ms after the cast and
   // bumps the bobber. The player strikes: a snag.
-  await p.rolls(...castDice(['thing', 0.3]));
+  await p.rolls(...castDice([['thing', 0.3]]));
   await p.tap();
   let seen = await p.look();
   check(
@@ -1335,7 +1371,7 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
   check(!(await p.look()).notReady, 'and Cast is ready again a second after the snag');
 
   // Cast 2. A tiddler darts in and nibbles. The player strikes: too small.
-  await p.rolls(...castDice(['tiddler', 0]));
+  await p.rolls(...castDice([['tiddler', 0]]));
   await p.tap();
   const toNibble = await p.until({ line: 'nibble' });
   check(toNibble === 1980, 'a tiddler nibbles 480 ms after it comes into the circle');
@@ -1390,7 +1426,12 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
 
   // Cast 3. A tiddler pulls the bobber right under, and is left alone. Then
   // a proper fish circles and swims off. Then another one bites.
-  await p.rolls(...castDice(['tiddler', 0.9], ['fish', 0]));
+  await p.rolls(
+    ...castDice([
+      ['tiddler', 0.9],
+      ['fish', 0],
+    ]),
+  );
   await p.tap();
   const toTug = await p.until({ line: 'dunk' });
   check(toTug === 1980, 'a tiddler pulls the bobber under');
@@ -1631,11 +1672,16 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
   seen = await p.look();
   check(!seen.walking, 'the cat stops at the end of the dock, with the key still down');
   check(seen.status.includes('At the stall.'), 'arriving at the stall is read out');
+  await page.keyboard.down('ArrowLeft');
   await page.keyboard.up('ArrowLeft');
-  check((await p.look()).place === 'stall', 'letting the key go there changes nothing');
   check(
-    (await page.locator('#walk-left').getAttribute('aria-disabled')) === 'true',
-    'at the end of the dock the left arrow is marked unavailable',
+    (await p.look()).place === 'stall' && !(await page.locator('#farm').isVisible()),
+    'key repeat and release at the stall never walk home',
+  );
+  check(
+    (await page.locator('#walk-left').getAttribute('aria-disabled')) !== 'true' &&
+      (await page.locator('#walk-left').getAttribute('aria-label')) === 'Walk home',
+    'at the stall a fresh left press can walk home',
   );
 
   // The queue: two customers, each with an order bubble without a patience bar.
@@ -1878,7 +1924,7 @@ const MISS_NOTICE_MS = 2500;
  *
  * A press acts the moment it begins, on what the button showed then. A hold
  * reels only if it began on "Hold to reel". These checks put each press at an
- * exact moment either side of a boundary. Every roll of the dice is 0: no
+ * exact moment either side of a boundary. The dice default to 0: no
  * nibbles, the bite 1500 ms after the cast for 2200 ms, the first pull
  * 900 ms after the hook, and a customer every seven seconds while there is
  * room in the queue.
@@ -2075,6 +2121,8 @@ async function boundaries(browser, url) {
 
   // 9. The key that hooked is still down when the mouse starts to reel.
   await page.locator('#action').focus();
+  // Keep the next sales on the one-coin minnow order.
+  await p.rolls(...castDice([]));
   await tap(); // cast
   await play(1600);
   await page.keyboard.down('Space'); // on Hook
@@ -2286,7 +2334,7 @@ async function boundaries(browser, url) {
   // 15. The bobber going under is not enough: with a tiddler at the bait the
   //     strike brings up the tiddler. Then Cast is not ready until the cat
   //     has let it go, a second later.
-  await p.rolls(...castDice(['tiddler', 0.9]));
+  await p.rolls(...castDice([['tiddler', 0.9]]));
   await tap();
   await p.until({ line: 'dunk' });
   await play(100);
@@ -2312,7 +2360,7 @@ async function boundaries(browser, url) {
 
   // A thing drifts out of the circle between two frames: the press that
   // began with it drawn in the circle scares the fish, and snags nothing.
-  await p.rolls(...castDice(['thing', 0]));
+  await p.rolls(...castDice([['thing', 0]]));
   await tap();
   await p.until({ visitor: 'leaf' });
   await play(1780); // the leaf stays 1800 ms
@@ -2485,7 +2533,7 @@ async function animation(browser, url) {
   check(bobs.size > 5, 'with a bob in the step');
 
   // The cast: the bobber flies out in an arc. A leaf will drift in after it.
-  await p.rolls(...castDice(['thing', 0]));
+  await p.rolls(...castDice([['thing', 0]]));
   await p.tap();
   const flight = new Set();
   for (let played = 0; played < 400; played += 40) {
@@ -2597,7 +2645,7 @@ async function animation(browser, url) {
     'reduced motion: a sale shows on the cat and the customer, and nothing flies',
   );
   await p.walkTo('edge');
-  await p.rolls(...castDice(['fish', 0]));
+  await p.rolls(...castDice([['fish', 0]]));
   await p.tap();
   check(
     (await calm.page.locator('[data-cast="bobber"]').getAttribute('transform'))?.startsWith(
@@ -2699,21 +2747,34 @@ async function onTheRealClock(browser, url) {
   // Tap the stall, wait for a customer and sell.
   await page.locator('#go-stall').click();
   await showing('#scene', 'data-place', 'stall');
-  await page.waitForFunction(
-    () => {
-      const button = document.querySelector('#action');
-      return button.dataset.mode === 'sell' && button.getAttribute('aria-disabled') === 'false';
-    },
-    undefined,
-    { timeout: 20_000 },
-  );
+  const waitForSale = () =>
+    page.waitForFunction(
+      () => {
+        const button = document.querySelector('#action');
+        return button.dataset.mode === 'sell' && button.getAttribute('aria-disabled') === 'false';
+      },
+      undefined,
+      { timeout: 20_000 },
+    );
+  await waitForSale();
   check(true, 'a customer comes to the stall by themselves');
+  // A real first cast can land a cane as well. Its buyer gets served first.
+  const cane = await page.locator('[data-state="waiting"][data-order="cane"]').count();
+  if (cane) {
+    await action.click();
+    check(
+      (await page.locator('#coins').textContent()) === '30',
+      'the bonus cane sells for 30 coins',
+    );
+    await waitForSale();
+  }
   await action.click();
-  check((await page.locator('#coins').textContent()) === '1', 'the minnow sells for 1 coin');
+  const total = cane ? '31' : '1';
+  check((await page.locator('#coins').textContent()) === total, 'the minnow sells for 1 coin');
   await page.reload();
   await leaveHome(page);
   check(
-    (await page.locator('#coins').textContent()) === '1',
+    (await page.locator('#coins').textContent()) === total,
     'the coins are saved across a reload',
   );
   check(errors.length === 0, 'no page errors on the real clock');
@@ -2745,6 +2806,7 @@ async function phoneOnItsSide(browser, url) {
   check(await page.locator('#rotate').isHidden(), 'a phone on its side is not asked to turn');
   await p.shot('1-first-screen');
 
+  await p.rolls(...castDice([]));
   await p.catchFish({
     keep: true,
     async onPull() {
@@ -2774,6 +2836,7 @@ async function phoneOnItsSide(browser, url) {
 
 async function farmFits(page, name) {
   await page.locator('#visit').click();
+  await page.waitForSelector('#farm[open]');
   const shown = await page
     .locator('#farm button:not([hidden])')
     .evaluateAll((buttons) => buttons.map((button) => button.id).join(','));
@@ -2881,7 +2944,13 @@ async function extras(browser, url) {
     await leaveHome(page);
     await page.evaluate(() => document.fonts.ready);
     await fitsTheScreen(page, name);
-    await letteringIsReadable(page, name, ['SELL', 'near', 'Longer Rod', 'opens this']);
+    await letteringIsReadable(page, name, [
+      'Walk home',
+      'SELL',
+      'near',
+      'Longer Rod',
+      'opens this',
+    ]);
     await wordsOnWaterHaveHalo(page, name, ['near', 'Longer Rod', 'opens this']);
     check(await page.locator('#rotate').isHidden(), `${name}: no note asking to turn the screen`);
     await page.screenshot({ path: join(shots, `first-screen-${name}.png`) });
@@ -2896,7 +2965,12 @@ async function extras(browser, url) {
   await leaveHome(smallPage);
   await smallPage.evaluate(() => document.fonts.ready);
   await fitsTheScreen(smallPage, '667x375');
-  await letteringIsReadable(smallPage, '667x375', ['SELL', 'near', 'Longer Rod', 'opens this'], 14);
+  await letteringIsReadable(
+    smallPage,
+    '667x375',
+    ['Walk home', 'SELL', 'near', 'Longer Rod', 'opens this'],
+    14,
+  );
   await smallPage.screenshot({ path: join(shots, 'first-screen-667x375.png') });
   for (const viewport of [PHONE_SMALLEST, PHONE_WIDE]) {
     await smallPage.setViewportSize(viewport);
@@ -2998,6 +3072,7 @@ async function extras(browser, url) {
   check(
     [
       'go-stall',
+      'walk-home',
       'spot-near',
       'buy-stall',
       'buy-rod',
@@ -3107,6 +3182,10 @@ async function extras(browser, url) {
     'Start over hands the focus to Cast',
   );
   check(await page.locator('#reset').isVisible(), 'Start over is offered again afterwards');
+  check(
+    await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).onPier, SAVE_KEY),
+    'Start over saves the new pier visit',
+  );
   check(await lettered(page, 'SELL'), 'and the game is new');
   await page.reload();
   await leaveHome(page);
@@ -3401,6 +3480,7 @@ async function farmAndCasting(browser, url) {
   await p.click('#resume');
   await page.waitForSelector('#action:focus');
   await p.click('#visit');
+  await p.until({ place: 'stall' });
   await p.play(50);
   const kitty = page.locator('#home-cat [data-kitty]');
   const doorway = await kitty.getAttribute('transform');
@@ -3477,11 +3557,18 @@ async function paidGarden(browser, url) {
   check(await page.locator('#path').isVisible(), 'the player needs a sale before sleeping');
   await leaveHome(page);
   check((await p.sell('minnow')) === 1, 'the first sale earns the regular price');
-  await p.click('#visit');
+  await page.reload();
+  check(await page.locator('#farm[open]').isVisible(), 'empty paws start at home by day');
   await p.click('#sleep');
   await p.play(2000);
+  await page.reload();
+  await p.play(2000);
+  check(
+    await page.locator('#farm[data-night=true]').isVisible(),
+    'ending early at home survives another reload',
+  );
   await p.shot('bedtime');
-  await p.click('#sleep');
+  await sleepIndoors(page, p);
   await p.play(2000);
   check(
     (await p.count('.beds [data-ready=true]')) === 1,
@@ -3530,6 +3617,58 @@ async function paidGarden(browser, url) {
   await context.close();
 }
 
+async function surpriseCatches(browser, url, viewport, calm = false) {
+  const label = 'surprise-' + viewport.width;
+  const { page, context, errors } = await openHandDriven(browser, url, {
+    viewport,
+    reducedMotion: calm ? 'reduce' : 'no-preference',
+    save: SEASONED,
+  });
+  const p = player(page, label);
+  await p.rolls(...castDice([], { seal: 0.99, cane: 0.0199 }));
+  await p.catchFish({
+    keep: true,
+    async onBite() {
+      check((await p.count('[data-shadow="seal"]')) > 0, label + ' seal shadow at the bait');
+    },
+    async onPull() {
+      check((await p.count('[data-cane]')) === 0, label + ' cane stays hidden during the fight');
+      await p.shot('pull');
+    },
+  });
+  await p.play(250);
+  check(
+    (await p.look()).carrying === 'seal' &&
+      (await p.count('[data-layer="effects"] [data-cane]')) === 1 &&
+      (await p.look()).hint.includes('giant candy cane'),
+    label + ' the seal and cane land together',
+  );
+  await letteringIsReadable(page, label, ['Chunky-rabid', 'seal'], calm ? 14 : 16);
+  await fitsTheScreen(page, label);
+  await p.shot('landed');
+  await page.reload();
+  await p.until({ waiting: 2 }, 60_000);
+  const { queue, carrying } = await p.look();
+  check(
+    carrying === 'seal' &&
+      queue.includes('1 giant candy cane for 30 coins') &&
+      queue.includes('1 chunky-rabid seal for 20 coins') &&
+      (await p.count('[data-part="wanted"] [data-cane]')) === 1 &&
+      (await p.count('[data-part="wanted"] [data-fish="seal"]')) === 1,
+    label + ' both orders have pictures and spoken prices after reload',
+  );
+  await p.shot('orders');
+  check(
+    (await p.sell()) === 30 && (await p.look()).carrying === 'seal',
+    label + ' only the cane sold',
+  );
+  await p.play(700);
+  await p.shot('sold');
+  check((await p.sell()) === 20 && (await p.look()).carrying === 'none', label + ' seal sold once');
+  check(errors.length === 0, label + ' no page errors');
+  await context.close();
+}
+
 async function expandedFishing(browser, url, viewport, calm = false) {
   const label = 'new-' + viewport.width + (calm ? '-calm' : '');
   const { page, context, errors } = await openHandDriven(browser, url, {
@@ -3564,7 +3703,7 @@ async function expandedFishing(browser, url, viewport, calm = false) {
     ['deep', 'king', 0.24],
   ]) {
     await p.click('#spot-' + spot);
-    await p.rolls(0, 0, 0, share);
+    await p.rolls(0, 0, 0, share, 0.5);
     await p.castForBite();
     check((await p.count('[data-' + id + '-shadow]')) === 1, id + ' casts its own shadow');
     await p.tap();
@@ -3627,7 +3766,7 @@ async function expandedFishing(browser, url, viewport, calm = false) {
   ]) {
     await p.walkTo('edge');
     await p.click('#spot-' + spot);
-    await p.rolls(0, 0, 0, 0.5, share);
+    await p.rolls(0, 0, 0, 0.5, share, 0, 0.5);
     await p.catchFish({ keep: true });
     await p.play(240);
     check(
@@ -3797,7 +3936,7 @@ async function specialCatches(browser, url) {
     ['near', 'comet', 0.04],
   ]) {
     await q.click('#spot-' + spot);
-    await q.rolls(0, 0, 0, share);
+    await q.rolls(0, 0, 0, share, 0.5);
     await q.tap();
     await q.play(1040);
     const layer = royal.page.locator('[data-layer="approach"]');
@@ -3824,6 +3963,152 @@ async function specialCatches(browser, url) {
   check(!royal.errors.length && !pair.errors.length, 'special catches have no page errors');
   await royal.context.close();
 }
+async function walkUnderStars(browser, url) {
+  const { context, page, errors } = await openHandDriven(browser, url, {
+    viewport: PHONE_SMALLEST,
+    deviceScaleFactor: 1,
+    reducedMotion: 'reduce',
+  });
+  const p = player(page, 'sunset');
+  const sun = () =>
+    page
+      .locator('[data-move="sun"]')
+      .evaluate((node) => node.transform.baseVal.getItem(0).matrix.e);
+  const saved = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)), SAVE_KEY);
+  const advance = (ms) =>
+    page.evaluate((duration) => {
+      for (let left = duration; left > 0; left -= 200) {
+        window.game_.pass(Math.min(left, 200));
+        window.game_.draw();
+      }
+    }, ms);
+  check(
+    (await saved()).onPier && (await sun()) < 320,
+    'the day starts on the left with the pier visit saved',
+  );
+  await advance(90000);
+  check(
+    (await sun()) === 320 && (await page.locator('[data-move="sun"]').isVisible()),
+    'the sun is overhead at noon even in reduced motion',
+  );
+  await p.shot('noon');
+  await p.click('#visit');
+  await p.play(900);
+  await p.click('#go-edge');
+  await p.play(2100);
+  check(
+    (await p.look()).place === 'edge' && (await saved()).farm.remainingMs === 87000,
+    'turning back cancels Farm and charges the walk',
+  );
+  await advance(57000);
+  check(
+    (await sun()) > 320 && (await p.look()).status.includes('30 seconds of daylight'),
+    'the sun moves right and the last 30 seconds are announced',
+  );
+  await p.shot('last-30');
+  await p.catchFish({
+    keep: true,
+    onWait: async () => {
+      await p.click('#walk-home');
+      check(
+        (await p.look()).hint === 'Finish this cast first.' &&
+          (await page.getAttribute('#visit', 'aria-disabled')) === 'true',
+        'neither exit interrupts a cast',
+      );
+    },
+  });
+  await advance(30000);
+  check(
+    (await p.look()).status.includes('Sunset.') && (await saved()).carrying?.fish === 'minnow',
+    'sunset is announced and the landed minnow stays in the paw',
+  );
+  await page.reload();
+  await p.play(100);
+  await p.shot('night-catch');
+  await fitsTheScreen(page, 'night with a catch on a phone');
+  check(
+    (await p.look()).carrying === 'minnow' && !(await page.locator('#farm').isVisible()),
+    'a night reload keeps a landed fish at the pier',
+  );
+  await p.click('#walk-home');
+  await p.play(500);
+  const before = (await p.look()).x;
+  await p.click('#pause');
+  await p.play(3000);
+  await p.click('#resume');
+  await page.waitForSelector('#action:focus');
+  await p.game('hide', true);
+  await p.play(3000);
+  await p.game('hide', false);
+  check(before === (await p.look()).x, 'pausing and hiding freeze the night walk');
+  await p.play(2000);
+  const home = await saved();
+  check(
+    !home.onPier &&
+      !home.carrying &&
+      home.basket.minnow === 1 &&
+      (await page.locator('#farm[open]').isVisible()),
+    'the sign walks all the way home and stores the fish once',
+  );
+  await page.reload();
+  check(
+    (await page.locator('#farm[data-night=true]').isVisible()) &&
+      (await saved()).basket.minnow === 1,
+    'reloading at night after departure keeps one fish at home',
+  );
+  check(
+    await page.locator('#westont[open]').isVisible(),
+    'reloading after the pier restores the path',
+  );
+  await p.click('[data-station="home"]');
+  await p.play(1500);
+  await p.click('#sleep');
+  await p.play(1800);
+  await leaveHome(page);
+  await advance(177500);
+  await p.tap();
+  await p.until({ line: 'biting' }, 2200);
+  await p.play(150);
+  await p.tap();
+  await p.until({ mode: 'cast' });
+  const lost = await p.look();
+  check(
+    (await saved()).farm.remainingMs === 0 &&
+      lost.hint === 'It got away! Keep reeling.' &&
+      lost.status.includes(lost.hint),
+    'a fish escaping after sunset still gives visible and spoken feedback',
+  );
+  await p.shot('night-escape');
+  await p.play(2600);
+  check(
+    (await p.look()).hint === "It's night. Walk home to rest.",
+    'the night hint returns after the fight result',
+  );
+  await page.reload();
+  await p.play(100);
+  check(
+    (await p.look()).place === 'edge' &&
+      (await page.locator('[data-night-sky]').isVisible()) &&
+      !(await page.locator('#farm').isVisible()),
+    'a night reload with empty paws returns to the pier',
+  );
+  await p.tap();
+  check(
+    (await p.look()).hint === "It's night. Walk home to rest.",
+    'Cast explains why the pier has closed',
+  );
+  await p.walkTo('stall');
+  await p.tap();
+  check(
+    (await p.look()).hint === "It's night. Walk home to rest.",
+    'Sell explains why the pier has closed',
+  );
+  await p.click('#walk-home');
+  check(await page.locator('#farm[open]').isVisible(), 'the sign at the stall leaves immediately');
+  check(errors.length === 0, 'no errors walking under the stars');
+  await context.close();
+}
+
 async function twoTabs(browser, url) {
   const { context, page, errors } = await openHandDriven(browser, url, {
     viewport: PHONE_SMALLEST,
@@ -3853,6 +4138,215 @@ async function twoTabs(browser, url) {
   check(!errors.length, 'no save conflict errors');
   await context.close();
 }
+async function roomFits(page, selector) {
+  return page.locator(selector + ' button:visible').evaluateAll(
+    (buttons) =>
+      buttons.length > 0 &&
+      buttons.every((b) => {
+        const r = b.getBoundingClientRect();
+        return (
+          r.left >= 0 &&
+          r.top >= 0 &&
+          r.right <= innerWidth &&
+          r.bottom <= innerHeight &&
+          b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+        );
+      }),
+  );
+}
+
+async function checkRoomSizes(page, selector) {
+  const original = page.viewportSize();
+  for (const viewport of [...TARGETS, PHONE_WIDE, PHONE_SMALLEST]) {
+    await page.setViewportSize(viewport);
+    check(
+      await roomFits(page, selector),
+      selector + ' controls fit at ' + viewport.width + '×' + viewport.height,
+    );
+  }
+  await page.setViewportSize(original);
+}
+
+async function dinnerRush(browser, url, viewport) {
+  const phone = viewport.width === 667;
+  const { context, page, errors } = await openHandDriven(browser, url, {
+    viewport,
+    offline: phone,
+    home: true,
+    hasTouch: phone,
+    reducedMotion: phone ? 'reduce' : 'no-preference',
+    save: {
+      ...SEASONED,
+      v: 10,
+      coins: 100,
+      basket: { minnow: 2, buttonfish: 0 },
+      farm: {
+        house: true,
+        housePaid: true,
+        owned: ['suit', 'restaurant'],
+        upgradeSpend: 60,
+        seedSpend: 0,
+        chickens: 0,
+        eggs: 0,
+        layIn: [],
+        apples: 0,
+        day: 3,
+        sales: 1,
+        earnings: 0,
+        remainingMs: 0,
+        plots: [],
+        pets: [],
+        carrots: 0,
+        melons: 0,
+        harvested: 0,
+        haul: null,
+      },
+    },
+  });
+  const label = 'westont-' + viewport.width;
+  const p = player(page, label, { input: phone ? 'touch' : 'mouse' });
+  const saved = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)), SAVE_KEY);
+  async function use(id) {
+    const selector = `[data-station="${id}"]`;
+    await p.click(selector);
+    await p.play(2550);
+  }
+  async function fits() {
+    check(await roomFits(page, '#westont'), label + ' controls fit and can be pressed');
+  }
+  await p.play(1000);
+  await p.click('#path');
+  await p.play(2600);
+  await fits();
+  await p.shot('door');
+  if (phone) await use('door');
+  else {
+    await page.keyboard.press('Space');
+    await p.play(100);
+  }
+  await p.shot('ready');
+  await use('open');
+  check((await saved()).dinner.status === 'open', label + ' opens a 90 second shift');
+  await use('desk');
+  await fits();
+  await p.shot('seated');
+  await use('seat-0-0');
+  await use('seat-0-1');
+  await use('kitchen');
+  await p.shot('cooked');
+  // Hiding commits the last fraction of a second before the clock stops.
+  await p.game('hide', true);
+  const plate = await saved();
+  await p.play(15000);
+  await p.game('hide', false);
+  check(
+    (await saved()).dinner.remainingMs === plate.dinner.remainingMs,
+    label + ' hidden service uses no time',
+  );
+  await page.reload();
+  await p.play(3000);
+  check(
+    JSON.stringify((await saved()).dinner) === JSON.stringify(plate.dinner),
+    label + ' reload restores the plate and freezes time',
+  );
+  await p.click('[data-close]');
+  await use('seat-0-0');
+  const first = await saved();
+  check(
+    first.coins === 110 && first.farm.meals === 1 && first.basket.minnow === 1,
+    label + ' pays once for one plate',
+  );
+  await use('kitchen');
+  await use('seat-0-1');
+  const sold = await saved();
+  check(
+    sold.dinner.status === 'soldOut' &&
+      sold.coins === 120 &&
+      sold.basket.minnow === 0 &&
+      sold.farm.meals === 2,
+    label + ' sells both identical orders',
+  );
+  await p.shot('sold-out');
+  await p.play(5000);
+  check(
+    (await saved()).dinner.remainingMs === sold.dinner.remainingMs,
+    label + ' sellout waits for closure',
+  );
+  await use('desk');
+  check((await saved()).dinner.completedDay === 3, label + ' closes at the desk');
+  await use('exit');
+  await use('home');
+  await sleepIndoors(page, p);
+  await p.play(1500);
+  check((await saved()).farm.day === 4, label + ' sleeps after service');
+  // Set up a second night with three portions. The staff serve a pair
+  // while Bloop cooks and hands a takeaway over at reception.
+  await page.evaluate((key) => {
+    const save = JSON.parse(localStorage.getItem(key));
+    save.farm.remainingMs = 0;
+    save.basket.minnow = 3;
+    localStorage.setItem(key, JSON.stringify(save));
+  }, SAVE_KEY);
+  await page.reload();
+  await p.play(500);
+  await p.click('#path');
+  await p.play(3000);
+  await use('door');
+  await p.click('[data-tool="layout"]');
+  const board = page.locator('#westont [data-panel]');
+  check(
+    await board.evaluate(
+      (el) =>
+        el.getBoundingClientRect().top >= 0 && el.getBoundingClientRect().bottom <= innerHeight,
+    ),
+    label + ' floor plan fits',
+  );
+  await p.shot('layout');
+  await p.click('[data-table="0"]');
+  await p.click('.layout button:first-child');
+  await p.click('.layout button:nth-child(5)');
+  await p.click('[data-action*="moomoo"]');
+  await p.click('[data-action*="squirlez"]');
+  await p.click('[data-close]');
+  await page.reload();
+  await p.play(100);
+  const ready = await saved();
+  check(
+    ready.dinner.tables.length === 2 &&
+      ready.dinner.tables[0].x === 220 &&
+      ready.dinner.moomoo &&
+      ready.dinner.squirlez &&
+      ready.coins === 37,
+    label + ' saves both hires and two table positions',
+  );
+  await use('open');
+  await p.play(8100);
+  await fits();
+  if (phone) await checkRoomSizes(page, '#westont');
+  await p.shot('staff');
+  for (let i = 0; i < 3; i++) {
+    await use('kitchen');
+    const shift = (await saved()).dinner;
+    if (shift.carrying) {
+      check(shift.carrying.id === 3, label + ' Bloop handles the takeaway only');
+      check(
+        await page.locator('[data-plate] [data-takeaway]').isVisible(),
+        label + ' carries a takeaway bag',
+      );
+      await p.shot('takeaway');
+      await use('desk');
+    }
+    await p.play(3200);
+  }
+  const end = await saved();
+  check(
+    end.dinner.status === 'soldOut' && end.farm.meals === 5 && end.coins === 88,
+    label + ' two staff meals, soy sauce and one takeaway are each paid once',
+  );
+  check(!errors.length, label + ' has no browser errors ' + errors.join(' '));
+  await context.close();
+}
+
 async function eggDinner(browser, url) {
   const { context, page, errors } = await openHandDriven(browser, url, {
     viewport: PHONE_SMALLEST,
@@ -3893,35 +4387,32 @@ async function eggDinner(browser, url) {
     'barn sale pays one coin',
   );
   await p.click('#outing');
+  await p.play(2450);
+  await p.click('[data-tool="menu"]');
+  const board = page.locator('#westont [data-panel]');
   check(
-    await page.locator('.supper').evaluate((el) => {
+    await board.evaluate((el) => {
       const r = el.getBoundingClientRect();
       return r.top >= 0 && r.bottom <= innerHeight && el.scrollWidth <= el.clientWidth;
     }),
-    'eggs and a full bag fit at dinner on a phone',
+    'eggs and a full bag fit on the Westont menu on a phone',
   );
+  check((await board.textContent()).includes('Omelette'), 'one egg can make an omelette');
   await p.shot('menu');
-  await p.click('#omelette');
-  check(
-    (await page.locator('#bill').textContent()).includes('Omelette served! +3 coins'),
-    'one egg makes a three-coin omelette',
-  );
-  await p.click('[data-meal="1"]');
-  await p.click('[data-meal="0"]');
-  await p.click('#leave-table');
+  await p.click('[data-close]');
+  await p.click('[data-station="home"]');
+  await p.play(1500);
   await page.reload();
   await p.play(1600);
   check(
-    (await page.locator('#sell-egg').textContent()).includes('Eggs · 1'),
-    'the last egg persists after serving all seafood and reloading',
+    (await page.locator('#sell-egg').textContent()).includes('Eggs · 2'),
+    'unserved eggs persist through a restaurant visit and reload',
   );
-  await p.click('#outing');
-  await p.shot('only');
-  await p.click('#omelette');
+  await p.click('#sell-egg');
+  await p.click('#sell-egg');
   check(
-    (await page.locator('#sell-egg').getAttribute('aria-disabled')) === 'true' &&
-      !(await page.locator('#reef-trip').isVisible()),
-    'can serve an egg with no seafood and cannot resell it',
+    (await page.locator('#sell-egg').getAttribute('aria-disabled')) === 'true',
+    'sold eggs cannot be sold twice',
   );
   check(!errors.length, 'no egg service errors');
   await context.close();
@@ -4010,19 +4501,18 @@ async function diveAndCook(browser, url) {
   await p.click('#sleep');
   await p.play(2000);
   await p.click('#outing');
-  check(await fits(), 'all dinner controls fit a landscape phone');
+  await p.play(2700);
   await p.shot('supper');
-  await p.click('[data-meal="1"]');
+  await p.click('[data-station="door"]');
+  await p.play(500);
   check(
-    (await page.locator('#bill').textContent()) === 'You need kelp and prawn.',
-    'a missing ingredient prevents service',
+    (await page.locator('#westont footer').textContent()).toLowerCase().includes('two') ||
+      (await page.locator('#westont footer').textContent()).includes('2'),
+    'one recipe cannot feed two guests on opening night',
   );
-  await p.click('[data-meal="0"]');
-  check(
-    (await page.locator('#farm-news').textContent()).includes('+5 coins'),
-    'the saved catch earns the special tip',
-  );
-  await p.click('#sleep');
+  await p.click('[data-station="home"]');
+  await p.play(1500);
+  await sleepIndoors(page, p);
   await p.play(1800);
   await p.click('#outing');
   await p.click('#start-trip');
@@ -4031,6 +4521,11 @@ async function diveAndCook(browser, url) {
   check(
     (await page.locator('#farm-news').textContent()).includes('Rescued! Dinner · prawn'),
     'tomorrow brings fresh air and rescue saves the first catch',
+  );
+  const farm = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).farm, SAVE_KEY);
+  check(
+    farm.fridge.includes('kelp') && farm.fridge.includes('scallop') && farm.haul.includes('prawn'),
+    'the new dive leaves yesterday’s ingredients in the fridge',
   );
   check(errors.length === 0, 'no dive or dinner errors');
   await context.close();
@@ -4212,7 +4707,7 @@ async function breedingCentre(browser, url, viewport) {
     (await page.locator('#farm-title').textContent()).includes('Good night'),
     `${name}: the portal home brings the cat back to the yard`,
   );
-  await p.click('#sleep');
+  await sleepIndoors(page, p);
   await p.play(400);
   // By keyboard: Enter on the portal, and the arrows walk in the centre at once.
   await page.locator('#portal').focus();
@@ -4268,10 +4763,149 @@ async function breedingCentre(browser, url, viewport) {
   await context.close();
 }
 
+async function enterHouse(page, p) {
+  await p.click('#front-door');
+  await p.play(50);
+  if (await page.locator('#meeting').isVisible()) {
+    await page.locator('#kitten-name').fill('Pepper');
+    await page.keyboard.press('Enter');
+  }
+  await p.play(50);
+}
+
+async function sleepIndoors(page, p) {
+  await enterHouse(page, p);
+  await p.click('#room-bed');
+}
+
+async function kittenGames(browser, url, viewport) {
+  const label = 'kitten-' + viewport.width;
+  const { page, context, errors } = await openHandDriven(browser, url, {
+    home: true,
+    viewport,
+    offline: viewport === PHONE_SMALLEST,
+    hasTouch: true,
+    reducedMotion: viewport === TABLET ? 'reduce' : 'no-preference',
+    save: { ...SEASONED, coins: 4, hasRod: true, caught: { minnow: 2, buttonfish: 1 } },
+  });
+  const p = player(page, label, { input: 'touch' });
+  await p.play(500);
+  await p.click('#upgrade');
+  await enterHouse(page, p);
+  const hearts = async (n) => (await page.textContent('#friendship')) === 'Pepper · ♥ ' + n;
+  const fits = () => roomFits(page, '#house');
+  check((await hearts(0)) && (await fits()), label + ' names the kitten and fits room controls');
+  if (viewport === PHONE_SMALLEST) await checkRoomSizes(page, '#house');
+  await p.shot('house');
+  await p.click('#mirror');
+  await p.play(2000);
+  await p.click('#wardrobe');
+  check(
+    (await page.textContent('#house-news')).includes('Abyssal Coil'),
+    label + ' mirror explains missing coil',
+  );
+  await p.click('#cuddle');
+  check(
+    (await hearts(0)) && (await page.locator('#wardrobe').isHidden()),
+    label + ' a cuddle is free and leaves the mirror',
+  );
+  for (let round = 0; round < 2; round++) {
+    await p.click('#drawers');
+    check(
+      (await fits()) && (await page.getAttribute('#wand', 'aria-disabled')) === 'true',
+      label + ' toy choices fit and wand waits for meals',
+    );
+    await p.click('#yarn');
+    await p.play(20);
+    if (!round) await p.shot('dodge');
+    for (const i of [2, 1, 0]) await p.click('[data-tile="' + i + '"]');
+    await p.play(50);
+    check(
+      (await hearts(1)) && (await page.getAttribute('[data-kitten]', 'data-pose')) === 'yarn',
+      label + ' roll over on completion, one daily heart',
+    );
+    if (!round) {
+      await page.reload();
+      await p.play(100);
+      check(
+        (await page.locator('#house[open]').isVisible()) && (await hearts(1)),
+        label + ' reload restores room and kitten',
+      );
+    }
+  }
+  await p.click('#drawers');
+  await p.click('#plush');
+  await p.click('[data-tile="1"]');
+  check(await hearts(1), label + ' an unmarked tile earns no heart');
+  await p.click('[data-star=true]');
+  await p.play(550);
+  check(await hearts(2), label + ' saved Buttonfish unlocks fetch');
+  check(
+    (await p.count('[data-toy-art] path')) > 0 === (viewport !== TABLET),
+    label + ' only full motion throws the plush',
+  );
+  await p.play(600);
+  await page.evaluate((key) => {
+    const save = JSON.parse(localStorage.getItem(key));
+    Object.assign(save.farm, { day: 6, remainingMs: 0, meals: 10 });
+    save.farm.kitten.hearts = 9;
+    localStorage.setItem(key, JSON.stringify(save));
+  }, SAVE_KEY);
+  await page.reload();
+  await p.play(100);
+  await p.click('#drawers');
+  await p.click('#wand');
+  await p.play(400);
+  await p.game('hide', true);
+  await p.play(12000);
+  await p.game('hide', false);
+  await p.play(20);
+  await p.click('#pounce');
+  check(await hearts(9), label + ' hidden time does not advance the wand');
+  await p.play(500);
+  await p.click('#pounce');
+  check(
+    (await hearts(10)) && (await page.getAttribute('[data-kitten]', 'data-pose')) === 'wand',
+    label + ' tenth meal opens wand and a timed pounce earns shoulder ride',
+  );
+  await p.click('#room-bed');
+  await p.play(100);
+  await p.shot('snuggles');
+  check(
+    (await page.getAttribute('[data-kitten]', 'data-pose')) === 'snuggle',
+    label + ' ten hearts gives bedtime snuggles',
+  );
+  await p.click('#room-bed');
+  await p.play(1000);
+  await page.keyboard.press('Space');
+  await p.play(100);
+  check(
+    (await page.locator('#house[open]').isVisible()) &&
+      (await page.evaluate(() => document.activeElement.id === 'house')),
+    label + ' Space at the door returns focus to the house',
+  );
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('blocked', 'SecurityError');
+    };
+  });
+  await p.click('#drawers');
+  await p.click('#plush');
+  await p.click('[data-star=true]');
+  await p.play(1200);
+  await p.shot('high-five');
+  check(
+    (await hearts(11)) && (await page.getAttribute('[data-kitten]', 'data-pose')) === 'plush',
+    label + ' dawn refreshes fetch and high five with storage writes blocked',
+  );
+  check(!errors.length, label + ' no errors ' + errors.join(', '));
+  await context.close();
+}
+
 async function deepSea(browser, url) {
   const { context, page, errors } = await openHandDriven(browser, url, {
     viewport: PHONE_SMALLEST,
-    save: { ...SEASONED, coins: 303 },
+    save: { ...SEASONED, coins: 307 },
   });
   const p = player(page, 'deep-sea');
   check(await page.locator('#sea-rod').isHidden(), 'the Longer Rod comes first');
@@ -4283,7 +4917,7 @@ async function deepSea(browser, url) {
   await p.shot('upgrade');
   await p.play(100);
   await p.click('#sea-rod');
-  check((await p.look()).coins === 0, 'the Abyssal Coil upgrade costs 300 coins');
+  check((await p.look()).coins === 4, 'the Abyssal Coil upgrade costs 300 coins');
   await p.click('#sea-rod');
   check(
     (await page.getAttribute('#sea-rod', 'aria-disabled')) === 'true' &&
@@ -4292,26 +4926,36 @@ async function deepSea(browser, url) {
   );
   // The scuba gear goes on at home, by day; the walk back to the pier dives.
   await p.click('#visit');
+  await p.until({ place: 'stall' });
   await p.play(400);
-  check(
-    (await page.locator('#scuba').isVisible()) &&
-      (await page.getAttribute('#scuba', 'aria-pressed')) === 'false',
-    'the scuba gear waits at home once the coil is bought',
-  );
-  await p.click('#scuba');
+  await p.click('#upgrade');
+  await enterHouse(page, p);
+  check(await page.locator('#wardrobe').isHidden(), 'no global scuba shortcut');
+  await page.keyboard.press('ArrowRight');
+  await p.play(2000);
+  await page.keyboard.press('Space');
   await p.play(200);
   check(
-    (await page.getAttribute('#scuba', 'aria-pressed')) === 'true' &&
-      (await page.locator('[data-kitty] [data-part="mask"]').count()) === 1,
-    'scuba gear on, and the cat at home wears it',
+    (await page.getAttribute('#wardrobe', 'aria-pressed')) === 'true' &&
+      (await page.locator('#house [data-part="mask"]').count()) === 1,
+    'Space at the mirror puts on scuba gear',
   );
+  await p.click('#wardrobe');
+  check(
+    (await page.getAttribute('#wardrobe', 'aria-pressed')) === 'false',
+    'Wardrobe takes the gear off',
+  );
+  await p.click('#wardrobe');
+  await p.play(100);
   await p.shot('scuba-at-home');
+  await p.click('#back-yard');
   // Escape starts the walk to the pier; a second Escape, which the browser
   // always lets close the dialog, still lands the cat on the dock.
   await page.keyboard.press('Escape');
   await p.play(30);
   await page.keyboard.press('Escape');
-  await p.play(400);
+  // Starting at the house door takes longer than starting by the path.
+  await p.play(3000);
   check(
     !(await page.locator('#farm').isVisible()) && (await p.look()).label.includes('Cast'),
     'a second Escape at home goes on to the pier, ready to cast',
@@ -4330,7 +4974,7 @@ async function deepSea(browser, url) {
     ['chomper', 0.95, 12],
   ]) {
     await p.walkTo('edge');
-    await p.rolls(0, 0, 0, share);
+    await p.rolls(0, 0, 0, share, 0.5);
     await p.catchFish({
       keep: true,
       onWait: id === 'jelly' ? () => p.shot('waiting') : undefined,
@@ -4435,7 +5079,12 @@ const browser = await chromium.launch({
 });
 
 try {
+  await surpriseCatches(browser, url, TABLET);
+  await surpriseCatches(browser, url, PHONE_SMALLEST, true);
   await installable(browser, url);
+  await walkUnderStars(browser, url);
+  await kittenGames(browser, url, PHONE_SMALLEST);
+  await kittenGames(browser, url, TABLET);
   await deepSea(browser, url);
   await breedingCentre(browser, url, DESKTOP);
   await breedingCentre(browser, url, PHONE_SMALLEST);
@@ -4443,6 +5092,8 @@ try {
   await expandedFishing(browser, url, { width: 667, height: 375 }, true);
   await reefAndFocus(browser, url);
   await twoTabs(browser, url);
+  await dinnerRush(browser, url, PHONE_SMALLEST);
+  await dinnerRush(browser, url, DESKTOP);
   await eggDinner(browser, url);
   await diveAndCook(browser, url);
   await specialCatches(browser, url);

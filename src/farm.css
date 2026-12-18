@@ -150,11 +150,6 @@ body[data-sunset='true'] #scene > rect:first-of-type {
 #farm #sleep {
   background: var(--pink);
 }
-/* The scuba gear: round-ended, like a tank, and dashed once it is on. */
-#farm #scuba {
-  background: var(--blue);
-  border-radius: 999px;
-}
 #farm #sleep[aria-disabled='true'] {
   background: #eee;
   border-style: dashed;
@@ -348,6 +343,7 @@ body[data-sunset='true'] #scene > rect:first-of-type {
   outline: none;
 }
 /* The bag and the portal lie in the drawing; their buttons are see-through. */
+#farm #front-door,
 #farm #bag,
 #farm #portal,
 #farm #path,
@@ -359,6 +355,7 @@ body[data-sunset='true'] #scene > rect:first-of-type {
   border-radius: 50%;
   background: none;
 }
+#farm #front-door:focus-visible,
 #farm #bag:focus-visible,
 #farm #portal:focus-visible,
 #farm #path:focus-visible,

@@ -1,13 +1,14 @@
 /**
  * Saved progress. Only lasting progress is stored: a line that was in the
- * water is not, and neither are the customers. A reload starts with the cat
- * standing at the edge of the dock, holding its fish if it was carrying one,
- * and with a new queue on the way.
+ * water is not, and neither are walks or customers. A carried catch always
+ * returns to the edge. With empty paws only a night visit resumes there.
  *
  * Storage can be missing, full or blocked (private windows, embedded views).
  * Every access is wrapped, and the game plays the same without it.
  */
+import { validDinner } from './dinner';
 import { APPLES, BED_COUNT, DAY_MS, newFarm, validFarm, type Farm } from './farm';
+import { newKitten, validKitten } from './house';
 import {
   SIZE_CM,
   spotFor,
@@ -28,7 +29,7 @@ export const SAVE_KEY = 'fishy.save.v1';
  * paw. Version 3 predates the farm. Version 4 gardens
  * keep their progress and receive the expanded patch.
  */
-export const SAVE_VERSION = 13;
+export const SAVE_VERSION = 15;
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -38,10 +39,14 @@ export interface StorageLike {
 
 export interface SaveData {
   readonly farm: Farm;
+  readonly westont: GameState['westont'];
+  readonly dinner: GameState['dinner'];
   readonly v: number;
+  readonly onPier: boolean;
   readonly coins: number;
   readonly dockSpend: number;
   readonly basket: Basket;
+  readonly canes: number;
   readonly hasStall: boolean;
   readonly seaRod: boolean;
   readonly hasRod: boolean;
@@ -57,10 +62,14 @@ export interface SaveData {
 export function toSave(state: GameState): SaveData {
   return {
     v: SAVE_VERSION,
+    westont: state.westont,
+    dinner: state.dinner,
+    onPier: state.onPier,
     farm: state.farm,
     coins: state.coins,
     dockSpend: state.dockSpend,
     basket: { ...state.basket },
+    canes: state.canes,
     hasStall: state.hasStall,
     seaRod: state.seaRod,
     hasRod: state.hasRod,
@@ -79,19 +88,10 @@ export function toSave(state: GameState): SaveData {
 export function fromSave(raw: unknown, now = 0): GameState | null {
   if (
     !isRecord(raw) ||
-    (raw.v !== 1 &&
-      raw.v !== 2 &&
-      raw.v !== 3 &&
-      raw.v !== 4 &&
-      raw.v !== 5 &&
-      raw.v !== 6 &&
-      raw.v !== 7 &&
-      raw.v !== 8 &&
-      raw.v !== 9 &&
-      raw.v !== 10 &&
-      raw.v !== 11 &&
-      raw.v !== 12 &&
-      raw.v !== SAVE_VERSION)
+    typeof raw.v !== 'number' ||
+    !Number.isInteger(raw.v) ||
+    raw.v < 1 ||
+    raw.v > SAVE_VERSION
   )
     return null;
   let farm = newFarm();
@@ -109,16 +109,7 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
     if (!validFarm(raw.farm, 5)) return null;
     const { queen, ...rest } = raw.farm as Farm & { queen: boolean };
     farm = { ...rest, pets: queen ? ['queen'] : [] };
-  } else if (
-    raw.v === 6 ||
-    raw.v === 7 ||
-    raw.v === 8 ||
-    raw.v === 9 ||
-    raw.v === 10 ||
-    raw.v === 11 ||
-    raw.v === 12 ||
-    raw.v === SAVE_VERSION
-  ) {
+  } else if (raw.v >= 6) {
     if (!validFarm(raw.farm, raw.v)) return null;
     farm = raw.farm;
   }
@@ -152,8 +143,26 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
   // the garden grew only carrots and melons.
   if (raw.v < 12)
     farm = { ...farm, laid: 0, capsicums: 0, cucumbers: 0, bananas: 0, boxes: [{ broods: [] }] };
+  // Version 14 added pier visits. Version 15 keeps the whole evening in one snapshot.
+  if (raw.v < 15)
+    farm = {
+      ...farm,
+      fridge: [],
+      storedApples: 0,
+      meals: 0,
+      insideHouse: false,
+      kitten: newKitten(),
+    };
+  if (
+    typeof farm.insideHouse !== 'boolean' ||
+    !validKitten(farm.kitten) ||
+    (!farm.house && (farm.insideHouse || farm.kitten.name))
+  )
+    return null;
   // Only real fish live in the breeding boxes.
   if (farm.boxes.some((box) => box.broods.some((brood) => !isFish(brood.kind)))) return null;
+  const canes = raw.v < 15 ? 0 : raw.canes;
+  if (!isCount(canes)) return null;
   const basket = readBasket(raw.basket);
   const caught = readBasket(raw.caught);
   const best = raw.v === 1 ? { minnow: 0, buttonfish: 0 } : readBasket(raw.best);
@@ -176,6 +185,8 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
   if (!raw.hasRod && (raw.spot === 'deep' || basket.buttonfish > 0)) return null;
   const carrying = raw.v >= 3 ? readCatch(raw.carrying) : null;
   if (carrying === undefined) return null;
+  if (raw.v >= 14 && typeof raw.onPier !== 'boolean') return null;
+  const onPier = !!carrying || (farm.remainingMs === 0 && raw.v >= 14 && raw.onPier === true);
   // A carried fish was caught, and a Buttonfish needs the rod.
   if (carrying && !caught[carrying.fish]) return null;
   if (carrying?.fish === 'buttonfish' && !raw.hasRod) return null;
@@ -189,17 +200,20 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
     if (
       fish !== 'minnow' &&
       fish !== 'buttonfish' &&
+      fish !== 'seal' &&
       (basket[fish] || caught[fish]) &&
       (spotFor(fish) === 'ocean' ? !seaRod : upgrades < 2)
     )
       return null;
   }
-  return {
+  const game: GameState = {
     ...initialState(now),
+    onPier,
     farm,
     coins: raw.coins,
     dockSpend,
     basket,
+    canes,
     hasStall: raw.hasStall,
     seaRod,
     hasRod: raw.hasRod,
@@ -209,6 +223,14 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
     best,
     carrying,
   };
+  if (raw.v < 15) return game;
+  const { westont, dinner } = raw;
+  if (westont !== null && westont !== 'room' && westont !== 'path') return null;
+  if (farm.insideHouse && (onPier || westont)) return null;
+  if (westont && (farm.remainingMs || onPier)) return null;
+  if (westont === 'room' && !farm.owned.includes('restaurant')) return null;
+  if (!validDinner(dinner, game) || (dinner.status !== 'closed' && westont !== 'room')) return null;
+  return { ...game, westont, dinner };
 }
 
 /** The carried fish, null for none, or undefined if the save is damaged. */

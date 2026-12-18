@@ -5,7 +5,7 @@
  * reel, Put in bucket, Sell). `update` is safe to call every frame; it only
  * touches the DOM where something has changed.
  */
-import { THING_NAME, TENSION_WARNING, type Hint } from '../game/hints';
+import { NIGHT_HINT, THING_NAME, TENSION_WARNING, type Hint } from '../game/hints';
 import { crops, sideDish } from '../game/farm';
 import {
   FIGHT_START,
@@ -13,6 +13,7 @@ import {
   SEA_ROD_COST,
   inScuba,
   ORDERS,
+  takesSide,
   purchaseCost,
   FISH_IDS,
   SCHOOLS,
@@ -21,6 +22,7 @@ import {
   canWalk,
   owns,
   shownAction,
+  timeLeft,
   type FishId,
   type GameState,
   type PlaceId,
@@ -28,7 +30,7 @@ import {
   type ShownAction,
   type SpotId,
 } from '../game/rules';
-import { arrow, fish, coin, icon, rodIcon, stallIcon, turnIcon } from './art';
+import { arrow, candyCane, fish, coin, icon, rodIcon, stallIcon, turnIcon } from './art';
 import { createPresses, createWalkHolds, type Direction } from './presses';
 import { createScene } from './scene';
 import {
@@ -57,7 +59,7 @@ export interface AppHandlers {
    * An arrow is held: walk that way, running if Shift is down. Null: the last
    * arrow came up, so stop.
    */
-  walk(direction: Direction | null, run: boolean): void;
+  walk(direction: Direction | null, run: boolean, fresh: boolean): void;
   /** Shift went down or came up while the cat may be walking. */
   run(on: boolean): void;
   explainBlockedWalk(): void;
@@ -172,6 +174,10 @@ const FISH_VIEWBOX: Partial<Record<FishId, string>> = {
 };
 
 const PLACES: readonly PlaceId[] = ['stall', 'bucket', 'edge'];
+
+function caneIcon(): string {
+  return icon(candyCane(), '-29 -20 56 34', 'icon icon--cane');
+}
 
 function fishIcon(id: FishId, className = 'icon'): string {
   return icon(fish(id), FISH_VIEWBOX[id] ?? '-31 -23 64 46', className);
@@ -375,15 +381,15 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     // Shift held to run must not also cast when it comes up.
     charging = null;
     walkHolds.begin(source, direction);
-    handlers.walk(direction, running);
+    handlers.walk(direction, running, true);
   }
 
   function walkUp(source: string): void {
-    if (walkHolds.end(source)) handlers.walk(walkHolds.direction(), running);
+    if (walkHolds.end(source)) handlers.walk(walkHolds.direction(), running, false);
   }
 
   function walkLetGo(matches: (source: string) => boolean = () => true): void {
-    if (walkHolds.endWhere(matches)) handlers.walk(walkHolds.direction(), running);
+    if (walkHolds.endWhere(matches)) handlers.walk(walkHolds.direction(), running, false);
   }
 
   function setRun(on: boolean): void {
@@ -655,15 +661,18 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     }
     // Keep the notes out of the fishing spots on a full dock.
     const visible =
-      parts.length > 4
+      parts.length + Number(state.canes > 0) > 4
         ? `<span aria-hidden="true">${basketCount(state.basket)} fish · ${parts.length} kinds</span>`
-        : parts.length === 0
+        : !parts.length && !state.canes
           ? `<span aria-hidden="true">empty</span>`
           : parts.join('');
+    const canes = state.canes
+      ? `<span class="basket__fish" aria-hidden="true">${caneIcon()}×${state.canes}</span><span class="sr-only">${state.canes} giant candy cane${state.canes === 1 ? '' : 's'}</span>`
+      : '';
     setHtml(
       'basket',
       basket,
-      `<span aria-hidden="true">Bucket:</span> ${visible}<span class="sr-only">Bucket: ${describeBasket(state.basket)}</span>`,
+      `<span aria-hidden="true">Bucket:</span> ${visible}<span class="sr-only">Bucket: ${describeBasket(state.basket)}</span> ${canes}`,
     );
   }
 
@@ -675,8 +684,8 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       const count = order.count > 1 ? `×${order.count}` : '';
       return (
         `<span class="queue__order" aria-hidden="true">` +
-        `${fishIcon(order.fish, `icon icon--${order.fish}`)}${count}` +
-        `<span class="queue__pays">= ${order.pays + bonus}</span>${icon(coin(), '-12 -12 26 26')}` +
+        `${order.fish ? fishIcon(order.fish, `icon icon--${order.fish}`) : caneIcon()}${count}` +
+        `<span class="queue__pays">= ${order.pays + (takesSide(each.order) ? bonus : 0)}</span>${icon(coin(), '-12 -12 26 26')}` +
         `</span>`
       );
     });
@@ -696,7 +705,9 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     if (words === null) return;
     const parts: string[] = [];
     const bySpot = FISH_IDS.filter((id) => state.best[id]).length > 4;
-    for (const id of bySpot ? SCHOOLS[state.spot] : FISH_IDS) {
+    const local =
+      state.spot === 'ocean' ? SCHOOLS.ocean : ([...SCHOOLS[state.spot], 'seal'] as const);
+    for (const id of bySpot ? local : FISH_IDS) {
       const size = state.best[id] ?? 0;
       if (size > 0) {
         parts.push(
@@ -721,7 +732,15 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       const fight = fightView(state, now, calm);
       const visitor = visitorView(state, now, calm);
       scene.update(view);
-      scene.frame(view, { visitor, cast: castProgress(state, now, calm), fight, now, calm });
+      const daylight = timeLeft(state, now);
+      scene.frame(view, {
+        daylight,
+        visitor,
+        cast: castProgress(state, now, calm),
+        fight,
+        now,
+        calm,
+      });
       setAttr('scene', sceneArt, 'aria-label', describeScene(view, visitor));
       setAttr('scene', sceneArt, 'data-line', view.line);
       setAttr('scene', sceneArt, 'data-visitor', visitor?.kind ?? 'none');
@@ -744,17 +763,17 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       seaOwned = state.seaRod;
       sea.hidden = !state.hasRod;
       items.rod.card.hidden = state.hasRod;
-      // Once owned, the coil is not a way to sea: the scuba gear at home is.
+      // Once owned, the coil is not a way to sea: the scuba gear at the house mirror is.
       setDisabled('sea', sea, seaOwned || state.coins < SEA_ROD_COST);
       setAttr(
         'sea',
         sea,
         'aria-label',
         seaOwned
-          ? 'Abyssal Coil: owned. Put on your scuba gear at home, then walk to the pier to fish The Deep Sea'
+          ? 'Abyssal Coil: owned. Put on your scuba gear at the house mirror, then walk to the pier to fish The Deep Sea'
           : 'Upgrade the Longer Rod to the Abyssal Coil for 300 coins to unlock The Deep Sea',
       );
-      setText('sea-price', seaPrice, seaOwned ? 'Owned · Scuba at home' : 'Upgrade · $300');
+      setText('sea-price', seaPrice, seaOwned ? 'Owned · House mirror' : 'Upgrade · $300');
       if (shown.kind !== 'cast' || !shown.ready) charging = null;
       const aim =
         !longRod || charging === null ? null : now - charging >= FAR_CAST_MS ? 'Far' : 'Near';
@@ -778,6 +797,12 @@ export function createApp(root: Document, handlers: AppHandlers): App {
             : actionLabel(shown),
       );
       setDisabled('action', action, !shown.ready);
+      setAttr(
+        'action',
+        action,
+        'aria-description',
+        !daylight && (shown.kind === 'cast' || shown.kind === 'sell') ? NIGHT_HINT : '',
+      );
       setAttr('action', action, 'data-held', String(fight?.holding ?? false));
       setAttr('action', action, 'data-pull', String(fight?.pulling ?? false));
 
@@ -792,11 +817,13 @@ export function createApp(root: Document, handlers: AppHandlers): App {
           key,
           button,
           'aria-label',
-          able
-            ? `Walk ${towards}`
-            : busy
-              ? `Walk ${towards}. Finish this cast first.`
-              : `Walk ${towards}. The dock ends here.`,
+          direction < 0 && view.place === 'stall' && able
+            ? 'Walk home'
+            : able
+              ? `Walk ${towards}`
+              : busy
+                ? `Walk ${towards}. Finish this cast first.`
+                : `Walk ${towards}. The dock ends here.`,
         );
       }
       for (const place of PLACES) {
@@ -853,7 +880,7 @@ export function createApp(root: Document, handlers: AppHandlers): App {
           `spot-${id}-label`,
           label,
           suited
-            ? `${id === 'near' ? 'Near' : 'Deep'} spot: take off your scuba gear at home first.`
+            ? `${id === 'near' ? 'Near' : 'Deep'} spot: take off your scuba gear at the house mirror first.`
             : state.hasStall && state.hasRod
               ? `${id === 'near' ? 'Near' : 'Deep'} spot: ${SCHOOLS[id].map((f) => FISH_NAME[f]).join(', ')}`
               : id === 'near'

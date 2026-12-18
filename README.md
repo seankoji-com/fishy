@@ -47,6 +47,8 @@ Once you own both dock upgrades, six more fish start biting. The second customer
 | 15%                     | Flying Fish          | 3     | Striped Barracuda | 4     |
 | 10%                     | Parrotfish           | 4     | Anglerfish        | 5     |
 
+After the introductory catches a chunky-rabid seal can bite at either regular spot. Its longer fight pays 20 coins at the pier. Keep one with a Sharp-nose Mousefish and three Buttonfish for Nightmare Fish at Westont. Each cast also has a 2% chance of a giant candy cane. Land the fish to keep both. Wait for a customer to order the cane for 30 coins.
+
 The first fish is easier than the rest. Nothing else comes to the bait, it gives you three seconds to hook it, and it pulls gently enough to land with the button held down the whole time. The next two casts bring one visitor at most, and the hint names it ("Not a fish. Leave it!"). From the third catch on a cast can bring two visitors at the near spot and three at the deep spot. After that a minnow takes about three seconds to land and a Buttonfish about six. A Buttonfish is heavy: the line loads all the while you reel it, so after a long calm stretch there is little left for the pull. Ease off for a moment in the calm and it comes in.
 
 With the Longer Rod, tap **Space** or **Shift** to cast near. Hold it until the button says **Far** (just over half a second), then release to cast deep. Enter and the on-screen Cast button use the selected spot. Press Space or Enter to hook, then press again and hold to reel. The left and right arrow keys walk the cat while they are held, and so do the two arrow buttons in the bottom left corner. On a tablet the arrows are under your left thumb and the main button under your right. Let go near a place and the cat takes the last steps to it. A tap on the stall, the bucket or the end of the dock walks the cat there. Every control is a button you can reach with Tab. Assistive technology that can click but not hold starts reeling with one click and stops with the next, and a click on an arrow walks to the next place.
@@ -57,19 +59,31 @@ Progress is saved in the browser, a fish in the cat's paw included. The customer
 
 ## A night at home
 
-Wake up at home. Press **→** or tap **Walk** to follow the path to the dock. **Go fishing** skips the walk. You have three minutes at the dock to serve as many customers as you can. The clock pauses at home and while the tab is hidden. After your first sale you can end the day early. When time runs out, the cat puts any fish in its paws into the bucket and heads home. The night report shows how many customers you served and how much you earned.
+Follow the sign at the bottom of the yard to the pier. You have three minutes of daylight. The clock stops at home and while the tab is hidden. After one sale you can end the day early at home. At sunset finish any fight, then stay as long as you like. Press left again at the stall or tap **Walk home**. Bloop puts the catch in the bucket and passes Westont on the way home.
 
-You start with a cushion and a fishbowl. Tap **Farm** and buy a house for 4 coins to open **Upgrades**. A barn costs 10 coins and starts empty. Buy up to three chickens for 3 coins each. Each chicken lays one egg every one to three days. Tap the button beside the barn to sell one egg for 1 coin. Eggs keep overnight. If you own the restaurant, tap **Serve dinner** at night to make a 3-coin omelette from one egg, even if you skipped the dive. An apple tree costs 8 coins. At dawn it fills up with three apples. Tap the tree to pick and sell one apple for 1 coin.
+You start with a cushion and a fishbowl. Tap **Farm** and buy a house for 4 coins to open **Upgrades**. A barn costs 10 coins and starts empty. Buy up to three chickens for 3 coins each. Each chicken lays one egg every one to three days. Tap the button beside the barn to sell one egg for 1 coin. Eggs keep overnight. An apple tree costs 8 coins and grows three apples at dawn. Pick an apple for 1 coin or keep it for dinner once you own Westont.
 
-Buy a row of four garden beds for 6 coins. A second row costs another 6. Select a seed and tap an empty bed to pay for it. A carrot seed costs 1 coin and grows overnight. A melon seed costs 2 coins and takes two nights. Until you own a restaurant, picking a crop sells it immediately for 1 coin more than the seed cost. With a restaurant, picked crops become side dishes. Each fish sale uses one side, starting with melons. A carrot adds 3 coins to the sale and a melon adds 5.
+Buy a row of four garden beds for 6 coins. A second row costs another 6. Select a seed and tap an empty bed to pay for it. A carrot seed costs 1 coin and grows overnight. A melon seed costs 2 coins and takes two nights. Until you own a restaurant, picking a crop sells it immediately for 1 coin more than the seed cost. Once you own Westont, picked crops stay in the fridge until you cook them.
 
 Open **Upgrades** to buy more space for rare fish. The bowl holds one fish, the garden pond holds two (12 coins), and the large pond holds six (28 more coins). Older saves get enough room for every fish you already have.
 
 Buy the diving suit for 24 coins to **Dive the reef** once a day. Tap ingredients to swim to them. Save air for the return trip. If you run out or reload underwater, you keep only the first catch. The Longer Rod adds six seconds of air and the Fish Stall adds a fourth bag slot.
 
-At night, sell your haul for one coin per catch. Once you own the suit, you can buy the restaurant for 36 coins. Check the special before diving, then tap **Serve dinner** at night to cook your haul. The special pays a two-coin tip. Make broth with leftover ingredients, then sleep to refill your tank.
+At night, sell your haul for one coin per catch. Once you own the suit, you can buy Westont for 36 coins. Your dive ingredients then keep overnight, even if you skip dinner. The day's special pays two extra coins.
 
 Buy the house and catch two ordinary fish at a spot to attract rare visitors there. Look for the forked tail of a Cometfin near the dock. In deep water, watch for the tall fins of a Whiskerfin, the wide wings of a Moonray or the crown of the legendary Queen Fish. With both dock upgrades, two more legends can visit. Look for the eight arms of the One-toothed Octopus near the dock and the crown and open jaws of King Chompy-fish in deep water. Leave room in the pond for them. Each has a 6% chance of taking an eligible bite at its spot. Hook a visitor and reel it all the way in to bring it home. If it escapes, it can visit again.
+
+## Dinner at Westont
+
+Follow the yard sign at night. Bring enough food for two on opening night. Two minnows will do. Go inside and open the doors for 90 seconds of service. Use the arrows to walk and Space to work, or tap a station or guest to walk there and help them.
+
+Seat a party at the desk, ask each guest for their order, then visit the kitchen. Take the plate back to the marked guest. Soy sauce earns one extra coin. Hand takeaway orders over at the desk for 20 extra coins. When you sell out, close at the desk. When the bell rings, any unused food goes back into storage.
+
+After your first shift you can buy and move tables, hire Moomoo for reception or hire Squirlez to wait tables. Bloop still cooks and hands over takeaway bags.
+
+## Back home
+
+Step through the house door. Change into scuba gear at the mirror once you have the Abyssal Coil. Name the kitten, cuddle it and try the toys in the drawers. Each game earns one heart the first time you finish it each day. Catch a Buttonfish for the plush toy and serve ten meals for the feather wand.
 
 ## Grow the reef
 
@@ -106,7 +120,7 @@ CI runs the same checks on every pull request.
 
 ## How the code is laid out
 
-- `src/game/` holds the rules. They are pure functions of the state, the time and a random source, so the tests can play whole games without a browser. `rules.ts` covers casting, the visitors to the bait, the bite, hooking, the fight, walking the dock, the bucket, the customers, selling and buying, and holds every number that sets the difficulty. `hints.ts` picks the hint under the scene. `clock.ts` is a game clock that stops while the tab is hidden. `farm.ts` tracks home upgrades, crop growth and side dishes. `rules.ts` charges for seeds and pays for harvests. `dive.ts` handles swimming, air and dinner. `save.ts` reads older saves and writes time left, earnings, upgrades, farm and dive progress, eggs and laying schedules and dock spending in version 11. `test-helpers.ts` is shared by the tests.
+- `src/game/` holds the rules. They are pure functions of the state, the time and a random source, so the tests can play whole games without a browser. `rules.ts` covers casting, the visitors to the bait, the bite, hooking, the fight, walking the dock, the bucket, the customers, selling and buying, and holds every number that sets the difficulty. `hints.ts` picks the hint under the scene. `clock.ts` is a game clock that stops while the tab is hidden. `farm.ts` tracks home upgrades, crop growth and the fridge. `dive.ts` handles swimming and air. `dinner.ts` runs Westont, and `save.ts` restores earlier saves.
 - `src/ui/` draws the game. `art.ts` has the cat, the customers, the fish, the things that are not fish and the other drawings as SVG. `scene.ts` builds the dock scene and moves everything in it: the cat, the customers, the line, the fish and the weather. `view.ts` works out what to draw from the state. `presses.ts` keeps track of which mouse button, finger or key is holding the main button or an arrow. `app.ts` updates the rest of the page. `src/styles.css` lays the page out round the drawing and sizes everything from the size of the drawing.
 - `src/main.ts` connects the rules to the page.
 

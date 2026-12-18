@@ -1,3 +1,4 @@
+import { dinnerSpend } from './dinner';
 import { HOUSE_COST } from './farm';
 import { SEA_ROD_COST, type GameState } from './rules';
 
@@ -20,6 +21,7 @@ export function reefNews(previous: GameState, next: GameState): string[] {
 export function reef(state: GameState) {
   const total =
     state.coins +
+    dinnerSpend(state.dinner) +
     state.farm.upgradeSpend +
     state.farm.seedSpend +
     (state.farm.housePaid ? HOUSE_COST : 0) +

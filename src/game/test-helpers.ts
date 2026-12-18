@@ -11,6 +11,7 @@ import {
   initialState,
   isPulling,
   serve,
+  spotFor,
   standingAt,
   stow,
   tick,
@@ -50,12 +51,20 @@ export function castDice(
   fish: FishId,
   visitors: ReadonlyArray<readonly [kind: VisitorKind, variety?: number]>,
   bites = true,
+  { seal = 0, cane = 0.5, species }: { seal?: number; cane?: number; species?: number } = {},
 ): Rng {
   const most = MAX_VISITORS[fish];
   if (visitors.length > most) throw new Error(`a ${fish} cast has ${most} visitors at most`);
   const values = [(visitors.length + 0.5) / (most + 1), 0];
   for (const [kind, variety = 0] of visitors) values.push(KIND_ROLL[kind], variety, 0, 0);
-  values.push(bites ? 0 : 0.99, 0);
+  values.push(bites ? 0 : 0.99);
+  // Supply a species roll for both dock upgrades. Deep Sea always uses one.
+  if (bites) {
+    const ocean = spotFor(fish) === 'ocean';
+    if (ocean || species !== undefined) values.push(species ?? 0);
+    if (!ocean) values.push(seal);
+  }
+  values.push(cane, 0);
   return rolls(...values);
 }
 

@@ -13,6 +13,7 @@ import {
   fightAt,
   servable,
   standingAt,
+  timeLeft,
   visitorAt,
   type GameState,
   type MissReason,
@@ -37,6 +38,7 @@ export type HintId =
   | 'customer'
   | 'serve'
   | 'stall'
+  | 'home'
   | 'walk'
   | 'cast';
 
@@ -89,6 +91,8 @@ export function missText(outcome: Extract<Outcome, { kind: 'missed' }>): string 
   return MISS_TEXT[outcome.why];
 }
 
+export const NIGHT_HINT = "It's night. Walk home to rest.";
+
 export function hintFor(state: GameState, now: number, touch = false): Hint {
   const last = state.lastOutcome;
   const missed = last?.kind === 'missed' && now - last.at < MISS_NOTICE_MS ? last : null;
@@ -121,13 +125,24 @@ export function hintFor(state: GameState, now: number, touch = false): Hint {
   }
 
   const place = standingAt(state);
-
+  if (state.walk?.home) return { id: 'home', text: 'Walking home…' };
+  if (last?.kind === 'caught' && last.cane && now - last.at < CATCH_NOTICE_MS && place === 'edge')
+    return { id: 'caught', text: 'A giant candy cane too!' };
   if (last?.kind === 'caught' && last.pet && now - last.at < 3500) {
     const size = last.pet === 'whiskerfin' ? `${last.sizeCm} cm ` : '';
     return {
       id: 'caught',
       text: `${size}${petNames[last.pet]} joined your ${capacity(state.farm) === 1 ? 'fishbowl' : 'pond'}!`,
     };
+  }
+  const night = !timeLeft(state, now);
+  // Only the no-bite notice asks the player to cast again.
+  if (missed && !(night && missed.why === 'nothing'))
+    return { id: 'missed', text: missText(missed) };
+  if (night) {
+    if (state.carrying && last?.kind === 'caught' && now - last.at < CATCH_NOTICE_MS)
+      return { id: 'caught', text: last.newBest ? 'New best!' : 'Got one!' };
+    return { id: 'home', text: place === 'stall' ? 'Walk home · press ← again' : NIGHT_HINT };
   }
   if (state.carrying) {
     if (place === 'bucket') return { id: 'stow', text: 'Put it in the bucket!' };
@@ -143,8 +158,6 @@ export function hintFor(state: GameState, now: number, touch = false): Hint {
     return { id: 'carry', text: 'Take it to the bucket' };
   }
 
-  if (missed) return { id: 'missed', text: missText(missed) };
-
   const stall = canBuy(state, 'stall');
   const rod = canBuy(state, 'rod');
   if (stall && rod) return { id: 'buy', text: 'You can buy something! Pick one.' };
@@ -154,7 +167,7 @@ export function hintFor(state: GameState, now: number, touch = false): Hint {
   const customer = servable(state, now);
   if (place === 'stall') {
     if (customer) return { id: 'serve', text: 'Tap Sell!' };
-    if (basketCount(state.basket) === 0)
+    if (!state.canes && basketCount(state.basket) === 0)
       return { id: 'walk', text: 'No fish to sell. Go fishing!' };
     const waiting = state.crowd.queue.some((each) => now >= each.readyAt);
     return waiting
@@ -170,7 +183,7 @@ export function hintFor(state: GameState, now: number, touch = false): Hint {
   if (place === 'edge') {
     // At the edge, until the first Deep Sea catch: the way there is at home.
     if (state.seaRod && !inScuba(state) && catchesAt(state, 'ocean') === 0) {
-      return { id: 'scuba', text: 'Put on scuba gear at home!' };
+      return { id: 'scuba', text: 'Use the mirror for scuba!' };
     }
     if (state.spot === 'ocean') return { id: 'cast', text: 'Cast in The Deep Sea' };
     if (state.hasRod && touch) return { id: 'cast', text: 'Tap near or deep, then Cast' };

@@ -34,6 +34,7 @@ import {
   setRunning,
   shownAction,
   standingAt,
+  startShift,
   stow,
   tick,
   walkEnd,
@@ -120,9 +121,10 @@ describe('walking the dock', () => {
     expect(there.x).toBe(0);
     expect(standingAt(there)).toBe('stall');
     expect(there.facing).toBe(-1);
-    // There is no further to go that way.
-    expect(canWalk(there, -1, 3000)).toBe(false);
-    expect(walkStart(there, -1, 3000)).toBe(there);
+    // At the trailhead a new press can take the cat home.
+    const shift = startShift(there, 3000);
+    expect(canWalk(shift, -1, 3000)).toBe(true);
+    expect(walkStart(shift, -1, 3000).onPier).toBe(false);
     expect(canWalk(there, 1, 3000)).toBe(true);
   });
 
@@ -261,11 +263,7 @@ describe('carrying a catch to the bucket', () => {
 
     const atStall = goTo(state, 'stall', now);
     expect(stow(atStall.state, atStall.now)).toBe(atStall.state);
-    expect(shownAction(atStall.state, atStall.now)).toEqual({
-      kind: 'go',
-      ready: false,
-      to: 'bucket',
-    });
+    expect(shownAction(atStall.state, atStall.now)).toEqual({ kind: 'sell', ready: false });
   });
 
   it('"Put in bucket" at the bucket adds the fish to the stock', () => {
@@ -529,6 +527,26 @@ describe('customers', () => {
         }
       }
       expect(pairsOfCustomers).toBeGreaterThan(100);
+    }
+  });
+
+  it('welcomes Turtle Bub and Disco Penguin from the morning after opening night', () => {
+    const base = initialState();
+    for (const [roll, look] of [
+      [0.8, 6],
+      [0.95, 7],
+    ] as const) {
+      const visitor = (day: number, completedDay: number) =>
+        tick(
+          rollCrowd(
+            { ...base, farm: { ...base.farm, day }, dinner: { ...base.dinner, completedDay } },
+            () => roll,
+          ),
+          FIRST_CUSTOMER_MS,
+        ).crowd.queue[0]?.look;
+      expect(visitor(3, 0)).toBeLessThan(6);
+      expect(visitor(3, 3)).toBeLessThan(6);
+      expect(visitor(4, 3)).toBe(look);
     }
   });
 

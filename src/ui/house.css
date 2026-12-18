@@ -1,0 +1,140 @@
+#house {
+  margin: auto;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  padding: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: clamp(16px, calc(16 * var(--u)), 32px);
+  overflow: hidden;
+}
+
+#house:focus {
+  outline: none;
+}
+#house .room {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: calc(640 * var(--u));
+  height: calc(400 * var(--u));
+}
+#house svg {
+  width: 100%;
+  height: 100%;
+}
+#house header,
+#house footer,
+#house form,
+#house .choices {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(8 * var(--u));
+}
+#house header,
+#house footer {
+  position: absolute;
+  width: 100%;
+  text-align: center;
+}
+#house header {
+  top: 1%;
+  justify-content: space-between;
+  padding: 0 1%;
+}
+#friendship {
+  max-width: 40%;
+  overflow-wrap: anywhere;
+  background: var(--yellow);
+  padding: 0.2em 0.5em;
+  transform: rotate(-1deg);
+}
+#house-news {
+  flex: 1;
+}
+#house footer {
+  bottom: 2%;
+}
+#house button,
+#house input {
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper);
+  border: 2px solid;
+  border-radius: 15px 10px 14px 9px;
+  min-height: max(44px, calc(34 * var(--u)));
+  padding: 0.2em 0.6em;
+  touch-action: manipulation;
+}
+#house button {
+  cursor: pointer;
+  box-shadow: 0 3px var(--ink);
+}
+#house button[aria-disabled='true'] {
+  border-style: dashed;
+  background: #eee;
+}
+#house #cuddle,
+#house #room-bed {
+  background: var(--pink);
+}
+#house #drawers {
+  background: var(--orange);
+}
+#house #wardrobe {
+  border-radius: 999px;
+  background: var(--blue);
+}
+#house #wardrobe[aria-disabled='true'] {
+  background: #eee;
+}
+#house #kitten-name {
+  width: 11em;
+}
+#house .tile {
+  position: absolute;
+  top: 46%;
+  width: 11.5%;
+  height: 17%;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+#house .tile:focus-visible {
+  outline: 3px dashed;
+}
+#house [data-tile='0'] {
+  left: 32%;
+}
+#house [data-tile='1'] {
+  left: 44%;
+}
+#house [data-tile='2'] {
+  left: 56%;
+}
+#house .tile[data-mark='true'] {
+  border: 3px dashed;
+}
+#house .tile[data-star='true'] {
+  font-size: 2em;
+}
+#house #back-yard {
+  position: absolute;
+  left: 44%;
+  top: 67%;
+  width: 12%;
+  height: 15%;
+  background: none;
+  border: none;
+  box-shadow: none;
+}
+#house #back-yard span {
+  background: var(--paper);
+  border-radius: 8px;
+  padding: 0 0.2em;
+}

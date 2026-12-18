@@ -233,6 +233,15 @@ p {
   height: calc(var(--u) * 400);
 }
 
+body[data-night='true'] .game .stage {
+  background: linear-gradient(#8586d1, #c4c3fc 43%, #ffe1c0 68%, transparent);
+}
+
+body:not([data-night='true']) :is([data-night-sky], [data-lantern]),
+body[data-night='true'] :is([data-move='sun'], [data-gulls], [data-move^='cloud']) {
+  display: none;
+}
+
 .scene__art {
   display: block;
   width: 100%;
@@ -476,6 +485,14 @@ p {
 
 /* The places on the dock: the stall, the bucket and the edge. A tap on one
    walks the cat there. */
+.place--home {
+  left: 0.5%;
+  top: 59%;
+  transform: translateY(-50%);
+  width: 14.5%;
+  height: max(44px, calc(var(--u) * 30));
+}
+
 .place--stall {
   left: 15.5%;
   top: 19%;
@@ -532,8 +549,9 @@ p {
   padding: 0 8px;
   font-size: clamp(16px, calc(var(--u) * 15), 34px);
   line-height: 1.25;
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
+  text-wrap: balance;
+  background-size: 100% 1.25em;
+  background-repeat: repeat-y;
 }
 
 .hint[data-hint='hook'],

@@ -85,6 +85,13 @@
               role="img"
               aria-label="A cat stands on a dock by the water with a fishing rod."
             ></svg>
+            <button
+              type="button"
+              class="place place--home"
+              id="walk-home"
+              aria-label="Walk home"
+              aria-haspopup="dialog"
+            ></button>
             <!-- Tap a place on the dock to walk there. -->
             <button type="button" class="place place--stall" id="go-stall">
               <span class="sr-only" id="go-stall-label">Walk to the stall</span>
@@ -235,6 +242,13 @@
       <div class="yard-frame">
         <div class="yard">
           <svg id="land" viewBox="0 0 640 400" aria-hidden="true"></svg>
+          <button
+            type="button"
+            hidden
+            id="front-door"
+            aria-label="Enter the house"
+            aria-haspopup="dialog"
+          ></button>
           <button type="button" hidden id="pick-apple"></button>
           <button type="button" hidden id="sell-egg"></button>
           <div class="beds"></div>
@@ -272,19 +286,39 @@
           <button id="upgrade" type="button">Upgrade house</button>
           <button id="seed" type="button">Carrot</button>
           <button id="sleep" type="button">Go home</button>
-          <button id="scuba" type="button" hidden aria-pressed="false">Scuba gear</button>
           <button id="buy-box" type="button" hidden>Box · 50 coins</button>
           <button id="home-portal" type="button" hidden>Portal home</button>
         </div>
       </footer>
     </dialog>
+    <dialog id="house" aria-label="Bloop’s house" tabindex="-1"></dialog>
     <dialog id="market" aria-labelledby="market-title">
       <h2 id="market-title">Home upgrades</h2>
       <div id="wares"></div>
       <p id="market-news" role="status"></p>
       <button type="button" id="market-back">Back home</button>
     </dialog>
-    <dialog id="reef-trip" aria-label="Reef dive and supper"></dialog>
+    <dialog id="westont" aria-label="Westont">
+      <div class="restaurant">
+        <svg viewBox="0 0 640 400" aria-hidden="true">
+          <g data-room></g>
+          <g data-diners></g>
+          <g data-bloop></g>
+          <g data-plate></g>
+        </svg>
+        <div data-stations></div>
+        <header>
+          <strong></strong>
+          <div data-tools></div>
+        </header>
+        <footer>
+          <p role="status"></p>
+          <button type="button" id="use-station"></button>
+        </footer>
+        <section hidden data-panel></section>
+      </div>
+    </dialog>
+    <dialog id="reef-trip" aria-label="Reef dive"></dialog>
     <dialog id="guide" aria-labelledby="guide-heading">
       <h2 id="guide-heading">Fishing break</h2>
       <p>
@@ -297,7 +331,7 @@
       </p>
       <p>
         <strong>Work the dock.</strong> Walk with ← → or tap a place. Carry a fish to the stall or
-        keep it in the bucket.
+        keep it in the bucket. Press ← again at the stall to walk home.
       </p>
       <p>Longer Rod? Tap Shift or Space for near. Hold and release for far. P pauses.</p>
       <form method="dialog">

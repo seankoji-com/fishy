@@ -23,6 +23,9 @@
  * casts from the edge and brings fish to the bucket or straight to the stall.
  */
 
+import { newDinner, type Dinner } from './dinner';
+import { atMirror } from './house';
+import type { YardPoint } from './yard';
 import {
   crops,
   ROW_SIZE,
@@ -37,6 +40,7 @@ import {
   HOUSE_COST,
   upgrade,
   newFarm,
+  unpack,
   serveDish,
   sideDish,
   type Farm,
@@ -55,6 +59,7 @@ export const FISH_PRICE = {
   squid: 8,
   catty: 10,
   chomper: 12,
+  seal: 20,
 } as const;
 export type FishId = keyof typeof FISH_PRICE;
 export const FISH_IDS = Object.keys(FISH_PRICE) as FishId[];
@@ -67,7 +72,9 @@ export const SCHOOLS = {
 export function isFish(id: unknown): id is FishId {
   return typeof id === 'string' && Object.hasOwn(FISH_PRICE, id);
 }
+/** The first spot that offers this fish. A seal can also bite at the deep spot. */
 export function spotFor(fish: FishId): SpotId {
+  if (fish === 'seal') return 'near';
   if (SCHOOLS.ocean.some((id) => id === fish)) return 'ocean';
   return SCHOOLS.near.some((id) => id === fish) ? 'near' : 'deep';
 }
@@ -80,7 +87,11 @@ export type SpotId = 'near' | 'deep' | 'ocean';
 export type PurchaseId = 'stall' | 'rod';
 export type PlaceId = 'stall' | 'bucket' | 'edge';
 /** What a customer asks for. `pair` is the stall's order: two minnows. */
-export type OrderId = FishId | 'pair';
+export type OrderId = FishId | 'pair' | 'cane';
+
+export function takesSide(order: OrderId): boolean {
+  return order !== 'cane' && order !== 'seal';
+}
 
 /** Returns a number in [0, 1), like Math.random. */
 export type Rng = () => number;
@@ -100,7 +111,8 @@ export const SPOT_FISH: Readonly<Record<SpotId, FishId>> = {
 
 /** What each order takes from the bucket and what the customer pays. */
 export interface Order {
-  readonly fish: FishId;
+  /** A giant candy cane comes from its own stock. */
+  readonly fish: FishId | null;
   readonly count: number;
   readonly pays: number;
 }
@@ -109,6 +121,7 @@ export const ORDERS: Readonly<Record<OrderId, Order>> = {
   ...(Object.fromEntries(
     FISH_IDS.map((fish) => [fish, { fish, count: 1, pays: FISH_PRICE[fish] }]),
   ) as Record<FishId, Order>),
+  cane: { fish: null, count: 1, pays: 30 },
   pair: { fish: 'minnow', count: STALL_ORDER.minnows, pays: STALL_ORDER.pays },
 };
 
@@ -225,6 +238,9 @@ export const TIDDLER_UNDER_MS = 500;
 export const FISH_SNIFF_CHANCE = 0.5;
 /** How many casts end with no bite at all. Not all fish bite. */
 export const NO_BITE_CHANCE = 0.06;
+export const CANE_CHANCE = 0.02;
+/** Share of non-pet bites at regular spots after the introductory catches. */
+export const SEAL_CHANCE = 0.03;
 /** How long the bobber stays under: the time the player has to hook. */
 export const HOOK_WINDOW_MS: Readonly<Record<FishId, number>> = bySpot(2200, 1900);
 /** Until the first catch nothing but the fish comes, and it bites for longer. */
@@ -309,7 +325,21 @@ const BASE_FIGHT: Record<OriginalFish, FightTuning> = {
   },
 };
 
-export const FIGHT = bySpot(BASE_FIGHT.minnow, BASE_FIGHT.buttonfish);
+// Long, uneven bursts with enough slack between them to let the line cool.
+const SEAL_FIGHT: FightTuning = {
+  reelPerS: 38,
+  driftPerS: 7,
+  pullPerS: 24,
+  pullHeldPerS: 11,
+  strainPerS: 0.42,
+  pullStrainPerS: 1.4,
+  easePerS: 1.6,
+  firstPullMs: [700, 1600],
+  pullMs: [650, 1200],
+  calmMs: [900, 1600],
+};
+
+export const FIGHT = { ...bySpot(BASE_FIGHT.minnow, BASE_FIGHT.buttonfish), seal: SEAL_FIGHT };
 
 /** The fight until the first catch: late, weak pulls a slow hand can ride out. */
 export const GENTLE_FIGHT: FightTuning = {
@@ -340,6 +370,7 @@ export const SIZE_CM: Readonly<Record<FishId | 'whiskerfin', readonly [min: numb
     squid: [30, 75],
     catty: [35, 80],
     chomper: [55, 110],
+    seal: [75, 150],
     whiskerfin: [35, 50],
   };
 
@@ -369,6 +400,7 @@ export interface Visitor {
 }
 
 export interface WaitingPhase {
+  readonly cane?: boolean;
   readonly pet?: Pet;
   readonly kind: 'waiting';
   readonly castAt: number;
@@ -382,6 +414,7 @@ export interface WaitingPhase {
 }
 
 export interface BitingPhase {
+  readonly cane?: boolean;
   readonly pet?: Pet;
   readonly kind: 'biting';
   readonly castAt: number;
@@ -391,6 +424,7 @@ export interface BitingPhase {
 }
 
 export interface FightingPhase {
+  readonly cane?: boolean;
   readonly pet?: Pet;
   readonly kind: 'fighting';
   readonly fish: FishId;
@@ -429,6 +463,7 @@ export type MissReason = 'spooked' | 'away' | 'snapped' | 'escaped' | 'small' | 
 export type Outcome =
   | {
       readonly kind: 'caught';
+      readonly cane?: boolean;
       readonly pet?: Pet;
       readonly fish: FishId;
       readonly at: number;
@@ -463,6 +498,8 @@ export interface Walk {
   readonly to: number;
   /** True while the cat runs at `RUN_SPEED`. */
   readonly run?: boolean;
+  /** The home sign was tapped. A plain walk to the stall stops there. */
+  readonly home?: boolean;
 }
 
 export interface Customer {
@@ -500,11 +537,15 @@ export interface Crowd {
 }
 
 export interface GameState {
+  readonly dinner: Dinner;
+  readonly westont: 'path' | 'room' | null;
   readonly farm: Farm;
+  readonly onPier: boolean;
   readonly dayEndsAt: number | null;
   readonly coins: number;
   /** The bucket on the dock: the fish the stall has to sell. */
   readonly basket: Basket;
+  readonly canes: number;
   readonly dockSpend: number;
   readonly hasStall: boolean;
   readonly hasRod: boolean;
@@ -547,10 +588,14 @@ function startingRolls(): number[] {
 /** A new game, started at game time `now`. The cat stands at the edge. */
 export function initialState(now = 0): GameState {
   return {
+    dinner: newDinner(),
+    westont: null,
     farm: newFarm(),
+    onPier: false,
     dayEndsAt: null,
     coins: 0,
     basket: { minnow: 0, buttonfish: 0 },
+    canes: 0,
     dockSpend: 0,
     hasStall: false,
     hasRod: false,
@@ -846,34 +891,34 @@ export function fightAt(phase: FightingPhase, now: number): FightReading {
 
 function land(state: GameState, phase: FightingPhase, at: number): GameState {
   const fish = phase.fish;
+  const landed = {
+    ...state,
+    phase: { kind: 'idle' } as const,
+    canes: state.canes + (phase.cane ? 1 : 0),
+  };
+  const outcome = {
+    kind: 'caught' as const,
+    fish,
+    at,
+    sizeCm: phase.sizeCm,
+    ...(phase.cane ? { cane: true } : {}),
+  };
   // A landed pet lives in the pond and never becomes stock for the stall.
   if (phase.pet) {
     return {
-      ...state,
-      phase: { kind: 'idle' },
+      ...landed,
       farm: { ...state.farm, pets: [...state.farm.pets, phase.pet] },
-      lastOutcome: {
-        kind: 'caught',
-        fish,
-        at,
-        sizeCm: phase.sizeCm,
-        newBest: false,
-        pet: phase.pet,
-      },
+      lastOutcome: { ...outcome, newBest: false, pet: phase.pet },
     };
   }
   const before = state.best[fish] ?? 0;
   return {
-    ...state,
-    phase: { kind: 'idle' },
+    ...landed,
     carrying: { fish, sizeCm: phase.sizeCm },
     caught: addFish(state.caught, fish, 1),
     best: { ...state.best, [fish]: Math.max(before, phase.sizeCm) },
     lastOutcome: {
-      kind: 'caught',
-      fish,
-      at,
-      sizeCm: phase.sizeCm,
+      ...outcome,
       // The very first fish of a kind sets the mark; it does not beat one.
       newBest: before > 0 && phase.sizeCm > before,
     },
@@ -887,7 +932,7 @@ function land(state: GameState, phase: FightingPhase, at: number): GameState {
 /** A shift starts on entering the dock. Time at home is free. */
 export function startShift(state: GameState, now: number): GameState {
   if (state.dayEndsAt !== null) return state;
-  return { ...state, dayEndsAt: now + state.farm.remainingMs };
+  return tick({ ...state, onPier: true, dayEndsAt: now + state.farm.remainingMs }, now);
 }
 
 export function timeLeft(state: GameState, now: number) {
@@ -896,28 +941,43 @@ export function timeLeft(state: GameState, now: number) {
     : Math.max(0, Math.ceil(state.dayEndsAt - now));
 }
 
-/** Resolve the line, walking and customers only up to the closing bell. */
+/** Sunset closes the queue and unhooked lines. Walking and fights keep going. */
 export function tick(state: GameState, now: number): GameState {
-  const at = Math.min(now, state.dayEndsAt ?? now);
-  // Things happen in the order of their times. Customers who arrive before a
-  // fish is landed arrive first, so a late frame cannot let them order it.
+  const walk = state.walk;
+  const arrival = walk?.home
+    ? walk.since + (walk.from * 1000) / (walk.run ? RUN_SPEED : WALK_SPEED)
+    : Infinity;
+  // Even a late frame charges only the walk, never time spent at home.
+  const at = Math.min(now, arrival);
+  const end = state.dayEndsAt ?? Infinity;
+  const closed = at >= end;
+  const lineAt = state.phase.kind === 'fighting' ? at : Math.min(at, end);
+  // Customers arriving before a landing cannot order the new catch.
   const landing = state.phase.kind === 'fighting' ? fightAt(state.phase, at).end : null;
-  const before = landing?.kind === 'caught' ? tickCrowd(state, landing.at, true) : state;
-  const next = tickCrowd(tickWalk(tickLine(before, at), at), at);
-  if (state.dayEndsAt === null) return next;
-  const remainingMs = timeLeft(state, now);
-  if (!remainingMs) {
-    if (!next.farm.remainingMs && !next.carrying && !next.walk && next.phase.kind === 'idle')
-      return next;
-    return {
-      ...next,
-      phase: { kind: 'idle' },
-      walk: null,
-      carrying: null,
-      basket: next.carrying ? addFish(next.basket, next.carrying.fish, 1) : next.basket,
-      farm: { ...next.farm, remainingMs: 0 },
-    };
+  const before =
+    landing?.kind === 'caught' ? tickCrowd(state, Math.min(landing.at, end), true) : state;
+  let next = tickCrowd(tickLine(before, lineAt), Math.min(at, end), closed);
+  if (closed) {
+    if (next.phase.kind === 'waiting' || next.phase.kind === 'biting')
+      next = { ...next, phase: { kind: 'idle' } };
+    if (next.crowd.nextAt !== null || next.crowd.queue.length) {
+      const { queue, left } = next.crowd;
+      const leaving = queue.map((customer) => ({ customer, at: end, served: false }));
+      next = {
+        ...next,
+        crowd: {
+          ...next.crowd,
+          queue: [],
+          nextAt: null,
+          left: [...left, ...leaving].slice(-DEPARTURES_KEPT),
+        },
+      };
+    }
   }
+  if (walk?.home && now >= arrival) return leavePier(next, arrival);
+  next = tickWalk(next, at);
+  if (state.dayEndsAt === null) return next;
+  const remainingMs = timeLeft(state, at);
   // Checkpoint the countdown once per second, without writing storage every frame.
   return Math.ceil(remainingMs / 1000) === Math.ceil(next.farm.remainingMs / 1000)
     ? next
@@ -940,6 +1000,7 @@ function tickLine(state: GameState, now: number): GameState {
       ...state,
       phase: {
         kind: 'biting',
+        ...(phase.cane ? { cane: true } : {}),
         ...(phase.pet ? { pet: phase.pet } : {}),
         castAt: phase.castAt,
         fish: phase.fish,
@@ -981,7 +1042,7 @@ export function castReadyAt(state: GameState): number {
  */
 export function canCast(state: GameState, now = Number.POSITIVE_INFINITY): boolean {
   return (
-    state.farm.remainingMs > 0 &&
+    (now === Infinity ? state.farm.remainingMs : timeLeft(state, now)) > 0 &&
     state.phase.kind === 'idle' &&
     state.carrying === null &&
     standingAt(state) === 'edge' &&
@@ -1046,7 +1107,8 @@ export function cast(state: GameState, now: number, rng: Rng): GameState {
   const current = tick(state, now);
   if (!canCast(current, now)) return current;
   const fish = SPOT_FISH[current.spot];
-  const rolled = rollCast(rng, fish, castLevel(current));
+  const level = castLevel(current);
+  const rolled = rollCast(rng, fish, level);
   const biteAt = now + rolled.biteAfter;
   const pet =
     current.spot !== 'ocean' &&
@@ -1055,16 +1117,24 @@ export function cast(state: GameState, now: number, rng: Rng): GameState {
     catchesAt(current, current.spot) >= 2
       ? visitingPet(current, fish, roll(rng))
       : null;
+  // The spot sets the hook window even when a seal takes the bait.
+  let target = fish;
+  if (rolled.bites && !pet) {
+    if (current.spot === 'ocean' || (current.hasStall && current.hasRod))
+      target = biteFish(current.spot, roll(rng), current.farm.owned.includes('lightning'));
+    if (current.spot !== 'ocean' && level === 'full' && roll(rng) >= 1 - SEAL_CHANCE)
+      target = 'seal';
+  }
+  // Every cast gets one hidden roll. Only land() credits it.
+  const cane = roll(rng) < CANE_CHANCE;
   return {
     ...current,
     phase: {
       kind: 'waiting',
+      ...(cane ? { cane } : {}),
       ...(pet ? { pet } : {}),
       castAt: now,
-      fish:
-        rolled.bites && !pet && (current.spot === 'ocean' || (current.hasStall && current.hasRod))
-          ? biteFish(current.spot, roll(rng), current.farm.owned.includes('lightning'))
-          : fish,
+      fish: target,
       visitors: rolled.visitors.map((each) => ({
         ...each,
         from: now + each.from,
@@ -1107,6 +1177,7 @@ export function hook(state: GameState, now: number, rng: Rng): GameState {
     ...current,
     phase: {
       kind: 'fighting',
+      ...(phase.cane ? { cane: true } : {}),
       ...(phase.pet ? { pet: phase.pet } : {}),
       fish: phase.fish,
       hookedAt: now,
@@ -1180,7 +1251,7 @@ export interface ShownAction {
  * stall when a customer can be served, and otherwise at the edge to fish.
  */
 export function wantedPlace(state: GameState, now: number): PlaceId {
-  if (servable(state, now)) return 'stall';
+  if (!timeLeft(state, now) || servable(state, now)) return 'stall';
   return state.carrying ? 'bucket' : 'edge';
 }
 
@@ -1193,7 +1264,7 @@ export function shownAction(state: GameState, now: number): ShownAction {
   }
   const place = standingAt(state);
   const wanted = wantedPlace(state, now);
-  if (state.carrying && (place !== 'stall' || wanted !== 'stall')) {
+  if (state.carrying && place !== 'stall') {
     return place === 'bucket'
       ? { kind: 'stow', ready: true }
       : { kind: 'go', ready: false, to: wanted };
@@ -1230,6 +1301,7 @@ export function shownAction(state: GameState, now: number): ShownAction {
  * "Hook!" does not start reeling when the fight begins.
  */
 export function press(state: GameState, shown: ShownAction, now: number, rng: Rng): GameState {
+  state = cancelDeparture(state, now);
   if (!shown.ready) return tick(state, now);
   switch (shown.kind) {
     case 'cast':
@@ -1292,9 +1364,47 @@ function tickWalk(state: GameState, now: number): GameState {
   return { ...state, x: walk.to, walk: null, facing };
 }
 
+/** Stow once, in the same state change that stops the clock at home. */
+function leavePier(state: GameState, at: number): GameState {
+  const remainingMs = timeLeft(state, at);
+  return {
+    ...state,
+    x: PLACE_X.stall,
+    facing: -1,
+    walk: null,
+    carrying: null,
+    basket: state.carrying ? addFish(state.basket, state.carrying.fish, 1) : state.basket,
+    farm: { ...(remainingMs ? state.farm : unpack(state.farm)), remainingMs },
+    westont: remainingMs ? null : 'path',
+    dayEndsAt: null,
+    onPier: false,
+  };
+}
+
+export function walkHome(state: GameState, now: number): GameState {
+  const current = tick(state, now);
+  if (!current.onPier || current.phase.kind !== 'idle' || current.walk?.home) return current;
+  const from = catX(current, now);
+  if (from === PLACE_X.stall) return leavePier(current, now);
+  return {
+    ...current,
+    x: from,
+    facing: -1,
+    walk: { from, since: now, to: PLACE_X.stall, home: true },
+  };
+}
+
+/** A different action stops the requested walk at the cat's current position. */
+export function cancelDeparture(state: GameState, now: number): GameState {
+  if (!state.walk?.home) return state;
+  const current = tick(state, now);
+  return current.walk ? { ...current, x: catX(current, now), walk: null } : current;
+}
+
 /** The cat walks with its paws free or with a fish, but not with a line out. */
 export function canWalk(state: GameState, direction: -1 | 1, now: number): boolean {
   if (state.phase.kind !== 'idle') return false;
+  if (direction < 0 && state.onPier) return true;
   return catX(state, now) !== (direction < 0 ? 0 : DOCK_LENGTH);
 }
 
@@ -1307,8 +1417,12 @@ export function walkStart(
   direction: -1 | 1,
   now: number,
   run = false,
+  fresh = true,
 ): GameState {
-  const current = tick(state, now);
+  const current = tick(cancelDeparture(state, now), now);
+  if (state.onPier && !current.onPier) return current;
+  if (direction < 0 && standingAt(current) === 'stall')
+    return fresh ? walkHome(current, now) : current;
   if (!canWalk(current, direction, now)) return current;
   const to = direction < 0 ? 0 : DOCK_LENGTH;
   if (current.walk?.to === to) return setRunning(current, run, now);
@@ -1323,7 +1437,7 @@ export function walkStart(
 export function setRunning(state: GameState, run: boolean, now: number): GameState {
   const current = tick(state, now);
   const walk = current.walk;
-  if (!walk || !!walk.run === run) return current;
+  if (!walk || walk.home || !!walk.run === run) return current;
   const x = catX(current, now);
   return { ...current, x, walk: { ...walk, from: x, since: now, run } };
 }
@@ -1334,7 +1448,7 @@ export function setRunning(state: GameState, run: boolean, now: number): GameSta
  */
 export function walkEnd(state: GameState, now: number): GameState {
   const current = tick(state, now);
-  if (!current.walk) return current;
+  if (!current.walk || current.walk.home) return current;
   const x = catX(current, now);
   let nearest: PlaceId | null = null;
   for (const place of ['stall', 'bucket', 'edge'] as const) {
@@ -1350,8 +1464,8 @@ export function walkEnd(state: GameState, now: number): GameState {
 
 /** Walk to a place and stop there. This is a tap on the place. */
 export function walkTo(state: GameState, place: PlaceId, now: number): GameState {
-  const current = tick(state, now);
-  if (current.phase.kind !== 'idle') return current;
+  const current = tick(cancelDeparture(state, now), now);
+  if (current.phase.kind !== 'idle' || (state.onPier && !current.onPier)) return current;
   const x = catX(current, now);
   const to = PLACE_X[place];
   if (current.walk?.to === to) return current;
@@ -1402,17 +1516,16 @@ export function rollCrowd(state: GameState, rng: Rng): GameState {
 }
 
 /**
- * A rare fish in stock that nobody in the queue has asked for yet: the fish
- * in the paw first, then the most valuable one in the bucket. Only a
- * customer who asked for it ever buys a rare fish, so its order can always
- * be filled.
+ * A newcomer can claim an unsold cane, then a rare fish in the paw or
+ * the most valuable one in the bucket. Existing orders never change.
  */
-function specialOrder(state: GameState): FishId | null {
-  if (!state.seaRod && (!state.hasRod || !state.hasStall)) return null;
+function specialOrder(state: GameState): FishId | 'cane' | null {
+  const claims = state.crowd.queue.filter((each) => each.order === 'cane').length;
+  if (state.canes > claims) return 'cane';
   const taken = new Set<OrderId>(state.crowd.queue.map((each) => each.order));
   let best: FishId | null = null;
   for (const id of FISH_IDS) {
-    if ((!state.hasRod || !state.hasStall) && spotFor(id) !== 'ocean') continue;
+    if (id !== 'seal' && (!state.hasRod || !state.hasStall) && spotFor(id) !== 'ocean') continue;
     if (id === 'minnow' || id === 'buttonfish' || taken.has(id)) continue;
     if (state.carrying?.fish === id) return id;
     if (state.basket[id] && (!best || FISH_PRICE[id] > FISH_PRICE[best])) best = id;
@@ -1468,8 +1581,8 @@ function depart(state: GameState, customer: Customer, at: number, served: boolea
 
 /**
  * A full queue waits indefinitely. Only a sale opens a place. An order is
- * settled when the customer arrives and never changes after that: every
- * order is for a fish the player can catch, so none can lock the queue.
+ * settled when the customer arrives. Surprises must already be in stock
+ * because the player cannot choose to catch one.
  */
 function tickCrowd(state: GameState, now: number, strictlyBefore = false): GameState {
   let crowd = state.crowd;
@@ -1480,13 +1593,16 @@ function tickCrowd(state: GameState, now: number, strictlyBefore = false): GameS
     const read = (offset: number): number =>
       crowd.rolls[(crowd.cursor + offset) % crowd.rolls.length] ?? 0;
     const [min, max] = CUSTOMER_GAP_MS[state.hasStall ? 'stall' : 'crate'];
+    const looks =
+      CUSTOMER_LOOKS +
+      (state.dinner.completedDay > 0 && state.dinner.completedDay < state.farm.day ? 2 : 0);
     const customer: Customer = {
       id: crowd.nextId,
       // The neighbour from the farm is first in line on opening day.
       look:
         crowd.nextId === 1 && state.farm.day === 1 && state.farm.sales === 0
           ? 3
-          : Math.min(Math.floor(read(2) * CUSTOMER_LOOKS), CUSTOMER_LOOKS - 1),
+          : Math.min(Math.floor(read(2) * looks), looks - 1),
       order: pickOrder(
         { ...state, crowd },
         crowd.queue[crowd.queue.length - 1]?.order ?? null,
@@ -1508,6 +1624,7 @@ function tickCrowd(state: GameState, now: number, strictlyBefore = false): GameS
 /** True if the paw and bucket together hold what this customer asked for. */
 export function canFill(state: GameState, customer: Customer): boolean {
   const order = ORDERS[customer.order];
+  if (!order.fish) return state.canes >= order.count;
   return (
     (state.basket[order.fish] ?? 0) + Number(state.carrying?.fish === order.fish) >= order.count
   );
@@ -1541,14 +1658,15 @@ export function serve(state: GameState, customerId: number, now: number): GameSt
   const order = ORDERS[customer.order];
   const fromPaw = current.carrying?.fish === order.fish;
   const take = order.count - Number(fromPaw);
-  const dish = sideDish(current.farm);
+  const dish = takesSide(customer.order) ? sideDish(current.farm) : null;
   const pays = order.pays + (dish ? crops[dish].bonus : 0);
   return {
     ...current,
-    farm: serveDish(current.farm, pays),
+    farm: serveDish(current.farm, pays, dish),
+    canes: current.canes - (order.fish ? 0 : take),
     coins: current.coins + pays,
     carrying: fromPaw ? null : current.carrying,
-    basket: take ? addFish(current.basket, order.fish, -take) : current.basket,
+    basket: take && order.fish ? addFish(current.basket, order.fish, -take) : current.basket,
     ordersFilled: current.ordersFilled + (customer.order === 'pair' ? 1 : 0),
     crowd: depart(current, customer, now, true),
   };
@@ -1576,6 +1694,11 @@ export function improve(state: GameState, item: Improvement, random?: () => numb
 export function pickApple(state: GameState): GameState {
   const { farm } = state;
   if (!farm.owned.includes('tree') || !farm.apples) return state;
+  if (farm.owned.includes('restaurant'))
+    return {
+      ...state,
+      farm: { ...farm, apples: farm.apples - 1, storedApples: farm.storedApples + 1 },
+    };
   return {
     ...state,
     coins: state.coins + 1,
@@ -1599,7 +1722,7 @@ export function tend(state: GameState, index: number, seed: Crop): GameState {
     };
   }
   plots[index] = null;
-  // With the restaurant open the crop is kept for side dishes; without it, sold.
+  // With the restaurant open the crop is kept for Westont; without it, sold.
   const keep = farm.owned.includes('restaurant');
   const { sells, yield: count } = crops[plot.crop];
   const pays = keep ? 0 : sells * count;
@@ -1664,13 +1787,21 @@ export function inScuba(state: GameState): boolean {
 }
 
 /**
- * Put the scuba gear on, or take it off, at home. With it on, the next walk
+ * Change gear at the house mirror by day. With it on, the next walk
  * to the pier fishes The Deep Sea; taking it off goes back to the deep spot.
  * Needs the Abyssal Coil, and no line in the water. The dock's clock stands
  * still while the cat is at home, so this takes no time.
  */
-export function changeGear(state: GameState): GameState {
-  if (!state.seaRod || state.phase.kind !== 'idle') return state;
+export function changeGear(state: GameState, at: YardPoint): GameState {
+  if (
+    !state.farm.house ||
+    !state.farm.insideHouse ||
+    !atMirror(at) ||
+    !state.farm.remainingMs ||
+    !state.seaRod ||
+    state.phase.kind !== 'idle'
+  )
+    return state;
   return { ...state, spot: inScuba(state) ? 'deep' : 'ocean' };
 }
 export function isSpotOpen(state: GameState, spot: SpotId): boolean {
@@ -1679,7 +1810,7 @@ export function isSpotOpen(state: GameState, spot: SpotId): boolean {
 
 /** Choose where the next cast goes. Not while a line is in the water. */
 export function selectSpot(state: GameState, spot: SpotId, now: number): GameState {
-  const current = tick(state, now);
+  const current = tick(cancelDeparture(state, now), now);
   if (current.phase.kind !== 'idle') return current;
   // The Deep Sea is the scuba gear's: it is put on and taken off at home.
   if (spot === 'ocean' || inScuba(current)) return current;

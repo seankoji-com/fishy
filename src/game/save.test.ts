@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { FIRST_CUSTOMER_MS, cast, hook, initialState, type GameState } from './rules';
+import {
+  FIRST_CUSTOMER_MS,
+  cast,
+  hook,
+  initialState,
+  startShift,
+  tick,
+  walkHome,
+  type GameState,
+} from './rules';
 import {
   SAVE_KEY,
   SAVE_VERSION,
@@ -51,6 +60,84 @@ const progress: GameState = {
 };
 
 describe('saving', () => {
+  it('gives old saves an empty fridge, then saves the Westont path and ingredients together', () => {
+    const old = {
+      ...toSave(progress),
+      v: 13,
+      farm: { ...progress.farm, fridge: undefined, storedApples: undefined, meals: undefined },
+    };
+    const restored = fromSave(old)!;
+    expect(restored.farm).toMatchObject({ fridge: [], storedApples: 0, meals: 0 });
+    const save = toSave({
+      ...restored,
+      westont: 'path',
+      farm: {
+        ...restored.farm,
+        remainingMs: 0,
+        house: true,
+        owned: ['tree', 'suit', 'restaurant'],
+        storedApples: 3,
+        fridge: ['kelp', 'kelp', 'kelp', 'prawn', 'prawn'],
+      },
+    });
+    expect(fromSave(save)).toMatchObject({ westont: 'path', farm: save.farm });
+    for (const fridge of [['sardine'], null, 2])
+      expect(fromSave({ ...save, farm: { ...save.farm, fridge } })).toBeNull();
+    expect(fromSave({ ...save, westont: 'beach' })).toBeNull();
+    expect(fromSave({ ...save, farm: { ...save.farm, remainingMs: 10 } })).toBeNull();
+    expect(fromSave({ ...save, dinner: {} })).toBeNull();
+  });
+
+  it('migrates version 13 by the catch in the paw and validates the new flag', () => {
+    const old = {
+      ...toSave(progress),
+      v: 13,
+      onPier: undefined,
+      farm: { ...progress.farm, remainingMs: 0 },
+    };
+    expect(fromSave(old)?.onPier).toBe(false);
+    expect(fromSave({ ...old, carrying: { fish: 'minnow', sizeCm: 5 } })?.onPier).toBe(true);
+    expect(fromSave({ ...old, v: 14 })).toBeNull();
+    expect(fromSave({ ...old, v: 14, onPier: 1 })).toBeNull();
+    expect(
+      fromSave({
+        ...old,
+        v: 14,
+        onPier: true,
+        canes: undefined,
+        dinner: undefined,
+        westont: undefined,
+      }),
+    ).toMatchObject({ onPier: true, canes: 0, westont: null, dinner: { status: 'closed' } });
+    expect(fromSave(toSave(startShift(progress, 0)))?.onPier).toBe(false);
+  });
+
+  it('restores night at the edge until departure saves the transfer and home together', () => {
+    for (const carrying of [null, { fish: 'minnow' as const, sizeCm: 5 }]) {
+      const night = startShift(
+        { ...progress, carrying, farm: { ...progress.farm, remainingMs: 0 } },
+        0,
+      );
+      const request = walkHome(night, 0);
+      const restored = startShift(fromSave(toSave(request))!, 100);
+      expect(restored).toMatchObject({
+        onPier: true,
+        carrying,
+        walk: null,
+        x: 100,
+        farm: { remainingMs: 0 },
+      });
+      expect(tick(restored, 60000).crowd.queue).toEqual([]);
+      const home = tick(walkHome(restored, 60000), 64000);
+      expect(fromSave(toSave(home))).toMatchObject({
+        onPier: false,
+        westont: 'path',
+        carrying: null,
+        basket: { minnow: 2 + Number(!!carrying) },
+      });
+    }
+  });
+
   it('round-trips progress', () => {
     const storage = memoryStorage();
     expect(saveGame(storage, progress)).toBe(true);
@@ -76,6 +163,14 @@ describe('saving', () => {
     expect(fight.phase.kind).toBe('fighting');
     saveGame(storage, fight);
     expect(loadGame(storage)).toEqual(progress);
+  });
+
+  it('keeps version 13 progress and validates the new separate cane stock', () => {
+    const saved = toSave({ ...progress, canes: 2 });
+    expect(fromSave({ ...saved, v: 13, canes: undefined })).toEqual(progress);
+    expect(fromSave(saved)?.canes).toBe(2);
+    for (const canes of [undefined, -1, 0.5, '1', Number.MAX_SAFE_INTEGER + 1])
+      expect(fromSave({ ...saved, canes })).toBeNull();
   });
 
   it('saves personal bests', () => {
@@ -151,7 +246,11 @@ describe('saving', () => {
     };
     saveGame(storage, carrying);
     const loaded = loadGame(storage);
-    expect(loaded).toEqual({ ...progress, carrying: { fish: 'buttonfish', sizeCm: 20 } });
+    expect(loaded).toEqual({
+      ...progress,
+      onPier: true,
+      carrying: { fish: 'buttonfish', sizeCm: 20 },
+    });
     expect(loaded?.walk).toBeNull();
   });
 

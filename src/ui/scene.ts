@@ -17,7 +17,7 @@ import {
   PLACE_X,
 } from '../game/rules';
 import type { FishId, SpotId, ThingId } from '../game/rules';
-import { petNames, type Pet } from '../game/farm';
+import { DAY_MS, petNames, type Pet } from '../game/farm';
 import { petArt } from './homestead';
 import { animateReef, reefArt } from './reef';
 import {
@@ -31,6 +31,7 @@ import {
   PAPER,
   bobber,
   bucket,
+  candyCane,
   cat,
   coin,
   customer,
@@ -272,7 +273,82 @@ function defs(): string {
   </defs>`;
 }
 
-const SUN: Point = { x: 598, y: 126 };
+/** Rise clear of the stall, reach the centre at noon and set by the lighthouse. */
+function sunPosition(daylight: number): Point {
+  const hour = 1 - (2 * daylight) / DAY_MS;
+  return { x: 320 + hour * (195 + 83 * hour), y: 105 + hour * hour * (hour < 0 ? 20 : 65) };
+}
+
+function homeSign(): string {
+  const board = 'M5 237 L19 225 L94 226 L93 248 L19 247 Z';
+  return (
+    sketch({
+      ink: `<path class="p" d="${board}"/>`,
+      wash: `<path d="${board}" fill="${COLOUR.minnow}"/>`,
+    }) + text(53, 242, 'Walk home')
+  );
+}
+
+function nightSky(): string {
+  const moon = 'M8 -22 C-11 -13 -4 15 20 12 A23 23 0 1 1 8 -22Z';
+  const star = 'M0 -7 Q1 -1 6 0 Q1 1 0 7 Q-1 1 -6 0 Q-1 -1 0 -7Z';
+  const stars = [
+    [24, 115],
+    [64, 88],
+    [86, 151],
+    [197, 93],
+    [231, 121],
+    [270, 84],
+    [301, 114],
+    [338, 90],
+    [375, 95],
+    [416, 92],
+    [457, 134],
+    [491, 84],
+    [520, 156],
+    [549, 107],
+    [580, 177],
+    [619, 86],
+    [630, 157],
+  ];
+  return (
+    `<g data-night-sky>` +
+    sketch(
+      {
+        ink: `<path class="p" d="${moon}"/>`,
+        wash: `<path d="${moon}" fill="${COLOUR.yellow}"/>`,
+      },
+      { at: 'translate(589 118)' },
+    ) +
+    stars
+      .map(([x, y], i) =>
+        sketch(
+          {
+            ink: `<path class="p" d="${star}"/>`,
+            wash: `<path d="${star}" fill="${i % 3 ? COLOUR.yellow : COLOUR.pinkSoft}"/>`,
+          },
+          { at: `translate(${x} ${y})`, stroke: 1.6 },
+        ),
+      )
+      .join('') +
+    '</g>'
+  );
+}
+
+/** A yellow pool of light and a little hanging lamp, even over the starter crate. */
+function lantern(): string {
+  return (
+    `<g data-lantern><path transform="translate(3 2)" d="M-5 8 L-27 34 Q0 38 27 34 L5 8Z" fill="${COLOUR.yellow}" opacity=".65"/>` +
+    sketch(
+      {
+        ink: '<path d="M0 -4 V3 M-6 7 L0 2 L6 7 M-13 9 H-9 M13 9 H9 M-9 16 L-6 14 M9 16 L6 14"/><circle class="p" cy="9" r="5"/>',
+        wash: `<circle cy="9" r="6" fill="${COLOUR.yellow}"/>`,
+      },
+      { filter: 'wob-m', stroke: 1.9 },
+    ) +
+    '</g>'
+  );
+}
 
 function horizon(): string {
   const hill = 'M-74 6 Q-48 -12 -35 -7 Q-26 -20 -6 -9 Q6 -17 27 -7 L40 6Z';
@@ -292,7 +368,7 @@ function sun(): string {
     .map((angle) => `<path d="M0,-21 V-27" transform="rotate(${angle})"/>`)
     .join('');
   return (
-    `<g transform="translate(${SUN.x} ${SUN.y})">` +
+    `<g data-move="sun">` +
     `<g class="ink" filter="url(#wob-m)" stroke-width="2.6"><g data-move="rays">${rays}</g><circle class="p" r="16"/></g>` +
     `<g class="wash" transform="translate(3 2)"><circle r="17" fill="${COLOUR.yellow}"/></g>` +
     `</g>`
@@ -622,8 +698,16 @@ function byTheRod(view: SceneView, words: string, colour: string): string {
 }
 
 function effects(view: SceneView): string {
+  const bonus = view.caneShown
+    ? sketch(candyCane(), {
+        at: 'translate(583 190) rotate(-60) scale(1.5)',
+        scale: 1.5,
+        filter: 'wob-m',
+      })
+    : '';
   if (view.royal !== null && view.landedPet)
     return (
+      bonus +
       `<g data-legend class="ink" stroke-width="2">${petArt(view.landedPet)}</g>` +
       shout(433, 107, petNames[view.landedPet] + '!', COLOUR.yellow) +
       shout(
@@ -665,6 +749,7 @@ function effects(view: SceneView): string {
           ? name.split(' ')
           : [name];
     return (
+      bonus +
       // Water flies where the fish came out.
       `<g transform="translate(${LANDING.x} ${LANDING.y})"><g class="ink splash splash--once" stroke-width="1.8"><path d="M-9,-4 l-6,-9 M9,-4 l6,-9 M0,-6 v-10 M-17,0 l-8,-4 M17,0 l8,-4"/></g></g>` +
       `<g class="pop">` +
@@ -703,6 +788,7 @@ function fightParts(): string {
 export const FISH_SIZE: Readonly<Record<FishId, number>> = {
   minnow: 0.9,
   buttonfish: 0.5,
+  seal: 0.82,
   mousefish: 0.9,
   flying: 0.9,
   parrot: 0.9,
@@ -728,6 +814,7 @@ function castParts(): string {
 export interface Motion {
   /** What is in the circle round the bobber, and where. Null while the water is empty. */
   readonly visitor: VisitorView | null;
+  readonly daylight: number;
   /** How far the bobber has flown, 0 to 1. Null unless a cast is in the air. */
   readonly cast: number | null;
   /** The fight, or null when no fish is on the line. */
@@ -780,11 +867,12 @@ export function createScene(svg: SVGSVGElement): Scene {
   svg.innerHTML =
     defs() +
     `<rect x="${-BLEED.side}" width="${SCENE.width + 2 * BLEED.side}" height="${SCENE.height + BLEED.below}" fill="${PAPER}"/>` +
-    sun() +
     CLOUDS.map(
       (each, index) =>
         `<g data-move="cloud${index}" transform="translate(${each.x} ${each.y})">${sketch(cloud(), { at: `scale(${each.scale})`, scale: each.scale, filter: 'wob-m' })}</g>`,
     ).join('') +
+    sun() +
+    nightSky() +
     horizon() +
     sketch(posts(), { filter: 'wob-wide' }) +
     water() +
@@ -796,7 +884,9 @@ export function createScene(svg: SVGSVGElement): Scene {
     `<g data-layer="escape" visibility="hidden"></g>` +
     `<g data-layer="drift" visibility="hidden"></g>` +
     sketch(deck(), { filter: 'wob-wide' }) +
+    homeSign() +
     `<g data-layer="stall"></g>` +
+    `<g data-move="light">${lantern()}</g>` +
     `<g data-layer="tackle"></g>` +
     `<g data-layer="fight" display="none">${fightParts()}</g>` +
     `<g data-layer="lightning"></g>` +
@@ -894,6 +984,8 @@ export function createScene(svg: SVGSVGElement): Scene {
     pattern: svg.querySelector('#water'),
     surface: moving('surface'),
     wavelets: moving('wavelets'),
+    light: moving('light'),
+    sun: moving('sun'),
     rays: moving('rays'),
     clouds: CLOUDS.map((_, index) => moving(`cloud${index}`)),
   };
@@ -1245,7 +1337,7 @@ export function createScene(svg: SVGSVGElement): Scene {
         // The fish go over the counter to the customer, the coins come back.
         for (let i = 0; i < order.count; i += 1) {
           fly(
-            fish(order.fish),
+            order.fish ? fish(order.fish) : candyCane(),
             order.fish === 'buttonfish' ? 0.34 : 0.6,
             { x: catAt - 22, y: DECK_Y - 56 },
             { x: theirX + 12, y: DECK_Y - 28 },
@@ -1519,7 +1611,7 @@ export function createScene(svg: SVGSVGElement): Scene {
       }
       draw(
         'effects',
-        `${view.royal !== null}|${view.line}|${view.catchShown}|${view.held ?? ''}|${view.heldCm}|${view.newBest}|${view.hasRod}|${view.snag ?? ''}|${view.thrownBack?.what ?? ''}`,
+        `${view.royal !== null}|${view.line}|${view.catchShown}|${view.caneShown}|${view.held ?? ''}|${view.heldCm}|${view.newBest}|${view.hasRod}|${view.snag ?? ''}|${view.thrownBack?.what ?? ''}`,
         () => effects(view),
       );
       updateCrowd(view);
@@ -1548,6 +1640,9 @@ export function createScene(svg: SVGSVGElement): Scene {
       frameMiss(view, now, calm);
       if (!motion.fight && motion.visitor?.kind !== 'fish') lastFish = null;
       swim(now, calm);
+      move(weather.light, 'transform', view.hasStall ? 'translate(142 150)' : 'translate(142 126)');
+      const sun = sunPosition(motion.daylight);
+      move(weather.sun, 'transform', `translate(${tenth(sun.x)} ${tenth(sun.y)})`);
       frameWeather(now, calm);
       frameReef(now, calm, view.reefLevel);
       frameCat(view, now, calm);

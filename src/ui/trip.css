@@ -68,7 +68,6 @@
   margin: 0;
 }
 .supplies,
-.order,
 .gauges,
 .return {
   display: flex;
@@ -86,8 +85,7 @@
   width: 2em;
   height: 2em;
 }
-#reef-trip #cancel-trip,
-#reef-trip #leave-table {
+#reef-trip #cancel-trip {
   background: var(--paper);
 }
 .gauges,
@@ -139,35 +137,6 @@
   outline: 4px solid #6333af;
   outline-offset: 4px;
 }
-#reef-trip:has(.supper) {
-  background: linear-gradient(#6568a0, #fea6a3 60%, #ffce86 60%);
-}
-.supper {
-  width: 31em;
-}
-.order svg {
-  width: 3.2em;
-  height: 4em;
-}
-.order p {
-  background: var(--yellow);
-  border-radius: 12px;
-  padding: 0.3em 0.75em;
-  margin: 0;
-}
-.recipes {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.55em;
-  margin: 0.65em 0;
-}
-.recipes small {
-  display: block;
-  font-size: max(14px, 0.85em);
-}
-#reef-trip .recipes button {
-  background: var(--mint);
-}
 @media (max-height: 450px) {
   .trip-paper {
     padding: 0.5em;
@@ -182,31 +151,5 @@
 @media (orientation: portrait) {
   #reef-trip .supplies {
     flex-wrap: wrap;
-  }
-  #reef-trip .recipes button {
-    padding: 0.25em;
-  }
-}
-.recipes:has(#omelette) {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-.recipes #omelette {
-  grid-column: span 2;
-}
-.recipes #omelette:only-child {
-  grid-column: 1/-1;
-  justify-self: center;
-  min-width: 55%;
-}
-#reef-trip #omelette {
-  background: var(--yellow);
-}
-@media (max-height: 450px) {
-  #reef-trip .recipes:has(#omelette) button {
-    padding-inline: 0;
-  }
-  .supper .supplies {
-    font-size: 14px;
-    gap: 0.25em;
   }
 }
