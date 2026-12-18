@@ -708,6 +708,7 @@ export const FISH_SIZE: Readonly<Record<FishId, number>> = {
   angler: 0.85,
   jelly: 0.85,
   squid: 0.85,
+  catty: 0.85,
   chomper: 0.85,
   eel: 0.9,
   barracuda: 0.9,

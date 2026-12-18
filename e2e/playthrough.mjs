@@ -4270,6 +4270,7 @@ async function deepSea(browser, url) {
   for (const [id, share, price] of [
     ['jelly', 0, 6],
     ['squid', 0.6, 8],
+    ['catty', 0.5, 10],
     ['chomper', 0.95, 12],
   ]) {
     await p.walkTo('edge');
