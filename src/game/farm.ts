@@ -1,5 +1,5 @@
 import { ingredients, validHaul, type Ingredient } from './dive';
-import { newKitten, type Kitten } from './house';
+import { kittenAtDawn, newKitten, type Kitten } from './house';
 
 export const petNames = {
   queen: 'Queen Fish',
@@ -271,7 +271,7 @@ export function sleep(farm: Farm, random: () => number): Farm {
     ...unpack(farm),
     day: farm.day + 1,
     insideHouse: false,
-    kitten: { ...farm.kitten, played: [] },
+    kitten: kittenAtDawn(farm.kitten),
     laid: farm.laid + farm.layIn.filter((days) => days === 1).length,
     layIn: farm.layIn.map((days) => (days === 1 ? layingInterval(random) : days - 1)),
     apples: farm.owned.includes('tree') ? APPLES : 0,

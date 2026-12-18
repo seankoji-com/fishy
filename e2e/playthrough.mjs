@@ -4477,9 +4477,22 @@ async function diveAndCook(browser, url) {
   check(await fits(), 'trip preview fits a landscape phone');
   await p.shot('plan');
   await p.click('#start-trip');
-  await p.click('[data-site="0"]');
-  await p.play(2600);
-  await p.click('[data-site="2"]');
+  async function swim(key, ms) {
+    await page.keyboard.down(key);
+    await p.play(ms);
+    await page.keyboard.up(key);
+  }
+  await swim('ArrowLeft', 2865);
+  await swim('ArrowDown', 615);
+  check(
+    (await page.textContent('#dive-bag')).includes('0/6'),
+    'swimming alone leaves the catch in the reef',
+  );
+  await page.keyboard.press('Space');
+  check((await page.textContent('#dive-bag')).includes('1/6'), 'Space scoops the kelp');
+  await p.play(150);
+  await p.shot('scoop');
+  await page.keyboard.down('ArrowRight');
   await p.play(1000);
   check(await fits(), 'the dive controls fit a landscape phone');
   await p.shot('swim');
@@ -4489,8 +4502,12 @@ async function diveAndCook(browser, url) {
   await p.game('hide', false);
   await p.play(10);
   check((await page.locator('#air').textContent()) === air, 'a hidden tab uses no air');
-  await p.play(1400);
+  await page.keyboard.up('ArrowRight');
+  await swim('ArrowRight', 500);
+  await swim('ArrowDown', 1350);
+  await p.click('#net');
   await p.click('#surface');
+  await p.click('#sprint');
   await p.play(2400);
   await page.reload();
   await p.play(1800);
@@ -4516,15 +4533,22 @@ async function diveAndCook(browser, url) {
   await p.play(1800);
   await p.click('#outing');
   await p.click('#start-trip');
-  await p.click('[data-site="4"]');
-  await p.play(18000);
+  await p.down('[data-swim="ArrowLeft"]');
+  await p.play(4065);
+  await p.up();
+  await p.down('[data-swim="ArrowDown"]');
+  await p.play(3090);
+  await p.up();
+  await p.click('#net');
+  check((await page.textContent('#dive-bag')).includes('1/6'), 'a netted prawn is at risk');
+  await p.play(12500);
   check(
-    (await page.locator('#farm-news').textContent()).includes('Rescued! Dinner · prawn'),
-    'tomorrow brings fresh air and rescue saves the first catch',
+    (await page.locator('#farm-news').textContent()).includes('Rescued! You dropped everything.'),
+    'tomorrow brings fresh air and rescue loses the entire haul',
   );
   const farm = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).farm, SAVE_KEY);
   check(
-    farm.fridge.includes('kelp') && farm.fridge.includes('scallop') && farm.haul.includes('prawn'),
+    farm.fridge.includes('kelp') && farm.fridge.includes('scallop') && farm.haul.length === 0,
     'the new dive leaves yesterday’s ingredients in the fridge',
   );
   check(errors.length === 0, 'no dive or dinner errors');
@@ -4661,6 +4685,7 @@ async function breedingCentre(browser, url, viewport) {
   );
   await p.click('#market-back');
   await p.click('#portal');
+  await p.play(2100);
   await p.play(400);
   check(
     (await page.locator('#farm-title').textContent()) === 'Fish breeding centre' &&
@@ -4702,6 +4727,7 @@ async function breedingCentre(browser, url, viewport) {
   );
   await p.click('#market-back');
   await p.click('#home-portal');
+  await p.play(2100);
   await p.play(400);
   check(
     (await page.locator('#farm-title').textContent()).includes('Good night'),
@@ -4712,6 +4738,7 @@ async function breedingCentre(browser, url, viewport) {
   // By keyboard: Enter on the portal, and the arrows walk in the centre at once.
   await page.locator('#portal').focus();
   await page.keyboard.press('Enter');
+  await p.play(2100);
   await p.play(400);
   const catX = async () =>
     Number(
@@ -4765,6 +4792,7 @@ async function breedingCentre(browser, url, viewport) {
 
 async function enterHouse(page, p) {
   await p.click('#front-door');
+  await p.play(2100);
   await p.play(50);
   if (await page.locator('#meeting').isVisible()) {
     await page.locator('#kitten-name').fill('Pepper');
@@ -4776,6 +4804,7 @@ async function enterHouse(page, p) {
 async function sleepIndoors(page, p) {
   await enterHouse(page, p);
   await p.click('#room-bed');
+  await p.play(2100);
 }
 
 async function kittenGames(browser, url, viewport) {
@@ -4805,12 +4834,14 @@ async function kittenGames(browser, url, viewport) {
     label + ' mirror explains missing coil',
   );
   await p.click('#cuddle');
+  await p.play(2100);
   check(
     (await hearts(0)) && (await page.locator('#wardrobe').isHidden()),
     label + ' a cuddle is free and leaves the mirror',
   );
   for (let round = 0; round < 2; round++) {
     await p.click('#drawers');
+    await p.play(2100);
     check(
       (await fits()) && (await page.getAttribute('#wand', 'aria-disabled')) === 'true',
       label + ' toy choices fit and wand waits for meals',
@@ -4834,6 +4865,7 @@ async function kittenGames(browser, url, viewport) {
     }
   }
   await p.click('#drawers');
+  await p.play(2100);
   await p.click('#plush');
   await p.click('[data-tile="1"]');
   check(await hearts(1), label + ' an unmarked tile earns no heart');
@@ -4849,11 +4881,13 @@ async function kittenGames(browser, url, viewport) {
     const save = JSON.parse(localStorage.getItem(key));
     Object.assign(save.farm, { day: 6, remainingMs: 0, meals: 10 });
     save.farm.kitten.hearts = 9;
+    save.basket.minnow = 1;
     localStorage.setItem(key, JSON.stringify(save));
   }, SAVE_KEY);
   await page.reload();
   await p.play(100);
   await p.click('#drawers');
+  await p.play(2100);
   await p.click('#wand');
   await p.play(400);
   await p.game('hide', true);
@@ -4868,7 +4902,42 @@ async function kittenGames(browser, url, viewport) {
     (await hearts(10)) && (await page.getAttribute('[data-kitten]', 'data-pose')) === 'wand',
     label + ' tenth meal opens wand and a timed pounce earns shoulder ride',
   );
+  const beforeDinner = await page.evaluate((key) => {
+    const original = localStorage.getItem(key);
+    const hungry = JSON.parse(original);
+    hungry.basket.minnow = 0;
+    localStorage.setItem(key, JSON.stringify(hungry));
+    return original;
+  }, SAVE_KEY);
+  await page.reload();
+  await p.play(100);
+  check(
+    (await page.getAttribute('[data-kitten]', 'data-pose')) === 'sad' &&
+      (await page.getAttribute('#feed-kitty', 'aria-disabled')) === 'true',
+    label + ' empty bucket leaves the kitten sad',
+  );
+  await p.shot('hungry');
   await p.click('#room-bed');
+  await p.play(2100);
+  check(
+    (await page.locator('#house').isHidden()) &&
+      (await page.evaluate(
+        (key) => JSON.parse(localStorage.getItem(key)).farm.kitten.hearts === 5,
+        SAVE_KEY,
+      )),
+    label + ' hunger skips snuggles and costs five hearts',
+  );
+  await page.evaluate(([key, save]) => localStorage.setItem(key, save), [SAVE_KEY, beforeDinner]);
+  await page.reload();
+  await p.play(100);
+  await p.click('#feed-kitty');
+  await p.play(1100);
+  check(
+    (await page.getAttribute('#feed-kitty', 'aria-disabled')) === 'true',
+    label + ' feeds one fish',
+  );
+  await p.click('#room-bed');
+  await p.play(2100);
   await p.play(100);
   await p.shot('snuggles');
   check(
@@ -4876,6 +4945,7 @@ async function kittenGames(browser, url, viewport) {
     label + ' ten hearts gives bedtime snuggles',
   );
   await p.click('#room-bed');
+  await p.play(2100);
   await p.play(1000);
   await page.keyboard.press('Space');
   await p.play(100);
@@ -4890,6 +4960,7 @@ async function kittenGames(browser, url, viewport) {
     };
   });
   await p.click('#drawers');
+  await p.play(2100);
   await p.click('#plush');
   await p.click('[data-star=true]');
   await p.play(1200);
@@ -4949,6 +5020,7 @@ async function deepSea(browser, url) {
   await p.play(100);
   await p.shot('scuba-at-home');
   await p.click('#back-yard');
+  await p.play(2100);
   // Escape starts the walk to the pier; a second Escape, which the browser
   // always lets close the dialog, still lands the cat on the dock.
   await page.keyboard.press('Escape');

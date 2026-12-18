@@ -67,7 +67,7 @@ Buy a row of four garden beds for 6 coins. A second row costs another 6. Select 
 
 Open **Upgrades** to buy more space for rare fish. The bowl holds one fish, the garden pond holds two (12 coins), and the large pond holds six (28 more coins). Older saves get enough room for every fish you already have.
 
-Buy the diving suit for 24 coins to **Dive the reef** once a day. Tap ingredients to swim to them. Save air for the return trip. If you run out or reload underwater, you keep only the first catch. The Longer Rod adds six seconds of air and the Fish Stall adds a fourth bag slot.
+Buy the diving suit for 24 coins to **Dive the reef** once a day. Hold the arrow keys or the on-screen arrows to swim. Line up the net with an ingredient. Press **Space** or tap **Net** when Bloop gets close. The Return button shows how long it takes to reach the boat. You can collect all six, but if you run out of air or reload underwater, you lose the whole haul. Tap **Sprint** during a swim to double your speed for two seconds or for the rest of the return trip. The Fish Stall gives you a second sprint and the Longer Rod adds six seconds of air.
 
 At night, sell your haul for one coin per catch. Once you own the suit, you can buy Westont for 36 coins. Your dive ingredients then keep overnight, even if you skip dinner. The day's special pays two extra coins.
 
@@ -77,13 +77,13 @@ Buy the house and catch two ordinary fish at a spot to attract rare visitors the
 
 Follow the yard sign at night. Bring enough food for two on opening night. Two minnows will do. Go inside and open the doors for 90 seconds of service. Use the arrows to walk and Space to work, or tap a station or guest to walk there and help them.
 
-Seat a party at the desk, ask each guest for their order, then visit the kitchen. Take the plate back to the marked guest. Soy sauce earns one extra coin. Hand takeaway orders over at the desk for 20 extra coins. When you sell out, close at the desk. When the bell rings, any unused food goes back into storage.
+Seat a party at the desk, ask each guest for their order, then visit the kitchen. Carry the plate to the marked guest. Once everyone at the table has finished, tap the dirty dishes to clear them before seating another party. Soy sauce earns one extra coin. Hand takeaway orders over at the desk for 20 extra coins. When you sell out, close at the desk. When the bell rings, any unused food goes back into storage.
 
-After your first shift you can buy and move tables, hire Moomoo for reception or hire Squirlez to wait tables. Bloop still cooks and hands over takeaway bags.
+After your first shift you can buy and move tables, hire Moomoo for reception or hire Squirlez to wait tables. Squirlez collects plates from the kitchen, serves guests and clears their dishes. Bloop still cooks and hands over takeaway bags.
 
 ## Back home
 
-Step through the house door. Change into scuba gear at the mirror once you have the Abyssal Coil. Name the kitten, cuddle it and try the toys in the drawers. Each game earns one heart the first time you finish it each day. Catch a Buttonfish for the plush toy and serve ten meals for the feather wand.
+Step through the house door. Change into scuba gear at the mirror once you have the Abyssal Coil. Keep one fish in the bucket each day and choose **Feed** in the house. Bloop uses the cheapest fish first. A hungry kitten skips bedtime snuggles and loses up to five friendship hearts overnight. Name the kitten, cuddle it and try the toys in the drawers. Each game earns one heart the first time you finish it each day. Catch a Buttonfish for the plush toy and serve ten meals for the feather wand.
 
 ## Grow the reef
 

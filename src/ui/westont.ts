@@ -1,11 +1,24 @@
 import './westont.css';
-import { advanceDinner, dinnerAction, type DinnerAction } from '../game/dinner';
+import {
+  guestPosition,
+  tripMs,
+  advanceDinner,
+  dinnerAction,
+  type DinnerAction,
+} from '../game/dinner';
 import { unpack } from '../game/farm';
 import type { GameState } from '../game/rules';
 import { aisle, diningFloor, distance, follow } from '../game/aisles';
-import { standAt, steerYard, yardAt, type Heading, type YardPoint } from '../game/yard';
+import {
+  YARD_RUN_SPEED,
+  standAt,
+  steerYard,
+  yardAt,
+  type Heading,
+  type YardPoint,
+} from '../game/yard';
 import { drawKitty } from './homestead';
-import { interior, outside, table } from './westont-art';
+import { squirrel, interior, outside, table } from './westont-art';
 import { serviceView, menuBoard, furnitureBoard, plateArt, queueLooks } from './service';
 
 export interface Station {
@@ -49,7 +62,7 @@ export function createWestont(
   let last = 0;
   let walk = standAt({ x: 0, y: 0 });
   let facing: 1 | -1 = 1;
-  let route: { steps: YardPoint[]; station: Station } | null = null;
+  let route: { steps: YardPoint[]; station: Station; walkOnly?: boolean } | null = null;
   let targets: Station[] = [];
   let paused = false;
   let selected: number | null = null;
@@ -60,6 +73,76 @@ export function createWestont(
   let view: ReturnType<typeof serviceView>;
   let holdMessage = '';
   let lastX = 0;
+  const server = find('[data-server]');
+  let serverKey = '';
+  let legs: ReturnType<typeof leg>[] = [];
+  function leg(from: YardPoint, to: YardPoint) {
+    const steps = aisle(ground(), from, to);
+    const length = steps.reduce((n, p, i) => n + distance(steps[i - 1] ?? from, p), 0);
+    return (fraction: number) => follow(from, steps, (fraction * length * 1000) / YARD_RUN_SPEED);
+  }
+  const arrivals = new Map<
+    number,
+    { start: number; path: ReturnType<typeof leg>; end: YardPoint }
+  >();
+  function seatGuests(game: GameState, now: number) {
+    const d = game.dinner;
+    const elapsed = d.remainingMs - (now - last);
+    for (const [id, { start, path, end }] of arrivals) {
+      const element = dialog.querySelector(`[data-guest="${id}"]`);
+      const progress = Math.max(0, (start - elapsed) / 1150);
+      if (!element || progress >= 1) {
+        element?.removeAttribute('transform');
+        arrivals.delete(id);
+        continue;
+      }
+      const at = path(progress);
+      element.setAttribute('transform', `translate(${at.x - end.x} ${at.y - end.y})`);
+    }
+  }
+  function drawServer(game: GameState, now: number) {
+    const d = game.dinner;
+    if (!d.squirlez || d.status === 'closed') {
+      server.innerHTML = '';
+      serverKey = '';
+      return;
+    }
+    const j = d.trip;
+    const g = d.guests.find((g) => g.id === j?.id);
+    const source =
+      j?.kind === 'plate' ? { x: 340, y: 105 } : j?.kind === 'sauce' ? { x: 476, y: 105 } : null;
+    const key = JSON.stringify([d.server, j, d.tables]);
+    if (serverKey !== key) {
+      serverKey = key;
+      legs = [];
+      if (g) {
+        const { x, y } = guestPosition(d, g);
+        if (source) legs.push(leg(d.server, source));
+        legs.push(leg(source ?? d.server, { x, y: y + 34 }));
+      }
+      server.innerHTML =
+        squirrel(0, 0) +
+        '<g data-load transform="translate(17 -20)">' +
+        plateArt(source && g ? (j?.kind === 'sauce' ? 'Soy sauce' : g.portion.name) : '') +
+        '</g>';
+    }
+    const progress = j
+      ? Math.min(1, Math.max(0, (j.start - d.remainingMs + now - last) / tripMs(j)))
+      : 0;
+    const carrying = source && progress >= 0.5;
+    const at = source
+      ? legs[carrying ? 1 : 0]!(progress * 2 - (carrying ? 1 : 0))
+      : (legs[0]?.(progress) ?? d.server);
+    server.setAttribute('transform', `translate(${at.x} ${at.y})`);
+    find('[data-load]').setAttribute(
+      'transform',
+      carrying
+        ? 'translate(17 -20)'
+        : source
+          ? `translate(${source.x - at.x} ${source.y - at.y - 20})`
+          : '',
+    );
+  }
 
   function position(now: number) {
     return route ? follow(walk.from, route.steps, now - walk.since) : yardAt(ground(), walk, now);
@@ -126,21 +209,34 @@ export function createWestont(
     commit({ ...game, farm: unpack(game.farm), westont: 'path' });
     open();
   }
-  function open() {
+  function open(fromDoor = false) {
     const game = read();
     last = Math.floor(time());
     keys.clear();
     route = null;
+    arrivals.clear();
+    snapshot = undefined;
     current = undefined;
     paused = false;
     selected = null;
     layout = displayed = holdMessage = '';
-    walk = standAt(game.westont === 'room' ? { x: 85, y: 311 } : { x: 245, y: 307 }, last);
+    walk = standAt(
+      game.westont === 'room'
+        ? { x: 85, y: 311 }
+        : fromDoor
+          ? { x: 229, y: 305 }
+          : { x: 71, y: 309 },
+      last,
+    );
     lastX = walk.from.x;
     facing = 1;
     if (!dialog.open) dialog.showModal();
     dismiss();
     draw(last, true);
+    if (game.westont === 'path' && !fromDoor) {
+      const station = targets.find((t) => t.action === 'door')!;
+      route = { steps: [station.at], station, walkOnly: true };
+    }
     if (game.dinner.status === 'open') pause();
   }
   function advance(now: number, force = false) {
@@ -176,7 +272,7 @@ export function createWestont(
       return;
     } else if (target.action === 'door' || target.action === 'exit') {
       commit({ ...game, westont: target.action === 'exit' ? 'path' : 'room' });
-      open();
+      open(target.action === 'exit');
       return;
     } else if (target.action === 'open') {
       perform({ kind: 'open' });
@@ -224,6 +320,20 @@ export function createWestont(
         : outside(queueLooks(game));
     }
     if (snapshot !== game) {
+      if (snapshot?.dinner.status === 'open' && d.status === 'open') {
+        for (const g of d.guests) {
+          if (g.id < snapshot.dinner.nextId) continue;
+          const end = g.table === null ? { x: 130, y: 303 } : guestPosition(d, g);
+          const start = { x: 27 + 44 * g.chair, y: 139 };
+          const path = leg(start, { x: end.x, y: end.y + 30 });
+          arrivals.set(g.id, {
+            start: d.remainingMs,
+            end,
+            path: (t) =>
+              t < 0.85 ? path(t / 0.85) : { x: end.x, y: end.y + (30 * (1 - t)) / 0.15 },
+          });
+        }
+      }
       snapshot = game;
       view = serviceView(game);
     }
@@ -266,12 +376,16 @@ export function createWestont(
         else focus();
       }
     }
+    seatGuests(game, now);
+    drawServer(game, now);
     const at = position(now);
     if (route && at === route.steps.at(-1)) {
-      const { station } = route;
+      const { station, walkOnly } = route;
       stop(now);
-      arrive(station);
-      return;
+      if (!walkOnly) {
+        arrive(station);
+        return;
+      }
     }
     if (at.x !== lastX) facing = at.x > lastX ? 1 : -1;
     lastX = at.x;
@@ -295,7 +409,11 @@ export function createWestont(
       if (b.getAttribute('aria-current') !== String(active))
         b.setAttribute('aria-current', String(active));
     }
-    const text = route ? 'Walking · ' + route.station.label : holdMessage || view.message;
+    const text = route?.walkOnly
+      ? 'Walking to Westont'
+      : route
+        ? 'Walking · ' + route.station.label
+        : holdMessage || view.message;
     if (note.textContent !== text) note.textContent = text;
     const label = current?.label ?? 'Move closer';
     if (use.textContent !== label) use.textContent = label;
@@ -340,9 +458,16 @@ export function createWestont(
     }
     if (table !== undefined) selected = selected === Number(table) ? null : Number(table);
     if (action) {
-      perform(JSON.parse(action) as DinnerAction);
+      const edit = JSON.parse(action) as DinnerAction;
+      if (
+        'at' in edit &&
+        Math.hypot((walk.from.x - edit.at.x) / 55, (walk.from.y - edit.at.y) / 27) < 1
+      ) {
+        panel.querySelector('[role=status]')!.textContent = 'Walk clear of that spot first.';
+        return;
+      }
+      perform(edit);
       selected = null;
-      walk = standAt({ x: 85, y: 311 }, time());
     }
     showPanel(furnitureBoard(read(), selected, holdMessage));
   };

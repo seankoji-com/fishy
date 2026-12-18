@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { newFarm, sleep } from './farm';
 import {
+  canSnuggle,
   featherTile,
   finishPlay,
   lockedToy,
@@ -11,7 +12,7 @@ import {
   toys,
   type Play,
 } from './house';
-import { initialState } from './rules';
+import { feedKitten, initialState } from './rules';
 import { fromSave, toSave } from './save';
 
 const k = nameKitten(newKitten(), ' Pickle ');
@@ -58,7 +59,7 @@ describe('the kitten', () => {
     ).toEqual({ toy: 'plush', target: 0 });
     const afternoon = finishPlay(first, 'plush');
     expect(afternoon.hearts).toBe(2);
-    const farm = { ...restored.farm, kitten: afternoon };
+    const farm = { ...restored.farm, kitten: { ...afternoon, fed: true } };
     expect(sleep(farm, dice)).toBe(farm);
     const morning = sleep({ ...farm, remainingMs: 0 }, dice);
     expect(morning).toMatchObject({
@@ -68,6 +69,34 @@ describe('the kitten', () => {
     expect(finishPlay(morning.kitten, 'plush').hearts).toBe(toys.plush.hearts);
   });
 
+  it('feeds once from the bucket, saves the meal and resets it at dawn', () => {
+    const state = {
+      ...home,
+      basket: { minnow: 2, buttonfish: 0 },
+      farm: { ...home.farm, kitten: { ...k, hearts: 10 } },
+    };
+    const fed = feedKitten(state);
+    expect(fed.basket.minnow).toBe(1);
+    expect(feedKitten(fed)).toBe(fed);
+    const restored = fromSave(toSave(fed))!;
+    expect(canSnuggle(restored.farm.kitten)).toBe(true);
+    const morning = sleep({ ...restored.farm, remainingMs: 0 }, dice);
+    expect(morning.kitten).toMatchObject({ hearts: 10, fed: false });
+    expect(
+      fromSave({ ...toSave(fed), v: 16, farm: { ...fed.farm, kitten: { ...k, fed: undefined } } })
+        ?.farm.kitten.fed,
+    ).toBe(false);
+  });
+  it('skips snuggles and loses up to five hearts just once on a hungry night', () => {
+    expect(feedKitten(home)).toBe(home);
+    for (const hearts of [2, 15]) {
+      const kitten = { ...k, hearts };
+      expect(canSnuggle(kitten)).toBe(false);
+      const morning = sleep({ ...home.farm, kitten, remainingMs: 0 }, dice);
+      expect(morning.kitten.hearts).toBe(Math.max(0, hearts - 5));
+      expect(sleep(morning, dice)).toBe(morning);
+    }
+  });
   it('rejects missing or invalid meal counts on current saves', () => {
     const save = toSave(home);
     for (const meals of [undefined, -1, 1.5, null]) {

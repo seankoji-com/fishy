@@ -60,6 +60,13 @@ const progress: GameState = {
 };
 
 describe('saving', () => {
+  it('starts the waiter by the kitchen on a version 15 save', () => {
+    const save = toSave(progress);
+    expect(
+      fromSave({ ...save, v: 15, dinner: { ...save.dinner, server: undefined, trip: undefined } })
+        ?.dinner,
+    ).toEqual(progress.dinner);
+  });
   it('gives old saves an empty fridge, then saves the Westont path and ingredients together', () => {
     const old = {
       ...toSave(progress),
