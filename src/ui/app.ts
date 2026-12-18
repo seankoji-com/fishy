@@ -5,7 +5,7 @@
  * reel, Put in bucket, Sell). `update` is safe to call every frame; it only
  * touches the DOM where something has changed.
  */
-import { THING_NAME, TENSION_WARNING, type Hint } from '../game/hints';
+import { NIGHT_HINT, THING_NAME, TENSION_WARNING, type Hint } from '../game/hints';
 import { crops, sideDish } from '../game/farm';
 import {
   FIGHT_START,
@@ -22,6 +22,7 @@ import {
   canWalk,
   owns,
   shownAction,
+  timeLeft,
   type FishId,
   type GameState,
   type PlaceId,
@@ -58,7 +59,7 @@ export interface AppHandlers {
    * An arrow is held: walk that way, running if Shift is down. Null: the last
    * arrow came up, so stop.
    */
-  walk(direction: Direction | null, run: boolean): void;
+  walk(direction: Direction | null, run: boolean, fresh: boolean): void;
   /** Shift went down or came up while the cat may be walking. */
   run(on: boolean): void;
   explainBlockedWalk(): void;
@@ -380,15 +381,15 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     // Shift held to run must not also cast when it comes up.
     charging = null;
     walkHolds.begin(source, direction);
-    handlers.walk(direction, running);
+    handlers.walk(direction, running, true);
   }
 
   function walkUp(source: string): void {
-    if (walkHolds.end(source)) handlers.walk(walkHolds.direction(), running);
+    if (walkHolds.end(source)) handlers.walk(walkHolds.direction(), running, false);
   }
 
   function walkLetGo(matches: (source: string) => boolean = () => true): void {
-    if (walkHolds.endWhere(matches)) handlers.walk(walkHolds.direction(), running);
+    if (walkHolds.endWhere(matches)) handlers.walk(walkHolds.direction(), running, false);
   }
 
   function setRun(on: boolean): void {
@@ -731,7 +732,15 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       const fight = fightView(state, now, calm);
       const visitor = visitorView(state, now, calm);
       scene.update(view);
-      scene.frame(view, { visitor, cast: castProgress(state, now, calm), fight, now, calm });
+      const daylight = timeLeft(state, now);
+      scene.frame(view, {
+        daylight,
+        visitor,
+        cast: castProgress(state, now, calm),
+        fight,
+        now,
+        calm,
+      });
       setAttr('scene', sceneArt, 'aria-label', describeScene(view, visitor));
       setAttr('scene', sceneArt, 'data-line', view.line);
       setAttr('scene', sceneArt, 'data-visitor', visitor?.kind ?? 'none');
@@ -788,6 +797,12 @@ export function createApp(root: Document, handlers: AppHandlers): App {
             : actionLabel(shown),
       );
       setDisabled('action', action, !shown.ready);
+      setAttr(
+        'action',
+        action,
+        'aria-description',
+        !daylight && (shown.kind === 'cast' || shown.kind === 'sell') ? NIGHT_HINT : '',
+      );
       setAttr('action', action, 'data-held', String(fight?.holding ?? false));
       setAttr('action', action, 'data-pull', String(fight?.pulling ?? false));
 
@@ -802,11 +817,13 @@ export function createApp(root: Document, handlers: AppHandlers): App {
           key,
           button,
           'aria-label',
-          able
-            ? `Walk ${towards}`
-            : busy
-              ? `Walk ${towards}. Finish this cast first.`
-              : `Walk ${towards}. The dock ends here.`,
+          direction < 0 && view.place === 'stall' && able
+            ? 'Walk home'
+            : able
+              ? `Walk ${towards}`
+              : busy
+                ? `Walk ${towards}. Finish this cast first.`
+                : `Walk ${towards}. The dock ends here.`,
         );
       }
       for (const place of PLACES) {

@@ -13,6 +13,7 @@ import {
   fightAt,
   servable,
   standingAt,
+  timeLeft,
   visitorAt,
   type GameState,
   type MissReason,
@@ -37,6 +38,7 @@ export type HintId =
   | 'customer'
   | 'serve'
   | 'stall'
+  | 'home'
   | 'walk'
   | 'cast';
 
@@ -89,6 +91,8 @@ export function missText(outcome: Extract<Outcome, { kind: 'missed' }>): string 
   return MISS_TEXT[outcome.why];
 }
 
+export const NIGHT_HINT = "It's night. Walk home to rest.";
+
 export function hintFor(state: GameState, now: number, touch = false): Hint {
   const last = state.lastOutcome;
   const missed = last?.kind === 'missed' && now - last.at < MISS_NOTICE_MS ? last : null;
@@ -121,6 +125,9 @@ export function hintFor(state: GameState, now: number, touch = false): Hint {
   }
 
   const place = standingAt(state);
+  if (state.walk?.home) return { id: 'home', text: 'Walking home…' };
+  if (!timeLeft(state, now))
+    return { id: 'home', text: place === 'stall' ? 'Walk home · press ← again' : NIGHT_HINT };
 
   if (last?.kind === 'caught' && last.cane && now - last.at < CATCH_NOTICE_MS && place === 'edge')
     return { id: 'caught', text: 'A giant candy cane too!' };

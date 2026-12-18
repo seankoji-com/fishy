@@ -34,6 +34,7 @@ import {
   setRunning,
   shownAction,
   standingAt,
+  startShift,
   stow,
   tick,
   walkEnd,
@@ -120,9 +121,10 @@ describe('walking the dock', () => {
     expect(there.x).toBe(0);
     expect(standingAt(there)).toBe('stall');
     expect(there.facing).toBe(-1);
-    // There is no further to go that way.
-    expect(canWalk(there, -1, 3000)).toBe(false);
-    expect(walkStart(there, -1, 3000)).toBe(there);
+    // At the trailhead a new press can take the cat home.
+    const shift = startShift(there, 3000);
+    expect(canWalk(shift, -1, 3000)).toBe(true);
+    expect(walkStart(shift, -1, 3000).onPier).toBe(false);
     expect(canWalk(there, 1, 3000)).toBe(true);
   });
 
@@ -261,11 +263,7 @@ describe('carrying a catch to the bucket', () => {
 
     const atStall = goTo(state, 'stall', now);
     expect(stow(atStall.state, atStall.now)).toBe(atStall.state);
-    expect(shownAction(atStall.state, atStall.now)).toEqual({
-      kind: 'go',
-      ready: false,
-      to: 'bucket',
-    });
+    expect(shownAction(atStall.state, atStall.now)).toEqual({ kind: 'sell', ready: false });
   });
 
   it('"Put in bucket" at the bucket adds the fish to the stock', () => {

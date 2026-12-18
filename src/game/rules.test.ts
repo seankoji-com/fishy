@@ -55,6 +55,14 @@ import {
   pickApple,
   improve,
   startShift,
+  walkHome,
+  walkStart,
+  walkEnd,
+  walkTo,
+  WALK_SPEED,
+  timeLeft,
+  catX,
+  canWalk,
   canBuy,
   canCast,
   canFill,
@@ -110,6 +118,127 @@ import {
 } from './test-helpers';
 
 const CAST: ShownAction = { kind: 'cast', ready: true };
+describe('sunset and the walk home', () => {
+  const shift = startShift(initialState(), 0);
+  const held = {
+    ...shift,
+    carrying: { fish: 'minnow' as const, sizeCm: 6 },
+    caught: { minnow: 1, buttonfish: 0 },
+  };
+  const crossing = DAY_MS - 500;
+  const casting = cast(shift, crossing, low);
+  const biting = cast(shift, DAY_MS - 2000, low);
+  const fighting = holdStart(hook(biting, crossing, low), crossing);
+
+  it('closes the queue and unhooked casts at zero, never the pier', () => {
+    expect(tick(biting, DAY_MS - 1).phase.kind).toBe('biting');
+    expect(hook(biting, DAY_MS, low).phase.kind).toBe('idle');
+    expect(cast(shift, DAY_MS, low).phase.kind).toBe('idle');
+    const due = { ...shift, crowd: { ...shift.crowd, nextAt: DAY_MS } };
+    expect(tick(due, DAY_MS).crowd).toMatchObject({ nextId: 1, nextAt: null, left: [] });
+    const night = tick(casting, DAY_MS);
+    expect(night.crowd.left.map((each) => each.served)).toEqual([false, false]);
+    expect(night.crowd.queue).toEqual([]);
+    expect(night.phase.kind).toBe('idle');
+    expect(night.onPier).toBe(true);
+    expect(tick(night, DAY_MS + 60000)).toBe(night);
+  });
+
+  it('gives the same night in small steps and one late frame', () => {
+    expect(tick(fighting, DAY_MS).phase.kind).toBe('fighting');
+    expect(tick(fighting, DAY_MS + 60000).carrying?.fish).toBe('minnow');
+    for (const start of [
+      shift,
+      casting,
+      biting,
+      fighting,
+      held,
+      walkStart(held, -1, crossing),
+      walkHome(held, crossing),
+    ]) {
+      let stepped = start;
+      for (let at = crossing; at <= DAY_MS + 5000; at += 10) stepped = tick(stepped, at);
+      expect(tick(start, DAY_MS + 60000)).toEqual(stepped);
+    }
+  });
+
+  it('completes a requested walk through sunset, but leaves an ordinary walker on the pier', () => {
+    const going = tick(walkHome(held, crossing), DAY_MS);
+    expect(going).toMatchObject({
+      onPier: true,
+      carrying: held.carrying,
+      walk: { home: true },
+      farm: { remainingMs: 0 },
+    });
+    expect(tick(going, DAY_MS + 2000)).toMatchObject({
+      onPier: false,
+      carrying: null,
+      basket: { minnow: 1 },
+      farm: { remainingMs: 0 },
+    });
+    const ordinary = tick(walkTo(held, 'stall', crossing), DAY_MS + 2000);
+    expect(ordinary).toMatchObject({ onPier: true, carrying: held.carrying, x: PLACE_X.stall });
+  });
+
+  it('reload ends a night fight without awarding a catch or opening another day', () => {
+    const saved = toSave(tick(fighting, DAY_MS));
+    const restored = startShift(fromSave(saved)!, 0);
+    expect(restored).toMatchObject({
+      onPier: true,
+      phase: { kind: 'idle' },
+      carrying: null,
+      caught: { minnow: 0 },
+      farm: { remainingMs: 0 },
+    });
+    expect(shownAction(restored, 0)).toEqual({ kind: 'cast', ready: false });
+  });
+
+  it('lets the cat walk a minute later and requires a fresh press at the stall', () => {
+    const now = DAY_MS + 60000;
+    const atStall = tick(walkStart(held, -1, now), now + 3000);
+    expect(atStall.onPier).toBe(true);
+    expect(canWalk(atStall, -1, now + 3000)).toBe(true);
+    expect(shownAction(atStall, now + 3000)).toEqual({ kind: 'sell', ready: false });
+    expect(walkStart(atStall, -1, now + 3000, false, false)).toBe(atStall);
+    const back = tick(walkStart(atStall, 1, now + 3000), now + 6000);
+    expect(back.x).toBe(PLACE_X.edge);
+    const tapped = tick(walkTo(back, 'stall', now + 6000), now + 9000);
+    expect(tapped).toMatchObject({ onPier: true, carrying: held.carrying });
+    const home = walkStart(tapped, -1, now + 9000);
+    expect(home).toMatchObject({
+      onPier: false,
+      carrying: null,
+      basket: { minnow: 1 },
+      dayEndsAt: null,
+    });
+    expect(walkHome(home, now + 10000)).toBe(home);
+  });
+
+  it('charges until arrival or cancellation and rejects requests with a line out', () => {
+    expect(walkHome(casting, crossing)).toBe(casting);
+    expect(walkHome(fighting, crossing)).toBe(fighting);
+    const going = walkHome(held, 100);
+    expect(walkEnd(going, 200)).toBe(going);
+    const home = tick(going, DAY_MS + 1);
+    expect(home.onPier).toBe(false);
+    expect(timeLeft(home, DAY_MS + 1)).toBe(
+      Math.ceil(DAY_MS - 100 - (PLACE_X.edge * 1000) / WALK_SPEED),
+    );
+    const reversed = walkStart(going, 1, 1100);
+    expect(catX(reversed, 1100)).toBe(PLACE_X.edge - WALK_SPEED);
+    for (const stopped of [
+      reversed,
+      walkTo(going, 'stall', 1100),
+      press(going, shownAction(going, 1100), 1100, low),
+    ]) {
+      expect(tick(stopped, 5000)).toMatchObject({
+        onPier: true,
+        farm: { remainingMs: DAY_MS - 5000 },
+      });
+    }
+  });
+});
+
 describe('Timed days and home upgrades', () => {
   it('serves past six up to the deadline and starts fresh after a quiet day', () => {
     const base = initialState();
@@ -131,8 +260,8 @@ describe('Timed days and home upgrades', () => {
     expect(fromSave(toSave(seventh))?.farm.sales).toBe(7);
     expect(serve(shift, shift.crowd.queue[0]!.id, DAY_MS).coins).toBe(0);
     const ended = tick(startShift({ ...base, carrying: { fish: 'minnow', sizeCm: 6 } }, 0), DAY_MS);
-    expect(ended.basket.minnow).toBe(1);
-    expect(ended.carrying).toBeNull();
+    expect(ended.basket.minnow).toBe(0);
+    expect(ended.carrying?.fish).toBe('minnow');
     expect(sleep(ended.farm, low)).toMatchObject({ day: 2, sales: 0, remainingMs: DAY_MS });
     expect(cast(ended, DAY_MS, low).phase.kind).toBe('idle');
     const saved = fromSave(toSave(tick(startShift(base, 100), 6100)))!;

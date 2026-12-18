@@ -38,6 +38,7 @@ import {
   HOUSE_COST,
   upgrade,
   newFarm,
+  unpack,
   serveDish,
   sideDish,
   type Farm,
@@ -495,6 +496,8 @@ export interface Walk {
   readonly to: number;
   /** True while the cat runs at `RUN_SPEED`. */
   readonly run?: boolean;
+  /** The home sign was tapped. A plain walk to the stall stops there. */
+  readonly home?: boolean;
 }
 
 export interface Customer {
@@ -535,6 +538,7 @@ export interface GameState {
   readonly dinner: Dinner;
   readonly westont: 'path' | 'room' | null;
   readonly farm: Farm;
+  readonly onPier: boolean;
   readonly dayEndsAt: number | null;
   readonly coins: number;
   /** The bucket on the dock: the fish the stall has to sell. */
@@ -585,6 +589,7 @@ export function initialState(now = 0): GameState {
     dinner: newDinner(),
     westont: null,
     farm: newFarm(),
+    onPier: false,
     dayEndsAt: null,
     coins: 0,
     basket: { minnow: 0, buttonfish: 0 },
@@ -925,7 +930,7 @@ function land(state: GameState, phase: FightingPhase, at: number): GameState {
 /** A shift starts on entering the dock. Time at home is free. */
 export function startShift(state: GameState, now: number): GameState {
   if (state.dayEndsAt !== null) return state;
-  return { ...state, dayEndsAt: now + state.farm.remainingMs };
+  return tick({ ...state, onPier: true, dayEndsAt: now + state.farm.remainingMs }, now);
 }
 
 export function timeLeft(state: GameState, now: number) {
@@ -934,28 +939,43 @@ export function timeLeft(state: GameState, now: number) {
     : Math.max(0, Math.ceil(state.dayEndsAt - now));
 }
 
-/** Resolve the line, walking and customers only up to the closing bell. */
+/** Sunset closes the queue and unhooked lines. Walking and fights keep going. */
 export function tick(state: GameState, now: number): GameState {
-  const at = Math.min(now, state.dayEndsAt ?? now);
-  // Things happen in the order of their times. Customers who arrive before a
-  // fish is landed arrive first, so a late frame cannot let them order it.
+  const walk = state.walk;
+  const arrival = walk?.home
+    ? walk.since + (walk.from * 1000) / (walk.run ? RUN_SPEED : WALK_SPEED)
+    : Infinity;
+  // Even a late frame charges only the walk, never time spent at home.
+  const at = Math.min(now, arrival);
+  const end = state.dayEndsAt ?? Infinity;
+  const closed = at >= end;
+  const lineAt = state.phase.kind === 'fighting' ? at : Math.min(at, end);
+  // Customers arriving before a landing cannot order the new catch.
   const landing = state.phase.kind === 'fighting' ? fightAt(state.phase, at).end : null;
-  const before = landing?.kind === 'caught' ? tickCrowd(state, landing.at, true) : state;
-  const next = tickCrowd(tickWalk(tickLine(before, at), at), at);
-  if (state.dayEndsAt === null) return next;
-  const remainingMs = timeLeft(state, now);
-  if (!remainingMs) {
-    if (!next.farm.remainingMs && !next.carrying && !next.walk && next.phase.kind === 'idle')
-      return next;
-    return {
-      ...next,
-      phase: { kind: 'idle' },
-      walk: null,
-      carrying: null,
-      basket: next.carrying ? addFish(next.basket, next.carrying.fish, 1) : next.basket,
-      farm: { ...next.farm, remainingMs: 0 },
-    };
+  const before =
+    landing?.kind === 'caught' ? tickCrowd(state, Math.min(landing.at, end), true) : state;
+  let next = tickCrowd(tickLine(before, lineAt), Math.min(at, end), closed);
+  if (closed) {
+    if (next.phase.kind === 'waiting' || next.phase.kind === 'biting')
+      next = { ...next, phase: { kind: 'idle' } };
+    if (next.crowd.nextAt !== null || next.crowd.queue.length) {
+      const { queue, left } = next.crowd;
+      const leaving = queue.map((customer) => ({ customer, at: end, served: false }));
+      next = {
+        ...next,
+        crowd: {
+          ...next.crowd,
+          queue: [],
+          nextAt: null,
+          left: [...left, ...leaving].slice(-DEPARTURES_KEPT),
+        },
+      };
+    }
   }
+  if (walk?.home && now >= arrival) return leavePier(next, arrival);
+  next = tickWalk(next, at);
+  if (state.dayEndsAt === null) return next;
+  const remainingMs = timeLeft(state, at);
   // Checkpoint the countdown once per second, without writing storage every frame.
   return Math.ceil(remainingMs / 1000) === Math.ceil(next.farm.remainingMs / 1000)
     ? next
@@ -1020,7 +1040,7 @@ export function castReadyAt(state: GameState): number {
  */
 export function canCast(state: GameState, now = Number.POSITIVE_INFINITY): boolean {
   return (
-    state.farm.remainingMs > 0 &&
+    (now === Infinity ? state.farm.remainingMs : timeLeft(state, now)) > 0 &&
     state.phase.kind === 'idle' &&
     state.carrying === null &&
     standingAt(state) === 'edge' &&
@@ -1229,7 +1249,7 @@ export interface ShownAction {
  * stall when a customer can be served, and otherwise at the edge to fish.
  */
 export function wantedPlace(state: GameState, now: number): PlaceId {
-  if (servable(state, now)) return 'stall';
+  if (!timeLeft(state, now) || servable(state, now)) return 'stall';
   return state.carrying ? 'bucket' : 'edge';
 }
 
@@ -1242,7 +1262,7 @@ export function shownAction(state: GameState, now: number): ShownAction {
   }
   const place = standingAt(state);
   const wanted = wantedPlace(state, now);
-  if (state.carrying && (place !== 'stall' || wanted !== 'stall')) {
+  if (state.carrying && place !== 'stall') {
     return place === 'bucket'
       ? { kind: 'stow', ready: true }
       : { kind: 'go', ready: false, to: wanted };
@@ -1279,6 +1299,7 @@ export function shownAction(state: GameState, now: number): ShownAction {
  * "Hook!" does not start reeling when the fight begins.
  */
 export function press(state: GameState, shown: ShownAction, now: number, rng: Rng): GameState {
+  state = cancelDeparture(state, now);
   if (!shown.ready) return tick(state, now);
   switch (shown.kind) {
     case 'cast':
@@ -1341,9 +1362,47 @@ function tickWalk(state: GameState, now: number): GameState {
   return { ...state, x: walk.to, walk: null, facing };
 }
 
+/** Stow once, in the same state change that stops the clock at home. */
+function leavePier(state: GameState, at: number): GameState {
+  const remainingMs = timeLeft(state, at);
+  return {
+    ...state,
+    x: PLACE_X.stall,
+    facing: -1,
+    walk: null,
+    carrying: null,
+    basket: state.carrying ? addFish(state.basket, state.carrying.fish, 1) : state.basket,
+    farm: { ...(remainingMs ? state.farm : unpack(state.farm)), remainingMs },
+    westont: remainingMs ? null : 'path',
+    dayEndsAt: null,
+    onPier: false,
+  };
+}
+
+export function walkHome(state: GameState, now: number): GameState {
+  const current = tick(state, now);
+  if (!current.onPier || current.phase.kind !== 'idle' || current.walk?.home) return current;
+  const from = catX(current, now);
+  if (from === PLACE_X.stall) return leavePier(current, now);
+  return {
+    ...current,
+    x: from,
+    facing: -1,
+    walk: { from, since: now, to: PLACE_X.stall, home: true },
+  };
+}
+
+/** A different action stops the requested walk at the cat's current position. */
+export function cancelDeparture(state: GameState, now: number): GameState {
+  if (!state.walk?.home) return state;
+  const current = tick(state, now);
+  return current.walk ? { ...current, x: catX(current, now), walk: null } : current;
+}
+
 /** The cat walks with its paws free or with a fish, but not with a line out. */
 export function canWalk(state: GameState, direction: -1 | 1, now: number): boolean {
   if (state.phase.kind !== 'idle') return false;
+  if (direction < 0 && state.onPier) return true;
   return catX(state, now) !== (direction < 0 ? 0 : DOCK_LENGTH);
 }
 
@@ -1356,8 +1415,12 @@ export function walkStart(
   direction: -1 | 1,
   now: number,
   run = false,
+  fresh = true,
 ): GameState {
-  const current = tick(state, now);
+  const current = tick(cancelDeparture(state, now), now);
+  if (state.onPier && !current.onPier) return current;
+  if (direction < 0 && standingAt(current) === 'stall')
+    return fresh ? walkHome(current, now) : current;
   if (!canWalk(current, direction, now)) return current;
   const to = direction < 0 ? 0 : DOCK_LENGTH;
   if (current.walk?.to === to) return setRunning(current, run, now);
@@ -1372,7 +1435,7 @@ export function walkStart(
 export function setRunning(state: GameState, run: boolean, now: number): GameState {
   const current = tick(state, now);
   const walk = current.walk;
-  if (!walk || !!walk.run === run) return current;
+  if (!walk || walk.home || !!walk.run === run) return current;
   const x = catX(current, now);
   return { ...current, x, walk: { ...walk, from: x, since: now, run } };
 }
@@ -1383,7 +1446,7 @@ export function setRunning(state: GameState, run: boolean, now: number): GameSta
  */
 export function walkEnd(state: GameState, now: number): GameState {
   const current = tick(state, now);
-  if (!current.walk) return current;
+  if (!current.walk || current.walk.home) return current;
   const x = catX(current, now);
   let nearest: PlaceId | null = null;
   for (const place of ['stall', 'bucket', 'edge'] as const) {
@@ -1399,8 +1462,8 @@ export function walkEnd(state: GameState, now: number): GameState {
 
 /** Walk to a place and stop there. This is a tap on the place. */
 export function walkTo(state: GameState, place: PlaceId, now: number): GameState {
-  const current = tick(state, now);
-  if (current.phase.kind !== 'idle') return current;
+  const current = tick(cancelDeparture(state, now), now);
+  if (current.phase.kind !== 'idle' || (state.onPier && !current.onPier)) return current;
   const x = catX(current, now);
   const to = PLACE_X[place];
   if (current.walk?.to === to) return current;
@@ -1737,7 +1800,7 @@ export function isSpotOpen(state: GameState, spot: SpotId): boolean {
 
 /** Choose where the next cast goes. Not while a line is in the water. */
 export function selectSpot(state: GameState, spot: SpotId, now: number): GameState {
-  const current = tick(state, now);
+  const current = tick(cancelDeparture(state, now), now);
   if (current.phase.kind !== 'idle') return current;
   // The Deep Sea is the scuba gear's: it is put on and taken off at home.
   if (spot === 'ocean' || inScuba(current)) return current;

@@ -1,8 +1,7 @@
 /**
  * Saved progress. Only lasting progress is stored: a line that was in the
- * water is not, and neither are the customers. A reload starts with the cat
- * standing at the edge of the dock, holding its fish if it was carrying one,
- * and with a new queue on the way.
+ * water is not, and neither are walks or customers. A carried catch always
+ * returns to the edge. With empty paws only a night visit resumes there.
  *
  * Storage can be missing, full or blocked (private windows, embedded views).
  * Every access is wrapped, and the game plays the same without it.
@@ -42,6 +41,7 @@ export interface SaveData {
   readonly westont: GameState['westont'];
   readonly dinner: GameState['dinner'];
   readonly v: number;
+  readonly onPier: boolean;
   readonly coins: number;
   readonly dockSpend: number;
   readonly basket: Basket;
@@ -63,6 +63,7 @@ export function toSave(state: GameState): SaveData {
     v: SAVE_VERSION,
     westont: state.westont,
     dinner: state.dinner,
+    onPier: state.onPier,
     farm: state.farm,
     coins: state.coins,
     dockSpend: state.dockSpend,
@@ -168,6 +169,8 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
   if (!raw.hasRod && (raw.spot === 'deep' || basket.buttonfish > 0)) return null;
   const carrying = raw.v >= 3 ? readCatch(raw.carrying) : null;
   if (carrying === undefined) return null;
+  if (raw.v >= 14 && typeof raw.onPier !== 'boolean') return null;
+  const onPier = !!carrying || (farm.remainingMs === 0 && raw.v >= 14 && raw.onPier === true);
   // A carried fish was caught, and a Buttonfish needs the rod.
   if (carrying && !caught[carrying.fish]) return null;
   if (carrying?.fish === 'buttonfish' && !raw.hasRod) return null;
@@ -189,6 +192,7 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
   }
   const game: GameState = {
     ...initialState(now),
+    onPier,
     farm,
     coins: raw.coins,
     dockSpend,
@@ -206,7 +210,7 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
   if (raw.v < 15) return game;
   const { westont, dinner } = raw;
   if (westont !== null && westont !== 'room' && westont !== 'path') return null;
-  if (westont && (farm.remainingMs || carrying)) return null;
+  if (westont && (farm.remainingMs || onPier)) return null;
   if (westont === 'room' && !farm.owned.includes('restaurant')) return null;
   if (!validDinner(dinner, game) || (dinner.status !== 'closed' && westont !== 'room')) return null;
   return { ...game, westont, dinner };
