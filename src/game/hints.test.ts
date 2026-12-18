@@ -193,6 +193,16 @@ describe('hints', () => {
     }
   });
 
+  it('stops inviting another cast when a no-bite notice crosses sunset', () => {
+    const waiting = cast(seasoned(), 0, castDice('minnow', [], false));
+    const at = waitingPhase(waiting).biteAt;
+    const missed = tick({ ...waiting, dayEndsAt: at + 100 }, at);
+    expect(hintFor(missed, at).text).toBe("Nothing's biting. Cast again.");
+    const night = tick(missed, at + 100);
+    expect(hintFor(night, at + 100).text).toBe(NIGHT_HINT);
+    expect(hintFor(night, at + 1000).text).toBe(NIGHT_HINT);
+  });
+
   it('casting again straight after a miss keeps the news on screen for a moment', () => {
     const waiting = cast(seasoned(), 0, low);
     const missedAt = waitingPhase(waiting).biteEndsAt;

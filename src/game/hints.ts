@@ -135,8 +135,11 @@ export function hintFor(state: GameState, now: number, touch = false): Hint {
       text: `${size}${petNames[last.pet]} joined your ${capacity(state.farm) === 1 ? 'fishbowl' : 'pond'}!`,
     };
   }
-  if (missed) return { id: 'missed', text: missText(missed) };
-  if (!timeLeft(state, now)) {
+  const night = !timeLeft(state, now);
+  // Only the no-bite notice asks the player to cast again.
+  if (missed && !(night && missed.why === 'nothing'))
+    return { id: 'missed', text: missText(missed) };
+  if (night) {
     if (state.carrying && last?.kind === 'caught' && now - last.at < CATCH_NOTICE_MS)
       return { id: 'caught', text: last.newBest ? 'New best!' : 'Got one!' };
     return { id: 'home', text: place === 'stall' ? 'Walk home · press ← again' : NIGHT_HINT };
