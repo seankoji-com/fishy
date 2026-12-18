@@ -41,7 +41,7 @@ import {
   type ShownAction,
   type SpotId,
 } from './game/rules';
-import { SAVE_KEY, clearSave, loadGame, saveGame, toSave, type StorageLike } from './game/save';
+import { SAVE_KEY, openSave, toSave, type StorageLike } from './game/save';
 import { createApp } from './ui/app';
 import { createSound } from './ui/sound';
 import { reef, reefNews } from './game/reef';
@@ -58,7 +58,6 @@ function findStorage(): StorageLike | null {
   }
 }
 
-const storage = findStorage();
 const sound = createSound(
   document.querySelector<HTMLButtonElement>('#sound')!,
   document.querySelector<HTMLButtonElement>('#music')!,
@@ -74,23 +73,29 @@ function withCrowd(next: GameState): GameState {
   return rollCrowd(next, Math.random);
 }
 
-const loaded = loadGame(storage, clock.now());
+const session = openSave(findStorage(), clock.now());
+const { loaded } = session;
 let state: GameState = withCrowd(loaded ?? initialState(clock.now()));
 let saved = JSON.stringify(toSave(state));
-function storedSnapshot() {
-  try {
-    return storage?.getItem(SAVE_KEY) ?? null;
-  } catch {
-    return null;
-  }
+function showUnsaved() {
+  for (const label of document.querySelectorAll<HTMLElement>('.unsaved')) label.hidden = false;
+  const reset = document.querySelector<HTMLButtonElement>('#reset')!;
+  reset.setAttribute('aria-disabled', 'true');
+  reset.setAttribute('aria-label', 'Start over unavailable while not saving');
 }
-let stored = storedSnapshot();
 const changed = document.querySelector<HTMLDialogElement>('#save-changed')!;
-changed.oncancel = (event) => event.preventDefault();
+changed.addEventListener('cancel', (event) => event.preventDefault());
+changed.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') event.preventDefault();
+});
 changed.querySelector('button')!.onclick = () => window.location.reload();
 // Keep a stale tab from overwriting newer progress or continuing without saving.
 function saveChanged() {
-  if (changed.open || storedSnapshot() === stored) return;
+  if (changed.open || session.current()) return;
+  if (session.status !== 'changed') {
+    showUnsaved();
+    return;
+  }
   changed.showModal();
   clock.pause();
   yardClock.pause();
@@ -100,9 +105,14 @@ window.addEventListener('storage', (event) => {
   if (event.key === SAVE_KEY || event.key === null) saveChanged();
 });
 window.addEventListener('pageshow', saveChanged);
-function persist(next: GameState, snapshot: string) {
-  saveChanged();
-  if (!changed.open && saveGame(storage, next)) stored = snapshot;
+function persist(snapshot: string): boolean {
+  if (session.status !== 'loaded' && session.status !== 'empty') return false;
+  if (!session.write(snapshot)) {
+    saveChanged();
+    return false;
+  }
+  saved = snapshot;
+  return true;
 }
 let notice: { text: string; until: number } | null = null;
 
@@ -219,15 +229,11 @@ const app = createApp(document, {
   },
   pauseFor,
   reset() {
-    saveChanged();
-    if (changed.open) return;
-    clearSave(storage);
-    stored = storedSnapshot();
-    saved = '';
-    notice = null;
-    app.letGo();
     const fresh = startShift(withCrowd(initialState(clock.now())), clock.now());
+    if (!persist(JSON.stringify(toSave(fresh)))) return false;
+    notice = null;
     commit(fresh, () => news.push('Started over.'));
+    return true;
   },
 });
 
@@ -321,10 +327,7 @@ function commit(next: GameState, onChange?: (next: GameState) => void): void {
   news.push(...reefNews(previous, next));
 
   const snapshot = JSON.stringify(toSave(next));
-  if (snapshot !== saved) {
-    saved = snapshot;
-    persist(next, snapshot);
-  }
+  if (snapshot !== saved) persist(snapshot);
   if (previous.onPier && !next.onPier && !changed.open) {
     clock.pause();
     app.letGo();
@@ -546,14 +549,14 @@ document.addEventListener('visibilitychange', () => {
 });
 
 window.addEventListener('pagehide', () => {
-  if (!changed.open && state.dayEndsAt !== null && storedSnapshot() === stored) {
+  if (!changed.open && state.dayEndsAt !== null) {
     const now = clock.now();
     const current = tick(state, now);
     const final = {
       ...current,
       farm: { ...current.farm, remainingMs: timeLeft(current, now) },
     };
-    persist(final, JSON.stringify(toSave(final)));
+    persist(JSON.stringify(toSave(final)));
   }
 });
 if (document.hidden) clock.pause();
@@ -562,8 +565,28 @@ else {
   clock.pause();
   // A daylight reload with empty paws ends the pier visit, even if the
   // player ends the day here without ever going back to the dock.
-  if (loaded && stored !== saved) persist(state, saved);
-  yard.open();
+  if (loaded && session.differs(saved)) persist(saved);
+  if (session.status === 'newer' || session.status === 'unreadable') {
+    const newer = session.status === 'newer';
+    changed.querySelector('h2')!.textContent = newer
+      ? 'Saved by a newer Fishy'
+      : 'Can’t read your save';
+    changed.querySelector('p')!.textContent =
+      (newer ? 'Try reloading while online. ' : 'Your save is untouched. ') +
+      'You may still be unable to save. Reloading ends temporary play and loses its progress.';
+    const temporary = changed.querySelector<HTMLButtonElement>('#temporary')!;
+    temporary.hidden = false;
+    temporary.onclick = () => {
+      changed.close();
+      showUnsaved();
+      yard.open();
+      startLoop();
+    };
+    changed.showModal();
+  } else if (!changed.open) {
+    if (session.status === 'unavailable') showUnsaved();
+    yard.open();
+  }
 }
 render();
 startLoop();

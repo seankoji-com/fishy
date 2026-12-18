@@ -27,6 +27,17 @@
     color-mix(in srgb, var(--wash) 28%, var(--paper));
 }
 
+.unsaved,
+#farm header > .unsaved {
+  font-size: var(--text);
+  background: var(--yellow);
+  color: var(--ink);
+  white-space: nowrap;
+}
+#save-changed #temporary {
+  background: var(--paper);
+  border-style: dashed;
+}
 #reef-goal {
   text-align: center;
   font-size: clamp(16px, calc(var(--u) * 11), 24px);
