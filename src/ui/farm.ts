@@ -70,6 +70,7 @@ import {
   FEED_SECONDS,
   PIER_SIGN,
 } from './homestead';
+import { createWestont } from './westont';
 import { createTrip } from './trip';
 import { countCoins } from './view';
 import {
@@ -81,7 +82,7 @@ import {
   pickApple,
   type GameState,
 } from '../game/rules';
-import { sellHaul, useEgg, EGG_PRICE } from '../game/dive';
+import { sellHaul, sellEgg, EGG_PRICE } from '../game/dive';
 
 /** "Minnow", "Parrotfish": a fish's name to start a line with. */
 function fishName(kind: FishId) {
@@ -186,7 +187,6 @@ export function createFarm(
   let moved = false;
   let running = false;
   let fedAt: number | null = null;
-  let warnedNight = false;
   /** In the yard, or through the portal at the breeding centre. */
   let where: Where = 'yard';
   /** A portal works once the cat has stepped off the one it arrived on. */
@@ -196,6 +196,7 @@ export function createFarm(
   const nextCluck: number[] = [];
   const lastCluck: number[] = [];
 
+  const westont = createWestont(game, commit, time, () => arrive(true, 'path'));
   const tripView = createTrip(game, commit, time, draw);
   const market = document.querySelector<HTMLDialogElement>('#market')!;
   const wares = market.querySelector('#wares')!;
@@ -252,19 +253,15 @@ export function createFarm(
   market.addEventListener('close', () => dialog.focus({ preventScroll: true }));
   function supper() {
     const before = game();
-    if (before.farm.owned.includes('restaurant')) return tripView.dinner();
     const after = sellHaul(before);
     commit(after);
     draw(
       `Sold the dive haul for ${after.coins - before.coins} coins. ${after.farm.earnings} earned today!`,
     );
   }
-  function canServeEggs(farm: Farm) {
-    return night && farm.eggs > 0 && farm.owned.includes('restaurant');
-  }
   button('sell-egg').onclick = () => {
     const before = game();
-    const after = useEgg(before, 'sell');
+    const after = sellEgg(before);
     if (before === after) {
       news.textContent = before.farm.laid
         ? 'Pick up the eggs in the barn first.'
@@ -276,7 +273,8 @@ export function createFarm(
   };
   button('outing').onclick = () => {
     if (leaving) return;
-    if (night && (read().haul?.length || canServeEggs(read()))) supper();
+    if (night && read().owned.includes('restaurant')) startWalk();
+    else if (night && read().haul?.length) supper();
     else if (!night && read().haul === null) tripView.plan();
     else
       news.textContent = read().haul?.length
@@ -313,32 +311,34 @@ export function createFarm(
       : farm.laid
         ? `Eggs · 0<small>Pick up ${farm.laid}</small>`
         : `Next egg<small>${nextEggIn(farm) === 'tomorrow' ? 'Tomorrow' : nextEggIn(farm).slice(3)}</small>`;
+    const kitchen = farm.owned.includes('restaurant');
     const tree = button('pick-apple');
     tree.hidden = !farm.owned.includes('tree');
     tree.setAttribute('aria-disabled', String(!farm.apples));
     tree.setAttribute(
       'aria-label',
-      farm.apples ? `Pick an apple for one coin. ${farm.apples} left.` : 'Apples grow at dawn',
+      farm.apples
+        ? `Pick an apple ${kitchen ? 'for Westont' : 'for one coin'}. ${farm.apples} left.`
+        : 'Apples grow at dawn',
     );
-    tree.innerHTML = `<span>${farm.apples ? 'Pick · +1' : 'At dawn'}</span>`;
+    tree.innerHTML = `<span>${farm.apples ? (kitchen ? 'Pick' : 'Pick · +1') : 'At dawn'}</span>`;
     dialog.querySelector<HTMLElement>('#farm-goal')!.hidden = upgraded;
     button('upgrades').hidden = !upgraded;
     button('upgrades').textContent = `Upgrades · ${countCoins(game().coins)}`;
     button('outing').hidden = !farm.owned.includes('suit') && !farm.haul?.length;
-    button('outing').textContent = canServeEggs(farm)
-      ? 'Serve dinner'
-      : farm.haul?.length
-        ? night
-          ? farm.owned.includes('restaurant')
-            ? 'Serve dinner'
-            : `Sell haul · +${farm.haul.length}`
-          : 'Bag · ' + farm.haul.length
-        : !night && farm.haul === null
-          ? 'Dive the reef'
-          : 'Dive tomorrow';
+    button('outing').textContent =
+      night && kitchen
+        ? 'Westont'
+        : farm.haul?.length
+          ? night
+            ? `Sell haul · +${farm.haul.length}`
+            : 'Bag · ' + farm.haul.length
+          : !night && farm.haul === null
+            ? 'Dive the reef'
+            : 'Dive tomorrow';
     button('outing').setAttribute(
       'aria-disabled',
-      String(night ? !farm.haul?.length && !canServeEggs(farm) : farm.haul !== null),
+      String(night ? !farm.haul?.length && !kitchen : farm.haul !== null),
     );
     const open = breedingOpen(game());
     const scene = [
@@ -375,7 +375,7 @@ export function createFarm(
         : !farm.plots.length
           ? 'No garden yet'
           : farm.owned.includes('restaurant')
-            ? 'Crops make side dishes'
+            ? 'Crops keep for dinner'
             : 'Crops sell on picking';
     button('upgrade').hidden = upgraded;
     button('upgrade').textContent = `Buy house · ${HOUSE_COST} coins`;
@@ -385,7 +385,11 @@ export function createFarm(
     news.textContent = message;
     // The sign to the pier can be tapped: the cat walks down the path.
     placeOver(button('path'), PIER_SIGN.x - 2, PIER_SIGN.y - 18, 96, 44);
-    button('path').hidden = night;
+    button('path').hidden = false;
+    button('path').setAttribute(
+      'aria-label',
+      night ? 'Walk down the path to Westont' : 'Walk down the path to the pier',
+    );
     button('sleep').hidden = false;
     button('sleep').textContent = night ? 'Sleep till dawn' : 'End day';
     button('sleep').setAttribute('aria-disabled', String(!night && !farm.sales));
@@ -683,13 +687,13 @@ export function createFarm(
     }
     commit(next);
     if (!plot) return draw(`Planted a ${seed}! Sleep to grow it.`);
-    const { cost, bonus, yield: count } = crops[plot.crop];
+    const { cost, yield: count } = crops[plot.crop];
     const earned = next.coins - before.coins;
     const profit = earned - cost;
     draw(
       earned > 0
         ? `Sold ${cropCount(plot.crop, count)} for ${countCoins(earned)}. ${countCoins(profit)} profit!`
-        : `Picked ${cropCount(plot.crop, count)}! +${countCoins(bonus)} ${count > 1 ? 'each ' : ''}with a fish sale.`,
+        : `Picked ${cropCount(plot.crop, count)} for Westont!`,
     );
   }
 
@@ -711,7 +715,7 @@ export function createFarm(
       return;
     }
     commit(after);
-    draw('Sold an apple for 1 coin!');
+    draw(after.coins === before.coins ? 'An apple for Westont!' : 'Sold an apple for 1 coin!');
   }
 
   function collectEgg() {
@@ -778,7 +782,7 @@ export function createFarm(
       write(endDay(read()));
       return arrive(true, 'stay');
     }
-    if (read().haul?.length) return supper();
+    if (read().haul?.length && !read().owned.includes('restaurant')) return supper();
     const before = read();
     const morning = sleep(before, Math.random);
     write(morning);
@@ -914,7 +918,6 @@ export function createFarm(
     held.clear();
     running = false;
     fedAt = null;
-    warnedNight = false;
     entry = from;
     enteredAt = null;
     if (where === 'centre' && from !== 'stay') where = 'yard';
@@ -933,7 +936,7 @@ export function createFarm(
         ? `${farm.sales} served · ${countCoins(farm.earnings)} earned` +
             (farm.haul?.length
               ? farm.owned.includes('restaurant')
-                ? ' · Dinner is ready!'
+                ? ' · Walk to Westont for dinner!'
                 : ' · Sell your haul!'
               : ' · Sleep in the house when you’re ready.')
         : !farm.house
@@ -942,7 +945,7 @@ export function createFarm(
             ? `${farm.laid} egg${farm.laid === 1 ? '' : 's'} waiting in the barn.`
             : read().plots.some((p) => p?.nights === 0)
               ? farm.owned.includes('restaurant')
-                ? 'Pick ripe crops for side dishes.'
+                ? 'Pick ripe crops for Westont.'
                 : 'Pick ripe crops to sell for 1 coin profit each.'
               : pondHint(game()),
     );
@@ -953,8 +956,11 @@ export function createFarm(
   }
   /** The cat has walked down the path: it comes out at the end of the pier. */
   function leave() {
-    if (night) return;
     held.clear();
+    if (night) {
+      stopWalking();
+      return westont.visit();
+    }
     closing = true;
     dialog.close();
     closing = false;
@@ -979,12 +985,12 @@ export function createFarm(
   });
   /** Trot down to the path along the bottom of the yard, then along it off the edge. */
   function startWalk() {
-    if (night || leaving || where !== 'yard') return;
+    if (leaving || where !== 'yard') return;
     held.clear();
     held.set('trail', [1, 1]);
     running = true;
     steer();
-    news.textContent = 'Off down the path to the pier!';
+    news.textContent = night ? 'Off to Westont!' : 'Off down the path to the pier!';
   }
   button('path').onclick = startWalk;
   button('sleep').onclick = goToBed;
@@ -1065,8 +1071,12 @@ export function createFarm(
 
   return {
     dialog,
-    open: () => arrive(!read().remainingMs, 'path'),
+    open: () => {
+      arrive(!read().remainingMs, 'path');
+      if (game().westont) westont.open();
+    },
     frame(now: number) {
+      if (westont.dialog.open) return westont.frame(now, calm.matches);
       if (tripView.open()) return tripView.frame(now, calm.matches);
       if (!since) since = now;
       if (enteredAt === null) enteredAt = now;
@@ -1082,14 +1092,10 @@ export function createFarm(
       const portal = (where === 'centre' || breedingOpen(game())) && onPortal(at, where);
       if (portal && armed) return teleport(where === 'yard' ? 'centre' : 'yard');
       if (!portal) armed = true;
-      if (where === 'yard' && !night && !leaving && atYardExit(at)) {
+      if (where === 'yard' && !leaving && atYardExit(at)) {
         leaving = true;
         leave();
         return;
-      }
-      if (where === 'yard' && night && atYardExit(at) && !warnedNight) {
-        warnedNight = true;
-        news.textContent = 'It’s late. Walk to the door to sleep.';
       }
       const doorway =
         entry === 'door' && !calm.matches ? Math.min(1, (now - enteredAt) / DOOR_MS) : 1;

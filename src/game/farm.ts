@@ -1,4 +1,4 @@
-import { validHaul, type Ingredient } from './dive';
+import { ingredients, validHaul, type Ingredient } from './dive';
 
 export const petNames = {
   queen: 'Queen Fish',
@@ -46,7 +46,7 @@ export const BED_COUNT = 8;
 /**
  * What each crop costs to plant, how many nights it takes, how many come off
  * one bed (`yield`), what each one sells for when picked and what each one
- * adds to a fish sale as a side dish once the restaurant is open.
+ * adds to a fish sale from a legacy pantry without a restaurant.
  */
 export const crops = {
   carrot: { name: 'Carrot', nights: 1, cost: 1, sells: 2, bonus: 3, yield: 1 },
@@ -84,7 +84,11 @@ export interface Farm {
   /** Eggs lying in the barn, waiting to be picked up. Since version 12. */
   laid: number;
   layIn: readonly number[];
+  /** Apples on the tree. Picking for Westont moves them to the fridge. */
   apples: number;
+  storedApples: number;
+  fridge: readonly Ingredient[];
+  meals: number;
   seedSpend: number;
   owned: readonly Improvement[];
   /** Excludes ponds supplied free to keep pets from older saves. */
@@ -213,6 +217,9 @@ export function newFarm(): Farm {
     laid: 0,
     layIn: [],
     apples: 0,
+    storedApples: 0,
+    fridge: [],
+    meals: 0,
     seedSpend: 0,
     owned: [],
     upgradeSpend: 0,
@@ -246,10 +253,16 @@ export function layingInterval(random: () => number) {
   return 1 + Math.floor(random() * 3);
 }
 
+/** Unpack once, keeping today's empty bag until the next morning. */
+export function unpack(farm: Farm): Farm {
+  if (!farm.owned.includes('restaurant') || !farm.haul?.length) return farm;
+  return { ...farm, fridge: [...farm.fridge, ...farm.haul], haul: [] };
+}
+
 export function sleep(farm: Farm, random: () => number): Farm {
   if (!farm.sales && farm.remainingMs > 0) return farm;
   return {
-    ...farm,
+    ...unpack(farm),
     day: farm.day + 1,
     laid: farm.laid + farm.layIn.filter((days) => days === 1).length,
     layIn: farm.layIn.map((days) => (days === 1 ? layingInterval(random) : days - 1)),
@@ -271,14 +284,14 @@ export function pickEgg(farm: Farm): Farm {
 
 /** The side dish that goes with the next fish sale: the one that adds most. */
 export function sideDish(farm: Farm): Crop | null {
+  if (farm.owned.includes('restaurant')) return null;
   let best: Crop | null = null;
   for (const crop of CROPS)
     if (inStore(farm, crop) && (!best || crops[crop].bonus > crops[best].bonus)) best = crop;
   return best;
 }
 
-export function serveDish(farm: Farm, pays = 0): Farm {
-  const side = sideDish(farm);
+export function serveDish(farm: Farm, pays = 0, side = sideDish(farm)): Farm {
   const served = { ...farm, sales: farm.sales + 1, earnings: farm.earnings + pays };
   return side ? store(served, side, -1) : served;
 }
@@ -286,6 +299,13 @@ export function serveDish(farm: Farm, pays = 0): Farm {
 export function validFarm(value: unknown, legacy: number = 12): value is Farm {
   if (!value || typeof value !== 'object') return false;
   const f = value as Farm;
+  if (
+    legacy >= 15 &&
+    (!Array.isArray(f.fridge) ||
+      !f.fridge.every((item) => ingredients.includes(item)) ||
+      ![f.storedApples, f.meals].every((n) => Number.isSafeInteger(n) && n >= 0))
+  )
+    return false;
   const home = legacy >= 9 ? f.house : Array.isArray(f.plots) && f.plots.length > 0;
   if (
     ![f.day, f.sales, f.harvested, f.carrots, f.melons].every(

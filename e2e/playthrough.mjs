@@ -122,12 +122,13 @@ const SEASONED = {
  * `variety` picks which thing drifts in, whether a tiddler pulls the bobber
  * under (0.6 and up) and whether a fish sniffs the bait (0.5 and up). Every
  * visit and every gap is the shortest there is, and the fish bites.
+ * The last two rolls pick the seal and the hidden cane on this regular cast.
  */
-function castDice(...visitors) {
+function castDice(visitors, { seal = 0, cane = 0.5 } = {}) {
   const KIND = { fish: 0.1, tiddler: 0.4, thing: 0.8 };
   const values = [(visitors.length + 0.5) / 3, 0];
   for (const [kind, variety = 0] of visitors) values.push(KIND[kind], variety, 0, 0);
-  values.push(0);
+  values.push(0, seal, cane);
   return values;
 }
 
@@ -1246,7 +1247,7 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
 
   // Cast 1. An old boot drifts into the circle 1500 ms after the cast and
   // bumps the bobber. The player strikes: a snag.
-  await p.rolls(...castDice(['thing', 0.3]));
+  await p.rolls(...castDice([['thing', 0.3]]));
   await p.tap();
   let seen = await p.look();
   check(
@@ -1335,7 +1336,7 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
   check(!(await p.look()).notReady, 'and Cast is ready again a second after the snag');
 
   // Cast 2. A tiddler darts in and nibbles. The player strikes: too small.
-  await p.rolls(...castDice(['tiddler', 0]));
+  await p.rolls(...castDice([['tiddler', 0]]));
   await p.tap();
   const toNibble = await p.until({ line: 'nibble' });
   check(toNibble === 1980, 'a tiddler nibbles 480 ms after it comes into the circle');
@@ -1390,7 +1391,12 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
 
   // Cast 3. A tiddler pulls the bobber right under, and is left alone. Then
   // a proper fish circles and swims off. Then another one bites.
-  await p.rolls(...castDice(['tiddler', 0.9], ['fish', 0]));
+  await p.rolls(
+    ...castDice([
+      ['tiddler', 0.9],
+      ['fish', 0],
+    ]),
+  );
   await p.tap();
   const toTug = await p.until({ line: 'dunk' });
   check(toTug === 1980, 'a tiddler pulls the bobber under');
@@ -1878,7 +1884,7 @@ const MISS_NOTICE_MS = 2500;
  *
  * A press acts the moment it begins, on what the button showed then. A hold
  * reels only if it began on "Hold to reel". These checks put each press at an
- * exact moment either side of a boundary. Every roll of the dice is 0: no
+ * exact moment either side of a boundary. The dice default to 0: no
  * nibbles, the bite 1500 ms after the cast for 2200 ms, the first pull
  * 900 ms after the hook, and a customer every seven seconds while there is
  * room in the queue.
@@ -2075,6 +2081,8 @@ async function boundaries(browser, url) {
 
   // 9. The key that hooked is still down when the mouse starts to reel.
   await page.locator('#action').focus();
+  // Keep the next sales on the one-coin minnow order.
+  await p.rolls(...castDice([]));
   await tap(); // cast
   await play(1600);
   await page.keyboard.down('Space'); // on Hook
@@ -2286,7 +2294,7 @@ async function boundaries(browser, url) {
   // 15. The bobber going under is not enough: with a tiddler at the bait the
   //     strike brings up the tiddler. Then Cast is not ready until the cat
   //     has let it go, a second later.
-  await p.rolls(...castDice(['tiddler', 0.9]));
+  await p.rolls(...castDice([['tiddler', 0.9]]));
   await tap();
   await p.until({ line: 'dunk' });
   await play(100);
@@ -2312,7 +2320,7 @@ async function boundaries(browser, url) {
 
   // A thing drifts out of the circle between two frames: the press that
   // began with it drawn in the circle scares the fish, and snags nothing.
-  await p.rolls(...castDice(['thing', 0]));
+  await p.rolls(...castDice([['thing', 0]]));
   await tap();
   await p.until({ visitor: 'leaf' });
   await play(1780); // the leaf stays 1800 ms
@@ -2485,7 +2493,7 @@ async function animation(browser, url) {
   check(bobs.size > 5, 'with a bob in the step');
 
   // The cast: the bobber flies out in an arc. A leaf will drift in after it.
-  await p.rolls(...castDice(['thing', 0]));
+  await p.rolls(...castDice([['thing', 0]]));
   await p.tap();
   const flight = new Set();
   for (let played = 0; played < 400; played += 40) {
@@ -2597,7 +2605,7 @@ async function animation(browser, url) {
     'reduced motion: a sale shows on the cat and the customer, and nothing flies',
   );
   await p.walkTo('edge');
-  await p.rolls(...castDice(['fish', 0]));
+  await p.rolls(...castDice([['fish', 0]]));
   await p.tap();
   check(
     (await calm.page.locator('[data-cast="bobber"]').getAttribute('transform'))?.startsWith(
@@ -2699,21 +2707,34 @@ async function onTheRealClock(browser, url) {
   // Tap the stall, wait for a customer and sell.
   await page.locator('#go-stall').click();
   await showing('#scene', 'data-place', 'stall');
-  await page.waitForFunction(
-    () => {
-      const button = document.querySelector('#action');
-      return button.dataset.mode === 'sell' && button.getAttribute('aria-disabled') === 'false';
-    },
-    undefined,
-    { timeout: 20_000 },
-  );
+  const waitForSale = () =>
+    page.waitForFunction(
+      () => {
+        const button = document.querySelector('#action');
+        return button.dataset.mode === 'sell' && button.getAttribute('aria-disabled') === 'false';
+      },
+      undefined,
+      { timeout: 20_000 },
+    );
+  await waitForSale();
   check(true, 'a customer comes to the stall by themselves');
+  // A real first cast can land a cane as well. Its buyer gets served first.
+  const cane = await page.locator('[data-state="waiting"][data-order="cane"]').count();
+  if (cane) {
+    await action.click();
+    check(
+      (await page.locator('#coins').textContent()) === '30',
+      'the bonus cane sells for 30 coins',
+    );
+    await waitForSale();
+  }
   await action.click();
-  check((await page.locator('#coins').textContent()) === '1', 'the minnow sells for 1 coin');
+  const total = cane ? '31' : '1';
+  check((await page.locator('#coins').textContent()) === total, 'the minnow sells for 1 coin');
   await page.reload();
   await leaveHome(page);
   check(
-    (await page.locator('#coins').textContent()) === '1',
+    (await page.locator('#coins').textContent()) === total,
     'the coins are saved across a reload',
   );
   check(errors.length === 0, 'no page errors on the real clock');
@@ -2745,6 +2766,7 @@ async function phoneOnItsSide(browser, url) {
   check(await page.locator('#rotate').isHidden(), 'a phone on its side is not asked to turn');
   await p.shot('1-first-screen');
 
+  await p.rolls(...castDice([]));
   await p.catchFish({
     keep: true,
     async onPull() {
@@ -3530,6 +3552,58 @@ async function paidGarden(browser, url) {
   await context.close();
 }
 
+async function surpriseCatches(browser, url, viewport, calm = false) {
+  const label = 'surprise-' + viewport.width;
+  const { page, context, errors } = await openHandDriven(browser, url, {
+    viewport,
+    reducedMotion: calm ? 'reduce' : 'no-preference',
+    save: SEASONED,
+  });
+  const p = player(page, label);
+  await p.rolls(...castDice([], { seal: 0.99, cane: 0.0199 }));
+  await p.catchFish({
+    keep: true,
+    async onBite() {
+      check((await p.count('[data-shadow="seal"]')) > 0, label + ' seal shadow at the bait');
+    },
+    async onPull() {
+      check((await p.count('[data-cane]')) === 0, label + ' cane stays hidden during the fight');
+      await p.shot('pull');
+    },
+  });
+  await p.play(250);
+  check(
+    (await p.look()).carrying === 'seal' &&
+      (await p.count('[data-layer="effects"] [data-cane]')) === 1 &&
+      (await p.look()).hint.includes('giant candy cane'),
+    label + ' the seal and cane land together',
+  );
+  await letteringIsReadable(page, label, ['Chunky-rabid', 'seal'], calm ? 14 : 16);
+  await fitsTheScreen(page, label);
+  await p.shot('landed');
+  await page.reload();
+  await p.until({ waiting: 2 }, 60_000);
+  const { queue, carrying } = await p.look();
+  check(
+    carrying === 'seal' &&
+      queue.includes('1 giant candy cane for 30 coins') &&
+      queue.includes('1 chunky-rabid seal for 20 coins') &&
+      (await p.count('[data-part="wanted"] [data-cane]')) === 1 &&
+      (await p.count('[data-part="wanted"] [data-fish="seal"]')) === 1,
+    label + ' both orders have pictures and spoken prices after reload',
+  );
+  await p.shot('orders');
+  check(
+    (await p.sell()) === 30 && (await p.look()).carrying === 'seal',
+    label + ' only the cane sold',
+  );
+  await p.play(700);
+  await p.shot('sold');
+  check((await p.sell()) === 20 && (await p.look()).carrying === 'none', label + ' seal sold once');
+  check(errors.length === 0, label + ' no page errors');
+  await context.close();
+}
+
 async function expandedFishing(browser, url, viewport, calm = false) {
   const label = 'new-' + viewport.width + (calm ? '-calm' : '');
   const { page, context, errors } = await openHandDriven(browser, url, {
@@ -3564,7 +3638,7 @@ async function expandedFishing(browser, url, viewport, calm = false) {
     ['deep', 'king', 0.24],
   ]) {
     await p.click('#spot-' + spot);
-    await p.rolls(0, 0, 0, share);
+    await p.rolls(0, 0, 0, share, 0.5);
     await p.castForBite();
     check((await p.count('[data-' + id + '-shadow]')) === 1, id + ' casts its own shadow');
     await p.tap();
@@ -3627,7 +3701,7 @@ async function expandedFishing(browser, url, viewport, calm = false) {
   ]) {
     await p.walkTo('edge');
     await p.click('#spot-' + spot);
-    await p.rolls(0, 0, 0, 0.5, share);
+    await p.rolls(0, 0, 0, 0.5, share, 0, 0.5);
     await p.catchFish({ keep: true });
     await p.play(240);
     check(
@@ -3797,7 +3871,7 @@ async function specialCatches(browser, url) {
     ['near', 'comet', 0.04],
   ]) {
     await q.click('#spot-' + spot);
-    await q.rolls(0, 0, 0, share);
+    await q.rolls(0, 0, 0, share, 0.5);
     await q.tap();
     await q.play(1040);
     const layer = royal.page.locator('[data-layer="approach"]');
@@ -3853,6 +3927,136 @@ async function twoTabs(browser, url) {
   check(!errors.length, 'no save conflict errors');
   await context.close();
 }
+async function dinnerRush(browser, url, viewport) {
+  const phone = viewport.width === 667;
+  const { context, page, errors } = await openHandDriven(browser, url, {
+    viewport,
+    home: true,
+    hasTouch: phone,
+    reducedMotion: phone ? 'reduce' : 'no-preference',
+    save: {
+      ...SEASONED,
+      v: 10,
+      coins: 100,
+      basket: { minnow: 2, buttonfish: 0 },
+      farm: {
+        house: true,
+        housePaid: true,
+        owned: ['suit', 'restaurant'],
+        upgradeSpend: 60,
+        seedSpend: 0,
+        chickens: 0,
+        eggs: 0,
+        layIn: [],
+        apples: 0,
+        day: 3,
+        sales: 1,
+        earnings: 0,
+        remainingMs: 0,
+        plots: [],
+        pets: [],
+        carrots: 0,
+        melons: 0,
+        harvested: 0,
+        haul: null,
+      },
+    },
+  });
+  const label = 'westont-' + viewport.width;
+  const p = player(page, label, { input: phone ? 'touch' : 'mouse' });
+  const saved = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)), SAVE_KEY);
+  async function use(id) {
+    const selector = `[data-station="${id}"]`;
+    await p.click(selector);
+    await p.play(2550);
+  }
+  async function fits() {
+    check(
+      await page.locator('#westont button:visible').evaluateAll(
+        (buttons) =>
+          buttons.length > 1 &&
+          buttons.every((b) => {
+            const r = b.getBoundingClientRect();
+            return (
+              r.left >= 0 &&
+              r.top >= 0 &&
+              r.right <= innerWidth &&
+              r.bottom <= innerHeight &&
+              b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+            );
+          }),
+      ),
+      label + ' controls fit and can be pressed',
+    );
+  }
+  await p.play(1000);
+  await p.click('#path');
+  await p.play(2600);
+  await fits();
+  await p.shot('door');
+  if (phone) await use('door');
+  else {
+    await page.keyboard.press('Space');
+    await p.play(100);
+  }
+  await p.shot('ready');
+  await use('open');
+  check((await saved()).dinner.status === 'open', label + ' opens a 90 second shift');
+  await use('desk');
+  await fits();
+  await p.shot('seated');
+  await use('seat-0-0');
+  await use('seat-0-1');
+  await use('kitchen');
+  await p.shot('cooked');
+  const plate = await saved();
+  await p.game('hide', true);
+  await p.play(15000);
+  await p.game('hide', false);
+  check(
+    (await saved()).dinner.remainingMs === plate.dinner.remainingMs,
+    label + ' hidden service uses no time',
+  );
+  await page.reload();
+  await p.play(3000);
+  check(
+    JSON.stringify((await saved()).dinner) === JSON.stringify(plate.dinner),
+    label + ' reload restores the plate and freezes time',
+  );
+  await p.click('[data-close]');
+  await use('seat-0-0');
+  const first = await saved();
+  check(
+    first.coins === 110 && first.farm.meals === 1 && first.basket.minnow === 1,
+    label + ' pays once for one plate',
+  );
+  await use('kitchen');
+  await use('seat-0-1');
+  const sold = await saved();
+  check(
+    sold.dinner.status === 'soldOut' &&
+      sold.coins === 120 &&
+      sold.basket.minnow === 0 &&
+      sold.farm.meals === 2,
+    label + ' sells both identical orders',
+  );
+  await p.shot('sold-out');
+  await p.play(5000);
+  check(
+    (await saved()).dinner.remainingMs === sold.dinner.remainingMs,
+    label + ' sellout waits for closure',
+  );
+  await use('desk');
+  check((await saved()).dinner.completedDay === 3, label + ' closes at the desk');
+  await use('exit');
+  await use('home');
+  await p.click('#sleep');
+  await p.play(1500);
+  check((await saved()).farm.day === 4, label + ' sleeps after service');
+  check(!errors.length, label + ' has no browser errors ' + errors.join(' '));
+  await context.close();
+}
+
 async function eggDinner(browser, url) {
   const { context, page, errors } = await openHandDriven(browser, url, {
     viewport: PHONE_SMALLEST,
@@ -3893,35 +4097,32 @@ async function eggDinner(browser, url) {
     'barn sale pays one coin',
   );
   await p.click('#outing');
+  await p.play(2450);
+  await p.click('[data-tool="menu"]');
+  const board = page.locator('#westont [data-panel]');
   check(
-    await page.locator('.supper').evaluate((el) => {
+    await board.evaluate((el) => {
       const r = el.getBoundingClientRect();
       return r.top >= 0 && r.bottom <= innerHeight && el.scrollWidth <= el.clientWidth;
     }),
-    'eggs and a full bag fit at dinner on a phone',
+    'eggs and a full bag fit on the Westont menu on a phone',
   );
+  check((await board.textContent()).includes('Omelette'), 'one egg can make an omelette');
   await p.shot('menu');
-  await p.click('#omelette');
-  check(
-    (await page.locator('#bill').textContent()).includes('Omelette served! +3 coins'),
-    'one egg makes a three-coin omelette',
-  );
-  await p.click('[data-meal="1"]');
-  await p.click('[data-meal="0"]');
-  await p.click('#leave-table');
+  await p.click('[data-close]');
+  await p.click('[data-station="home"]');
+  await p.play(1500);
   await page.reload();
   await p.play(1600);
   check(
-    (await page.locator('#sell-egg').textContent()).includes('Eggs · 1'),
-    'the last egg persists after serving all seafood and reloading',
+    (await page.locator('#sell-egg').textContent()).includes('Eggs · 2'),
+    'unserved eggs persist through a restaurant visit and reload',
   );
-  await p.click('#outing');
-  await p.shot('only');
-  await p.click('#omelette');
+  await p.click('#sell-egg');
+  await p.click('#sell-egg');
   check(
-    (await page.locator('#sell-egg').getAttribute('aria-disabled')) === 'true' &&
-      !(await page.locator('#reef-trip').isVisible()),
-    'can serve an egg with no seafood and cannot resell it',
+    (await page.locator('#sell-egg').getAttribute('aria-disabled')) === 'true',
+    'sold eggs cannot be sold twice',
   );
   check(!errors.length, 'no egg service errors');
   await context.close();
@@ -4010,18 +4211,17 @@ async function diveAndCook(browser, url) {
   await p.click('#sleep');
   await p.play(2000);
   await p.click('#outing');
-  check(await fits(), 'all dinner controls fit a landscape phone');
+  await p.play(2700);
   await p.shot('supper');
-  await p.click('[data-meal="1"]');
+  await p.click('[data-station="door"]');
+  await p.play(500);
   check(
-    (await page.locator('#bill').textContent()) === 'You need kelp and prawn.',
-    'a missing ingredient prevents service',
+    (await page.locator('#westont footer').textContent()).toLowerCase().includes('two') ||
+      (await page.locator('#westont footer').textContent()).includes('2'),
+    'one recipe cannot feed two guests on opening night',
   );
-  await p.click('[data-meal="0"]');
-  check(
-    (await page.locator('#farm-news').textContent()).includes('+5 coins'),
-    'the saved catch earns the special tip',
-  );
+  await p.click('[data-station="home"]');
+  await p.play(1500);
   await p.click('#sleep');
   await p.play(1800);
   await p.click('#outing');
@@ -4031,6 +4231,11 @@ async function diveAndCook(browser, url) {
   check(
     (await page.locator('#farm-news').textContent()).includes('Rescued! Dinner · prawn'),
     'tomorrow brings fresh air and rescue saves the first catch',
+  );
+  const farm = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).farm, SAVE_KEY);
+  check(
+    farm.fridge.includes('kelp') && farm.fridge.includes('scallop') && farm.haul.includes('prawn'),
+    'the new dive leaves yesterday’s ingredients in the fridge',
   );
   check(errors.length === 0, 'no dive or dinner errors');
   await context.close();
@@ -4330,7 +4535,7 @@ async function deepSea(browser, url) {
     ['chomper', 0.95, 12],
   ]) {
     await p.walkTo('edge');
-    await p.rolls(0, 0, 0, share);
+    await p.rolls(0, 0, 0, share, 0.5);
     await p.catchFish({
       keep: true,
       onWait: id === 'jelly' ? () => p.shot('waiting') : undefined,
@@ -4435,6 +4640,8 @@ const browser = await chromium.launch({
 });
 
 try {
+  await surpriseCatches(browser, url, TABLET);
+  await surpriseCatches(browser, url, PHONE_SMALLEST, true);
   await installable(browser, url);
   await deepSea(browser, url);
   await breedingCentre(browser, url, DESKTOP);
@@ -4443,6 +4650,8 @@ try {
   await expandedFishing(browser, url, { width: 667, height: 375 }, true);
   await reefAndFocus(browser, url);
   await twoTabs(browser, url);
+  await dinnerRush(browser, url, PHONE_SMALLEST);
+  await dinnerRush(browser, url, DESKTOP);
   await eggDinner(browser, url);
   await diveAndCook(browser, url);
   await specialCatches(browser, url);

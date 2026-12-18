@@ -1,4 +1,4 @@
-import { useEgg } from './dive';
+import { sellEgg } from './dive';
 import { describe, expect, it } from 'vitest';
 import {
   CROPS,
@@ -34,6 +34,7 @@ import {
   NO_BITE_CHANCE,
   ORDERS,
   PLACE_X,
+  SPOT_FISH,
   PULLS_ROLLED,
   purchaseCost,
   biteFish,
@@ -202,11 +203,11 @@ describe('Timed days and home upgrades', () => {
     );
     const morning = sleep({ ...hen.farm, remainingMs: 0 }, low);
     expect(morning).toMatchObject({ laid: 1, eggs: 0 });
-    expect(useEgg({ ...hen, farm: morning }, 'sell').farm).toBe(morning);
+    expect(sellEgg({ ...hen, farm: morning }).farm).toBe(morning);
     const picked = pickEgg(morning);
     expect(picked).toMatchObject({ laid: 0, eggs: 1 });
     expect(pickEgg(picked)).toBe(picked);
-    expect(useEgg({ ...hen, farm: picked }, 'sell')).toMatchObject({ coins: hen.coins + 1 });
+    expect(sellEgg({ ...hen, farm: picked })).toMatchObject({ coins: hen.coins + 1 });
     // A version 11 save had no eggs on the floor; its basket of eggs is kept.
     const old: Partial<typeof picked> = { ...picked, eggs: 2 };
     delete old.laid;
@@ -214,25 +215,19 @@ describe('Timed days and home upgrades', () => {
     expect(v11?.farm).toMatchObject({ eggs: 2, laid: 0 });
     expect(fromSave({ ...toSave(hen), farm: { ...newFarm(), laid: 1 } })).toBeNull();
   });
-  it('sells an egg or serves it at night, never both, without spending dive ingredients', () => {
+  it('sells an egg only once without spending dive ingredients', () => {
     const hen = improve(
       improve(buyHouse({ ...initialState(), coins: 77 }), 'barn'),
       'chicken',
       low,
     );
     const ripe = { ...hen, farm: pickEgg(sleep({ ...hen.farm, remainingMs: 0 }, low)) };
-    const closed = { ...ripe, farm: { ...ripe.farm, remainingMs: 0 } };
-    expect(useEgg(closed, 'omelette')).toBe(closed);
     const ready = improve(improve(ripe, 'suit'), 'restaurant');
-    expect(useEgg(ready, 'omelette')).toBe(ready);
-    const sold = useEgg(ready, 'sell');
+    const sold = sellEgg(ready);
     expect(sold).toMatchObject({ coins: 1, farm: { eggs: 0, earnings: 1 } });
-    expect(useEgg(sold, 'sell')).toBe(sold);
+    expect(sellEgg(sold)).toBe(sold);
     const dinner = { ...ready, farm: { ...ready.farm, remainingMs: 0, haul: ['prawn'] as const } };
-    const meal = useEgg(dinner, 'omelette');
-    expect(meal).toMatchObject({ coins: 3, farm: { earnings: 3, eggs: 0, haul: ['prawn'] } });
-    expect(useEgg(meal, 'sell')).toBe(meal);
-    expect(useEgg(meal, 'omelette')).toBe(meal);
+    expect(sellEgg(dinner)).toMatchObject({ coins: 1, farm: { eggs: 0, haul: ['prawn'] } });
   });
   it('sells each crop for its seed cost plus one without a restaurant', () => {
     const row = improve(buyHouse({ ...initialState(), coins: 13 }), 'garden');
@@ -274,15 +269,15 @@ describe('Timed days and home upgrades', () => {
     expect(sold.farm).toMatchObject({ bananas: 0, harvested: 1 });
     expect(tend(state, 0, 'carrot').coins - state.coins).toBe(crops.capsicum.sells);
     expect(tend(state, 1, 'carrot').coins - state.coins).toBe(crops.cucumber.sells);
-    // With one they are kept: all six bananas, and the best side dish goes first.
+    // With one they are kept: all six bananas, and nothing goes with a pier sale.
     const kitchen = { ...state, farm: { ...state.farm, owned: ['suit', 'restaurant'] as const } };
     const kept = tend(tend(tend(kitchen, 2, 'carrot'), 1, 'carrot'), 0, 'carrot');
     expect(kept.coins).toBe(kitchen.coins);
     expect(kept.farm).toMatchObject({ bananas: 6, cucumbers: 1, capsicums: 1, harvested: 3 });
-    expect(sideDish(kept.farm)).toBe('cucumber');
+    expect(sideDish(kept.farm)).toBeNull();
     const served = serveDish(serveDish(kept.farm));
-    expect(served).toMatchObject({ cucumbers: 0, capsicums: 0, bananas: 6 });
-    expect(sideDish(served)).toBe('banana');
+    expect(served).toMatchObject({ cucumbers: 1, capsicums: 1, bananas: 6 });
+    expect(sideDish(served)).toBeNull();
     expect(fromSave(toSave({ ...kept, farm: served }))?.farm).toEqual(served);
     // A save from before version 12 cannot hold the new crops, and gets none.
     const v11 = { ...toSave(row), v: 11, farm: { ...row.farm } } as { farm: Partial<Farm> };
@@ -298,6 +293,13 @@ describe('Timed days and home upgrades', () => {
     const ripe = { ...tree, farm: sleep({ ...tree.farm, sales: 1 }, low) };
     const one = pickApple(ripe);
     expect(fromSave(toSave(one))).toEqual(one);
+    const stocked = pickApple(improve(improve({ ...ripe, coins: 60 }, 'suit'), 'restaurant'));
+    expect(stocked.coins).toBe(0);
+    expect(stocked.farm).toMatchObject({ apples: 2, storedApples: 1 });
+    expect(sleep({ ...stocked.farm, remainingMs: 0 }, low)).toMatchObject({
+      apples: 3,
+      storedApples: 1,
+    });
     const bare = pickApple(pickApple(one));
     expect(bare.coins).toBe(3);
     expect(bare.farm.earnings).toBe(3);
@@ -464,7 +466,19 @@ function playRoute(first: PurchaseId, seed: number) {
     if (state.coins + worth() < purchaseCost(state)) {
       // Fish: cast, hook a quarter of a second into the bite, fight, stow.
       if (standingAt(state) !== 'edge') walk('edge');
-      state = rollCrowd(cast(state, now, rng), rng);
+      // Keep the original twenty routes, including each wait, pull and customer.
+      // Replay the wait with neutral surprise rolls so these measure ordinary earnings.
+      const dice: number[] = [];
+      rollCast(
+        () => {
+          const value = rng();
+          dice.push(value);
+          return value;
+        },
+        SPOT_FISH[state.spot],
+        castLevel(state),
+      );
+      state = rollCrowd(cast(state, now, rolls(...dice, 0.5)), rng);
       if (state.phase.kind !== 'waiting') throw new Error('the cast did not start');
       now = state.phase.biteAt + 250;
       ({ state, now } = fightWell(hook(state, now, rng), now));
@@ -538,6 +552,7 @@ describe('prices', () => {
       squid: 8,
       catty: 10,
       chomper: 12,
+      seal: 20,
     });
     expect(purchaseCost(initialState())).toBe(3);
     expect(purchaseCost({ ...initialState(), hasRod: true })).toBe(6);
@@ -1163,6 +1178,7 @@ describe('fish sizes and pulls', () => {
       squid: 1900,
       catty: 1900,
       chomper: 1900,
+      seal: 2200,
     });
     expect(BEGINNER_HOOK_WINDOW_MS).toBe(3000);
     // A minnow leaves plenty.
@@ -1814,6 +1830,167 @@ describe('selling', () => {
   });
 });
 
+describe('surprise catches', () => {
+  it('leaves the lesson alone, then offers the seal with either regular hook window', () => {
+    for (const n of [0, 1, 2]) {
+      const start = fresh({ caught: { minnow: n, buttonfish: 0 } });
+      expect(cast(start, 0, rolls(0, 0, 0.999)).phase).toMatchObject({ fish: 'minnow' });
+    }
+    for (const start of [seasoned(), deep()]) {
+      const ordinary = SPOT_FISH[start.spot];
+      const wait = waitOf(start, castDice(ordinary, [], true, { seal: 0.99 }));
+      expect(wait.fish).toBe('seal');
+      expect(wait.biteEndsAt - wait.biteAt).toBe(HOOK_WINDOW_MS[ordinary]);
+    }
+    const upgraded = seasoned({ hasRod: true, hasStall: true, spot: 'deep' });
+    expect(
+      waitOf(upgraded, castDice('buttonfish', [], true, { species: 0.9, seal: 0.99 })).fish,
+    ).toBe('seal');
+    const sea = seasoned({ spot: 'ocean', hasRod: true, seaRod: true });
+    const wait = waitOf(sea, castDice('jelly', [], true, { species: 0.999 }));
+    expect(wait.fish).toBe('chomper');
+  });
+
+  it('rolls separate strong pulls and a longer, replayable starter-rod fight', () => {
+    const line = cast(seasoned(), 0, castDice('minnow', [], true, { seal: 0.99 }));
+    const start = hook(line, BITE, seeded(8));
+    const phase = fighting(start);
+    expect(phase.fish).toBe('seal');
+    expect(FIGHT.seal.pullPerS).toBeGreaterThan(FIGHT.buttonfish.pullPerS);
+    expect(FIGHT.seal.pullStrainPerS).toBeGreaterThan(FIGHT.buttonfish.pullStrainPerS);
+    expect(new Set(phase.pulls.map((p) => p.to - p.from)).size).toBeGreaterThan(1);
+    for (const [i, pull] of phase.pulls.entries()) {
+      expect(pull.from).toBeGreaterThan(phase.pulls[i - 1]?.to ?? BITE);
+    }
+    const fine = fightWell(start, BITE);
+    const heavy = fightWell(
+      hook(cast(deep(), 0, castDice('buttonfish', [])), BITE, seeded(8)),
+      BITE,
+    );
+    expect(heavy.state.carrying?.fish).toBe('buttonfish');
+    expect(fine.state.carrying?.fish).toBe('seal');
+    expect(fine.now).toBeGreaterThan(heavy.now);
+    // The same inputs, drawing only at changes of the button and a single late frame.
+    let sparse = holdStart(start, BITE + 10);
+    for (const pull of phase.pulls) {
+      if (pull.from >= fine.now) break;
+      sparse = holdEnd(sparse, Math.ceil(pull.from / 10) * 10);
+      sparse = holdStart(sparse, Math.ceil(pull.to / 10) * 10);
+    }
+    expect(tick(sparse, fine.now + 10_000)).toEqual(fine.state);
+    expect(tick(holdStart(start, BITE), BITE + 30_000).lastOutcome).toMatchObject({
+      why: 'snapped',
+    });
+  });
+
+  it('credits a hidden roll below 2% only on landing, including in The Deep Sea', () => {
+    for (const start of [
+      seasoned(),
+      seasoned({ spot: 'ocean', hasRod: true, seaRod: true, dockSpend: 3 }),
+    ]) {
+      for (const cane of [0.01999, 0.02, 0.02001]) {
+        const expected = Number(cane < 0.02);
+        const dice = castDice(SPOT_FISH[start.spot], [], true, { cane });
+        const fight = hooked(start, dice);
+        expect(fight.canes).toBe(0);
+        expect(fromSave(toSave(fight))?.canes).toBe(0);
+        const { state, now } = fightWell(fight, BITE + 100);
+        expect(state.canes).toBe(expected);
+        expect(state.carrying?.fish).toBe(SPOT_FISH[start.spot]);
+        expect(basketCount(state.caught)).toBe(basketCount(start.caught) + 1);
+        expect(state.coins).toBe(0);
+        expect(tick(state, now + 10_000).canes).toBe(expected);
+        expect(fromSave(toSave(state))).toMatchObject({
+          canes: expected,
+          carrying: state.carrying,
+          lastOutcome: null,
+        });
+      }
+    }
+  });
+
+  it('loses the hidden cane on a miss, a snapped line or an escape', () => {
+    const start = seasoned({ canes: 1 });
+    const line = cast(start, 0, castDice('minnow', [], true, { cane: 0 }));
+    const fight = hook(line, BITE, low);
+    const noBite = cast(start, 0, castDice('minnow', [], false, { cane: 0 }));
+    for (const miss of [
+      hook(line, 1000, low),
+      tick(noBite, 60_000),
+      tick(line, 60_000),
+      tick(fight, 60_000),
+      tick(holdStart(fight, BITE), 60_000),
+    ]) {
+      expect(miss.lastOutcome?.kind).toBe('missed');
+      expect(miss.canes).toBe(1);
+      expect(miss.caught).toEqual(start.caught);
+    }
+  });
+
+  it('keeps a starter seal and cane through reload, then sells each once at its fixed price', () => {
+    const fight = hooked(seasoned(), castDice('minnow', [], true, { seal: 0.99, cane: 0 }));
+    const { state } = fightWell(fight, BITE + 100);
+    const loaded = fromSave(toSave(state));
+    if (!loaded) throw new Error('lost starter catch');
+    const bucket = stowCatch(loaded, 0).state;
+    const morning = sleep({ ...bucket.farm, remainingMs: 0 }, low);
+    const restored = fromSave(toSave({ ...bucket, farm: morning }));
+    expect(restored).toMatchObject({ farm: { day: 2 }, canes: 1, basket: { seal: 1 } });
+    expect(basketCount(bucket.basket)).toBe(1);
+    expect(loaded.best.seal).toBe(state.carrying?.sizeCm);
+    const stocked = {
+      ...loaded,
+      x: PLACE_X.stall,
+      farm: {
+        ...loaded.farm,
+        house: true,
+        plots: [null, null, null, null],
+        carrots: 1,
+        harvested: 1,
+      },
+    };
+    const waiting = tick(stocked, 45_000);
+    expect(waiting.crowd.queue.map((c) => c.order)).toEqual(['cane', 'seal']);
+    const sold = serve(waiting, 1, 45_000);
+    expect(sold).toMatchObject({
+      coins: 30,
+      canes: 0,
+      carrying: state.carrying,
+      farm: { carrots: 1 },
+    });
+    expect(serve(sold, 1, 45_000)).toBe(sold);
+    const done = serve(sold, 2, 45_000);
+    expect(done).toMatchObject({
+      coins: 50,
+      canes: 0,
+      carrying: null,
+      farm: { carrots: 1, sales: 2, earnings: 50 },
+    });
+    expect(fromSave(toSave(done))?.canes).toBe(0);
+  });
+
+  it('reserves canes only for new arrivals at or after the landing, even on a late frame', () => {
+    const fight = hooked(fresh(), low);
+    const holding = holdStart(fight, BITE + 100);
+    const end = fightAt(fighting(holding), 60_000).end;
+    if (end?.kind !== 'caught') throw new Error('expected a landed fish');
+    for (const offset of [-1, 0, 1]) {
+      const start = { ...holding, crowd: { ...initialState().crowd, nextAt: end.at + offset } };
+      const late = tick(start, 45_000);
+      expect(late).toEqual(tick(tick(tick(start, end.at - 1), end.at), 45_000));
+      expect(late.crowd.queue.map((c) => c.order)).toEqual(
+        offset < 0 ? ['minnow', 'cane'] : ['cane', 'minnow'],
+      );
+      const regular = serve({ ...late, x: PLACE_X.stall }, offset < 0 ? 1 : 2, 45_000);
+      expect(regular).toMatchObject({ coins: 1, canes: 1, carrying: null });
+    }
+    const two = tick({ ...initialState(), canes: 2 }, 45_000);
+    expect(two.crowd.queue.map((c) => c.order)).toEqual(['cane', 'cane']);
+    const empty = withCustomers(fresh({ x: PLACE_X.stall }), 0, 'cane');
+    expect(serve(empty, 1, 0)).toBe(empty);
+  });
+});
+
 describe('fish after both dock upgrades', () => {
   const start = seasoned({ hasStall: true, hasRod: true, dockSpend: 9 });
   it('the lightning rod costs 100 coins and adds 10% to each uncommon and rare fish', () => {
@@ -1846,7 +2023,7 @@ describe('fish after both dock upgrades', () => {
         expect(biteFish(spot, n)).toBe(ids[i]);
       }
       expect(
-        cast({ ...start, spot, hasStall: false }, 0, rolls(0, 0, 0, 0.99)).phase,
+        cast({ ...start, spot, hasStall: false }, 0, rolls(0, 0, 0, 0.94)).phase,
       ).toMatchObject({ fish: ids[0] });
     }
   });

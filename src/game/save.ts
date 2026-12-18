@@ -7,6 +7,7 @@
  * Storage can be missing, full or blocked (private windows, embedded views).
  * Every access is wrapped, and the game plays the same without it.
  */
+import { validDinner } from './dinner';
 import { APPLES, BED_COUNT, DAY_MS, newFarm, validFarm, type Farm } from './farm';
 import {
   SIZE_CM,
@@ -28,7 +29,7 @@ export const SAVE_KEY = 'fishy.save.v1';
  * paw. Version 3 predates the farm. Version 4 gardens
  * keep their progress and receive the expanded patch.
  */
-export const SAVE_VERSION = 13;
+export const SAVE_VERSION = 15;
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -38,10 +39,13 @@ export interface StorageLike {
 
 export interface SaveData {
   readonly farm: Farm;
+  readonly westont: GameState['westont'];
+  readonly dinner: GameState['dinner'];
   readonly v: number;
   readonly coins: number;
   readonly dockSpend: number;
   readonly basket: Basket;
+  readonly canes: number;
   readonly hasStall: boolean;
   readonly seaRod: boolean;
   readonly hasRod: boolean;
@@ -57,10 +61,13 @@ export interface SaveData {
 export function toSave(state: GameState): SaveData {
   return {
     v: SAVE_VERSION,
+    westont: state.westont,
+    dinner: state.dinner,
     farm: state.farm,
     coins: state.coins,
     dockSpend: state.dockSpend,
     basket: { ...state.basket },
+    canes: state.canes,
     hasStall: state.hasStall,
     seaRod: state.seaRod,
     hasRod: state.hasRod,
@@ -79,19 +86,10 @@ export function toSave(state: GameState): SaveData {
 export function fromSave(raw: unknown, now = 0): GameState | null {
   if (
     !isRecord(raw) ||
-    (raw.v !== 1 &&
-      raw.v !== 2 &&
-      raw.v !== 3 &&
-      raw.v !== 4 &&
-      raw.v !== 5 &&
-      raw.v !== 6 &&
-      raw.v !== 7 &&
-      raw.v !== 8 &&
-      raw.v !== 9 &&
-      raw.v !== 10 &&
-      raw.v !== 11 &&
-      raw.v !== 12 &&
-      raw.v !== SAVE_VERSION)
+    typeof raw.v !== 'number' ||
+    !Number.isInteger(raw.v) ||
+    raw.v < 1 ||
+    raw.v > SAVE_VERSION
   )
     return null;
   let farm = newFarm();
@@ -109,19 +107,11 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
     if (!validFarm(raw.farm, 5)) return null;
     const { queen, ...rest } = raw.farm as Farm & { queen: boolean };
     farm = { ...rest, pets: queen ? ['queen'] : [] };
-  } else if (
-    raw.v === 6 ||
-    raw.v === 7 ||
-    raw.v === 8 ||
-    raw.v === 9 ||
-    raw.v === 10 ||
-    raw.v === 11 ||
-    raw.v === 12 ||
-    raw.v === SAVE_VERSION
-  ) {
+  } else if (raw.v >= 6) {
     if (!validFarm(raw.farm, raw.v)) return null;
     farm = raw.farm;
   }
+  if (raw.v < 15) farm = { ...farm, fridge: [], storedApples: 0, meals: 0 };
   if (raw.v < 7) farm = { ...farm, haul: null };
   if (raw.v < 8) {
     farm = {
@@ -154,6 +144,8 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
     farm = { ...farm, laid: 0, capsicums: 0, cucumbers: 0, bananas: 0, boxes: [{ broods: [] }] };
   // Only real fish live in the breeding boxes.
   if (farm.boxes.some((box) => box.broods.some((brood) => !isFish(brood.kind)))) return null;
+  const canes = raw.v < 15 ? 0 : raw.canes;
+  if (!isCount(canes)) return null;
   const basket = readBasket(raw.basket);
   const caught = readBasket(raw.caught);
   const best = raw.v === 1 ? { minnow: 0, buttonfish: 0 } : readBasket(raw.best);
@@ -189,17 +181,19 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
     if (
       fish !== 'minnow' &&
       fish !== 'buttonfish' &&
+      fish !== 'seal' &&
       (basket[fish] || caught[fish]) &&
       (spotFor(fish) === 'ocean' ? !seaRod : upgrades < 2)
     )
       return null;
   }
-  return {
+  const game: GameState = {
     ...initialState(now),
     farm,
     coins: raw.coins,
     dockSpend,
     basket,
+    canes,
     hasStall: raw.hasStall,
     seaRod,
     hasRod: raw.hasRod,
@@ -209,6 +203,13 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
     best,
     carrying,
   };
+  if (raw.v < 15) return game;
+  const { westont, dinner } = raw;
+  if (westont !== null && westont !== 'room' && westont !== 'path') return null;
+  if (westont && (farm.remainingMs || carrying)) return null;
+  if (westont === 'room' && !farm.owned.includes('restaurant')) return null;
+  if (!validDinner(dinner, game) || (dinner.status !== 'closed' && westont !== 'room')) return null;
+  return { ...game, westont, dinner };
 }
 
 /** The carried fish, null for none, or undefined if the save is damaged. */

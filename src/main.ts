@@ -10,6 +10,7 @@ import { createGameClock } from './game/clock';
 import { hintFor, type Hint } from './game/hints';
 import {
   PLACE_X,
+  takesSide,
   purchaseCost,
   buy,
   buySeaRod,
@@ -246,6 +247,7 @@ function report(previous: GameState, next: GameState): void {
       news.push(
         `You caught ${outcome.fish === 'angler' ? 'an' : 'a'} ${FISH_NAME[outcome.fish]}, ${outcome.sizeCm} centimetres.${best}`,
       );
+    if (outcome.cane) news.push('You also landed a giant candy cane!');
   }
   if (next.phase.kind === 'fighting' && previous.phase.kind !== 'fighting')
     news.push(next.phase.pet ? petNames[next.phase.pet] + ' hooked!' : 'Hooked!');
@@ -272,7 +274,7 @@ function report(previous: GameState, next: GameState): void {
       if (gone.has(each)) continue;
       if (each.served) {
         const pays = next.coins - previous.coins;
-        const dish = sideDish(previous.farm);
+        const dish = takesSide(each.customer.order) ? sideDish(previous.farm) : null;
         if (dish) news.push(`${crops[dish].name} side dish! ${crops[dish].bonus} extra coins.`);
         app.showGain(pays);
         news.push(

@@ -532,6 +532,26 @@ describe('customers', () => {
     }
   });
 
+  it('welcomes Turtle Bub and Disco Penguin from the morning after opening night', () => {
+    const base = initialState();
+    for (const [roll, look] of [
+      [0.8, 6],
+      [0.95, 7],
+    ] as const) {
+      const visitor = (day: number, completedDay: number) =>
+        tick(
+          rollCrowd(
+            { ...base, farm: { ...base.farm, day }, dinner: { ...base.dinner, completedDay } },
+            () => roll,
+          ),
+          FIRST_CUSTOMER_MS,
+        ).crowd.queue[0]?.look;
+      expect(visitor(3, 0)).toBeLessThan(6);
+      expect(visitor(3, 3)).toBeLessThan(6);
+      expect(visitor(4, 3)).toBe(look);
+    }
+  });
+
   it('each customer is one of the characters there are to draw', () => {
     const looks = new Set<number>();
     for (let i = 1; i <= 100; i++) {

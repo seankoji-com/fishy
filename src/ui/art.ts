@@ -166,6 +166,7 @@ export const ROD_GRIP = { x: 44, y: -62 } as const;
 /** Where a caught fish is held, in the cat's own coordinates. */
 const SMALL_HOLD = { x: 43, y: -120, scale: 1 };
 export const HELD: Readonly<Record<FishId, { x: number; y: number; scale: number }>> = {
+  seal: { x: 44, y: -115, scale: 1 },
   mousefish: SMALL_HOLD,
   flying: SMALL_HOLD,
   parrot: SMALL_HOLD,
@@ -330,6 +331,14 @@ export function minnow(): Drawing {
 
 // Each outline doubles as the shadow. Keep the nose, wings and jaws legible without colour.
 const CATCHES = {
+  seal: {
+    shape:
+      'M-18 -4Q-26 -17 -30 -11Q-32 -7 -26 -2Q-35 1 -29 5Q-25 7 -20 4C-11 17 8 16 18 10Q24 6 23 0Q31 -3 27 -7L24 -8Q21 -20 10 -18Q2 -17 1 -9Q-11 -11 -18 -4Z',
+    colour: '#9BC3F8',
+    detail:
+      'M-3 1Q-9 10 -4 10Q3 10 7 3M12 -14L18 -11M24 -8L22 -6L20 -8ZM16 -4Q19 -1 23 -3L21 1L19 -2M15 -7L9 -9M14 -5L8 -5M14 -3L9 -1',
+    eye: [15, -10],
+  },
   mousefish: {
     shape:
       'M-15 -2Q-24 -9 -23 -2Q-24 6 -15 3Q-10 12 7 6L11 10L12 5L27 0L11 -2Q6 -11 -4 -8Q-10 -15 -11 -6Z',
@@ -549,10 +558,22 @@ function face({ y, gap, mouthY }: Face, mood: Mood): string {
   return eyes + brows + mouth;
 }
 
-/** The fish a served customer walks off with, tucked under one arm. */
+/** A peppermint hook with a broad white stripe between each band. */
+export function candyCane(): Drawing {
+  const hook =
+    'M-23 4H8C26 4 26 -16 12 -16Q2 -16 2 -8Q2 -2 9 -4Q13 -11 14 -5Q14 -3 9 -3H-23Q-30 0 -23 4Z';
+  const bands =
+    'M-21 -3L-16 4H-10L-15 -3ZM-9 -3L-4 4H2L-3 -3ZM3 -3L8 4L14 3L9 -3ZM14 -6L21 -5L20 -11L14 -12ZM10 -16L4 -13L9 -6L13 -9Z';
+  return {
+    ink: `<path class="p" data-cane d="${hook}"/>`,
+    wash: `<path fill="${COLOUR.pink}" d="${bands}"/>`,
+  };
+}
+
+/** The order a served customer walks off with, tucked under one arm. */
 function carried(order: OrderId): Drawing {
   const { fish: id, count } = ORDERS[order];
-  const drawing = fish(id);
+  const drawing = id ? fish(id) : candyCane();
   const scale = id === 'buttonfish' ? 0.34 : 0.6;
   const ink: string[] = [];
   const wash: string[] = [];
@@ -679,7 +700,7 @@ export const BUBBLE = { width: 38, height: 37, point: 6, bar: 26 } as const;
 /** Picture-only orders stay visible until served. */
 export function orderBubble(order: OrderId): Drawing {
   const { fish: id, count } = ORDERS[order];
-  const drawing = fish(id);
+  const drawing = id ? fish(id) : candyCane();
   const scale = id === 'buttonfish' ? 0.3 : 0.5;
   const top = -BUBBLE.point - BUBBLE.height;
   const ink: string[] = [
@@ -689,7 +710,9 @@ export function orderBubble(order: OrderId): Drawing {
   const wash: string[] = [];
   for (let i = 0; i < count; i += 1) {
     const y = count === 1 ? top + 14 : top + 8 + i * 11;
-    const place = `translate(${id === 'buttonfish' ? -3 : 1.5} ${y}) scale(${scale})`;
+    const place = id
+      ? `translate(${id === 'buttonfish' ? -3 : 1.5} ${y}) scale(${scale})`
+      : `translate(3 ${top + 17}) rotate(-60) scale(${scale})`;
     ink.push(
       `<g data-part="wanted" transform="${place}" stroke-width="${round(2 / scale)}">${drawing.ink}</g>`,
     );

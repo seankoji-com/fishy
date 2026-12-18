@@ -112,35 +112,12 @@ export function sellHaul(state: GameState): GameState {
   };
 }
 
-export function cook(state: GameState, index: number): GameState {
-  const { farm } = state;
-  if (!farm.owned.includes('restaurant') || !farm.haul?.length || farm.remainingMs) return state;
-  const haul = [...farm.haul];
-  const recipe = menu[index];
-  let pays = 1;
-  if (recipe) {
-    for (const item of recipe.needs) {
-      const slot = haul.indexOf(item);
-      if (slot < 0) return state;
-      haul.splice(slot, 1);
-    }
-    pays = dishPrice(farm.day, recipe);
-  } else if (index === menu.length) haul.shift();
-  else return state;
-  return {
-    ...state,
-    coins: state.coins + pays,
-    farm: { ...farm, haul, earnings: farm.earnings + pays },
-  };
-}
 export const EGG_PRICE = 1;
 export const OMELETTE_PRICE = 3;
-export function useEgg(state: GameState, action: 'sell' | 'omelette'): GameState {
+export function sellEgg(state: GameState): GameState {
   const { farm } = state;
   if (!farm.eggs) return state;
-  if (action === 'omelette' && (farm.remainingMs || !farm.owned.includes('restaurant')))
-    return state;
-  const pays = action === 'sell' ? EGG_PRICE : OMELETTE_PRICE;
+  const pays = EGG_PRICE;
   return {
     ...state,
     coins: state.coins + pays,

@@ -51,6 +51,34 @@ const progress: GameState = {
 };
 
 describe('saving', () => {
+  it('gives old saves an empty fridge, then saves the Westont path and ingredients together', () => {
+    const old = {
+      ...toSave(progress),
+      v: 13,
+      farm: { ...progress.farm, fridge: undefined, storedApples: undefined, meals: undefined },
+    };
+    const restored = fromSave(old)!;
+    expect(restored.farm).toMatchObject({ fridge: [], storedApples: 0, meals: 0 });
+    const save = toSave({
+      ...restored,
+      westont: 'path',
+      farm: {
+        ...restored.farm,
+        remainingMs: 0,
+        house: true,
+        owned: ['tree', 'suit', 'restaurant'],
+        storedApples: 3,
+        fridge: ['kelp', 'kelp', 'kelp', 'prawn', 'prawn'],
+      },
+    });
+    expect(fromSave(save)).toMatchObject({ westont: 'path', farm: save.farm });
+    for (const fridge of [['sardine'], null, 2])
+      expect(fromSave({ ...save, farm: { ...save.farm, fridge } })).toBeNull();
+    expect(fromSave({ ...save, westont: 'beach' })).toBeNull();
+    expect(fromSave({ ...save, farm: { ...save.farm, remainingMs: 10 } })).toBeNull();
+    expect(fromSave({ ...save, dinner: {} })).toBeNull();
+  });
+
   it('round-trips progress', () => {
     const storage = memoryStorage();
     expect(saveGame(storage, progress)).toBe(true);
@@ -76,6 +104,14 @@ describe('saving', () => {
     expect(fight.phase.kind).toBe('fighting');
     saveGame(storage, fight);
     expect(loadGame(storage)).toEqual(progress);
+  });
+
+  it('keeps version 13 progress and validates the new separate cane stock', () => {
+    const saved = toSave({ ...progress, canes: 2 });
+    expect(fromSave({ ...saved, v: 13, canes: undefined })).toEqual(progress);
+    expect(fromSave(saved)?.canes).toBe(2);
+    for (const canes of [undefined, -1, 0.5, '1', Number.MAX_SAFE_INTEGER + 1])
+      expect(fromSave({ ...saved, canes })).toBeNull();
   });
 
   it('saves personal bests', () => {

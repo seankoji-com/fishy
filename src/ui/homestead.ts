@@ -278,7 +278,7 @@ ${farm.pets.map((id) => `<g data-pet="${id}">${petArt(id)}</g>`).join('')}   </g
        : ''
    }
    <g data-pier-sign transform="translate(${PIER_SIGN.x} ${PIER_SIGN.y})"><path d="M0 2v-32" stroke-width="6"/>${paint('M-38 -32H26L44 -19L26 -6H-38Z', '#ffe09c')}
-   <text class="yard-letter" font-size="${LETTER_SIZE}" text-anchor="middle" x="-2" y="-13">Pier →</text></g>
+   <text class="yard-letter" font-size="${LETTER_SIZE}" text-anchor="middle" x="-2" y="-13">${night ? 'Westont' : 'Pier →'}</text></g>
    <text class="yard-letter" x="91" y="${room === 1 ? 302 : farm.pets.length > 3 ? 318 : 296}" font-size="${LETTER_SIZE}" text-anchor="middle">${room === 1 ? 'Fishbowl' : 'Pond'} · ${farm.pets.length}/${room}</text>
    <text class="yard-letter" x="164" y="222" font-size="${LETTER_SIZE}" text-anchor="middle">${farm.house ? 'House' : 'Cushion'}</text>
  </g>`;

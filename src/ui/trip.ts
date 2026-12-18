@@ -1,15 +1,11 @@
 import './trip.css';
-import { countCoins } from './view';
+
 import {
   buoy,
   cargo,
   dishPrice,
   saveDive,
-  cook,
-  useEgg,
-  OMELETTE_PRICE,
   diveAt,
-  menu,
   sites,
   special,
   startDive,
@@ -19,7 +15,7 @@ import {
   type Ingredient,
 } from '../game/dive';
 import type { GameState } from '../game/rules';
-import { cat, customer, sketch } from './art';
+import { cat, sketch } from './art';
 import { petArt } from './homestead';
 
 const drawings = {
@@ -177,63 +173,11 @@ export function createTrip(
     });
     find('#surface').setAttribute('aria-disabled', String(target === 'boat'));
   }
-  function dinner() {
-    const state = read();
-    const { day, eggs } = state.farm;
-    const haul = state.farm.haul ?? [];
-    if (!eggs && !haul.length) return;
-    const guest = special(day);
-    dialog.innerHTML = `<section class="trip-paper supper">
-      <h2>Reef supper · ${countCoins(state.coins)}</h2>
-      <div class="order"><svg viewBox="-32 -80 64 84" aria-hidden="true">${sketch(customer(day), { filter: '' })}</svg>
-      <p>${haul.length ? `“${guest.name}, please!”<br>+2 tip for the special` : '“An omelette, please!”'}</p></div>
-      <div class="supplies">${haul.map((item) => food(item) + item).join(' · ')}${eggs ? `<svg viewBox="0 0 32 36" aria-hidden="true"><path fill="#ffe697" d="M17 4C27 4 36 34 17 34S8 4 17 4Z"/><path fill="none" stroke="currentColor" stroke-width="2" d="M14 2C24 2 33 32 14 32S5 2 14 2Z"/></svg><span>Eggs · ${eggs}</span>` : ''}</div>
-      <div class="recipes">${
-        haul.length
-          ? ` ${menu.map((dish, i) => `<button data-meal="${i}" aria-disabled="${!dish.needs.every((item) => haul.includes(item))}">${dish.name} · +${dishPrice(day, dish)}<small>${dish.needs.join(' + ')}</small></button>`).join('')}
-      <button data-meal="${menu.length}">Broth · +1<small>Uses first item</small></button>`
-          : ''
-      }
-      ${eggs ? `<button id="omelette">Omelette · +${OMELETTE_PRICE}<small>1 egg</small></button>` : ''}</div>
-      <p role="status" id="bill">Choose a dish to serve.</p>
-      <button id="leave-table">Back home</button></section>`;
-    buttons('[data-meal]').forEach(
-      (b, i) =>
-        (b.onclick = () => {
-          const before = read();
-          const next = cook(before, i);
-          if (next === before) {
-            label('#bill', 'You need ' + menu[i]?.needs.join(' and ') + '.');
-            return;
-          }
-          serve(next, menu[i]?.name ?? 'Broth');
-        }),
-    );
-    if (eggs) find('#omelette').onclick = () => serve(useEgg(read(), 'omelette'), 'Omelette');
-    function serve(next: GameState, name: string) {
-      const before = read();
-      if (next === before) return;
-      commit(next);
-      const receipt = `${name} served! +${countCoins(next.coins - before.coins)}. You have ${next.coins}.`;
-      if (!next.farm.haul?.length && !next.farm.eggs) return close(receipt);
-      dinner();
-      label('#bill', receipt);
-    }
-    find('#leave-table').onclick = () =>
-      close(
-        haul.length ? 'Serve the rest before you sleep.' : 'Your eggs will keep until tomorrow.',
-      );
-    if (!dialog.open) dialog.showModal();
-    find('.recipes button:not([aria-disabled=true])').focus();
-  }
   dialog.oncancel = (e) => {
     if (dive) {
       e.preventDefault();
       choose('boat');
-    } else if (read().farm.haul?.length) {
-      e.preventDefault();
-      close('Serve the rest before you sleep.');
     }
   };
-  return { plan, dinner, frame, open: () => dialog.open };
+  return { plan, frame, open: () => dialog.open };
 }

@@ -13,6 +13,7 @@ import {
   SEA_ROD_COST,
   inScuba,
   ORDERS,
+  takesSide,
   purchaseCost,
   FISH_IDS,
   SCHOOLS,
@@ -28,7 +29,7 @@ import {
   type ShownAction,
   type SpotId,
 } from '../game/rules';
-import { arrow, fish, coin, icon, rodIcon, stallIcon, turnIcon } from './art';
+import { arrow, candyCane, fish, coin, icon, rodIcon, stallIcon, turnIcon } from './art';
 import { createPresses, createWalkHolds, type Direction } from './presses';
 import { createScene } from './scene';
 import {
@@ -172,6 +173,10 @@ const FISH_VIEWBOX: Partial<Record<FishId, string>> = {
 };
 
 const PLACES: readonly PlaceId[] = ['stall', 'bucket', 'edge'];
+
+function caneIcon(): string {
+  return icon(candyCane(), '-29 -20 56 34', 'icon icon--cane');
+}
 
 function fishIcon(id: FishId, className = 'icon'): string {
   return icon(fish(id), FISH_VIEWBOX[id] ?? '-31 -23 64 46', className);
@@ -655,15 +660,18 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     }
     // Keep the notes out of the fishing spots on a full dock.
     const visible =
-      parts.length > 4
+      parts.length + Number(state.canes > 0) > 4
         ? `<span aria-hidden="true">${basketCount(state.basket)} fish · ${parts.length} kinds</span>`
-        : parts.length === 0
+        : !parts.length && !state.canes
           ? `<span aria-hidden="true">empty</span>`
           : parts.join('');
+    const canes = state.canes
+      ? `<span class="basket__fish" aria-hidden="true">${caneIcon()}×${state.canes}</span><span class="sr-only">${state.canes} giant candy cane${state.canes === 1 ? '' : 's'}</span>`
+      : '';
     setHtml(
       'basket',
       basket,
-      `<span aria-hidden="true">Bucket:</span> ${visible}<span class="sr-only">Bucket: ${describeBasket(state.basket)}</span>`,
+      `<span aria-hidden="true">Bucket:</span> ${visible}<span class="sr-only">Bucket: ${describeBasket(state.basket)}</span> ${canes}`,
     );
   }
 
@@ -675,8 +683,8 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       const count = order.count > 1 ? `×${order.count}` : '';
       return (
         `<span class="queue__order" aria-hidden="true">` +
-        `${fishIcon(order.fish, `icon icon--${order.fish}`)}${count}` +
-        `<span class="queue__pays">= ${order.pays + bonus}</span>${icon(coin(), '-12 -12 26 26')}` +
+        `${order.fish ? fishIcon(order.fish, `icon icon--${order.fish}`) : caneIcon()}${count}` +
+        `<span class="queue__pays">= ${order.pays + (takesSide(each.order) ? bonus : 0)}</span>${icon(coin(), '-12 -12 26 26')}` +
         `</span>`
       );
     });
@@ -696,7 +704,9 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     if (words === null) return;
     const parts: string[] = [];
     const bySpot = FISH_IDS.filter((id) => state.best[id]).length > 4;
-    for (const id of bySpot ? SCHOOLS[state.spot] : FISH_IDS) {
+    const local =
+      state.spot === 'ocean' ? SCHOOLS.ocean : ([...SCHOOLS[state.spot], 'seal'] as const);
+    for (const id of bySpot ? local : FISH_IDS) {
       const size = state.best[id] ?? 0;
       if (size > 0) {
         parts.push(

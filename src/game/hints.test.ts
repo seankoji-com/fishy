@@ -69,10 +69,12 @@ describe('hints', () => {
     expect(hintFor(fight, pull.from)).toEqual({ id: 'pull', text: "It's pulling! Let go!" });
     expect(hintFor(fight, pull.to - 1)).toBe(PULLING);
     expect(hintFor(fight, pull.to)).toBe(FIRST_FIGHT);
+    const landed = fightWell(fight, biteAt + 100);
+    expect(hintFor(landed.state, landed.now).text).toContain('giant candy cane');
   });
 
   it('walks the catch to the bucket and the cat back to the edge', () => {
-    const waiting = cast(fresh(), 0, low);
+    const waiting = cast(fresh(), 0, half);
     const { biteAt } = waitingPhase(waiting);
     const landed = fightWell(hook(waiting, biteAt + 100, low), biteAt + 100);
     const at = landed.state.lastOutcome?.at ?? 0;

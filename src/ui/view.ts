@@ -20,6 +20,7 @@ import {
   FIGHT_START,
   HOOK_SETTLE_MS,
   ORDERS,
+  takesSide,
   SIZE_CM,
   SPOT_FISH,
   FISH_IDS,
@@ -126,6 +127,7 @@ export interface SceneView {
   readonly heldSize: number;
   /** True for the moment the size of a new catch is lettered by the cat. */
   readonly catchShown: boolean;
+  readonly caneShown: boolean;
   /** Queen arrival progress, or null outside the animation. */
   readonly royal: number | null;
   readonly fightingPet: Pet | null;
@@ -301,6 +303,7 @@ export function sceneView(state: GameState, now: number): SceneView {
         ? (now - last.at) / 2900
         : null,
     catchShown,
+    caneShown: idle && last?.kind === 'caught' && !!last.cane && now - last.at < CAUGHT_SHOW_MS,
     newBest: catchShown && (fresh?.newBest ?? false),
     lift: fresh !== null && now - fresh.at < LIFT_MS,
     liftProgress: fresh ? Math.min(1, (now - fresh.at) / LIFT_MS) : 1,
@@ -519,6 +522,7 @@ export function waterNews(state: GameState, now: number): { key: string; text: s
 export const FISH_NAME: Readonly<Record<FishId, string>> = {
   minnow: 'minnow',
   buttonfish: 'Buttonfish',
+  seal: 'chunky-rabid seal',
   mousefish: 'Sharp-nose Mousefish',
   flying: 'Flying Fish',
   parrot: 'Parrotfish',
@@ -545,7 +549,8 @@ export function catchLabel(fish: FishId, sizeCm: number): [name: string, size: s
 
 /** "1 minnow", "2 minnows", "3 Buttonfish". */
 export function countFish(fish: FishId, count: number): string {
-  const plural = count !== 1 && (fish === 'minnow' || fish === 'eel' || fish === 'barracuda');
+  const plural =
+    count !== 1 && (fish === 'minnow' || fish === 'eel' || fish === 'barracuda' || fish === 'seal');
   return `${count} ${FISH_NAME[fish]}${plural ? 's' : ''}`;
 }
 
@@ -572,7 +577,8 @@ export function countCoins(count: number): string {
 /** "2 minnows for 6 coins". */
 export function describeOrder(order: OrderId, bonus = 0): string {
   const { fish, count, pays } = ORDERS[order];
-  return `${countFish(fish, count)} for ${countCoins(pays + bonus)}`;
+  const item = fish ? countFish(fish, count) : '1 giant candy cane';
+  return `${item} for ${countCoins(pays + (takesSide(order) ? bonus : 0))}`;
 }
 
 /** The queue in words: "1 customer: 2 minnows for 6 coins." */

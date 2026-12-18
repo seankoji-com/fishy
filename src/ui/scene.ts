@@ -31,6 +31,7 @@ import {
   PAPER,
   bobber,
   bucket,
+  candyCane,
   cat,
   coin,
   customer,
@@ -622,8 +623,16 @@ function byTheRod(view: SceneView, words: string, colour: string): string {
 }
 
 function effects(view: SceneView): string {
+  const bonus = view.caneShown
+    ? sketch(candyCane(), {
+        at: 'translate(583 190) rotate(-60) scale(1.5)',
+        scale: 1.5,
+        filter: 'wob-m',
+      })
+    : '';
   if (view.royal !== null && view.landedPet)
     return (
+      bonus +
       `<g data-legend class="ink" stroke-width="2">${petArt(view.landedPet)}</g>` +
       shout(433, 107, petNames[view.landedPet] + '!', COLOUR.yellow) +
       shout(
@@ -665,6 +674,7 @@ function effects(view: SceneView): string {
           ? name.split(' ')
           : [name];
     return (
+      bonus +
       // Water flies where the fish came out.
       `<g transform="translate(${LANDING.x} ${LANDING.y})"><g class="ink splash splash--once" stroke-width="1.8"><path d="M-9,-4 l-6,-9 M9,-4 l6,-9 M0,-6 v-10 M-17,0 l-8,-4 M17,0 l8,-4"/></g></g>` +
       `<g class="pop">` +
@@ -703,6 +713,7 @@ function fightParts(): string {
 export const FISH_SIZE: Readonly<Record<FishId, number>> = {
   minnow: 0.9,
   buttonfish: 0.5,
+  seal: 0.82,
   mousefish: 0.9,
   flying: 0.9,
   parrot: 0.9,
@@ -1245,7 +1256,7 @@ export function createScene(svg: SVGSVGElement): Scene {
         // The fish go over the counter to the customer, the coins come back.
         for (let i = 0; i < order.count; i += 1) {
           fly(
-            fish(order.fish),
+            order.fish ? fish(order.fish) : candyCane(),
             order.fish === 'buttonfish' ? 0.34 : 0.6,
             { x: catAt - 22, y: DECK_Y - 56 },
             { x: theirX + 12, y: DECK_Y - 28 },
@@ -1519,7 +1530,7 @@ export function createScene(svg: SVGSVGElement): Scene {
       }
       draw(
         'effects',
-        `${view.royal !== null}|${view.line}|${view.catchShown}|${view.held ?? ''}|${view.heldCm}|${view.newBest}|${view.hasRod}|${view.snag ?? ''}|${view.thrownBack?.what ?? ''}`,
+        `${view.royal !== null}|${view.line}|${view.catchShown}|${view.caneShown}|${view.held ?? ''}|${view.heldCm}|${view.newBest}|${view.hasRod}|${view.snag ?? ''}|${view.thrownBack?.what ?? ''}`,
         () => effects(view),
       );
       updateCrowd(view);

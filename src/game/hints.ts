@@ -122,6 +122,8 @@ export function hintFor(state: GameState, now: number, touch = false): Hint {
 
   const place = standingAt(state);
 
+  if (last?.kind === 'caught' && last.cane && now - last.at < CATCH_NOTICE_MS && place === 'edge')
+    return { id: 'caught', text: 'A giant candy cane too!' };
   if (last?.kind === 'caught' && last.pet && now - last.at < 3500) {
     const size = last.pet === 'whiskerfin' ? `${last.sizeCm} cm ` : '';
     return {
@@ -154,7 +156,7 @@ export function hintFor(state: GameState, now: number, touch = false): Hint {
   const customer = servable(state, now);
   if (place === 'stall') {
     if (customer) return { id: 'serve', text: 'Tap Sell!' };
-    if (basketCount(state.basket) === 0)
+    if (!state.canes && basketCount(state.basket) === 0)
       return { id: 'walk', text: 'No fish to sell. Go fishing!' };
     const waiting = state.crowd.queue.some((each) => now >= each.readyAt);
     return waiting

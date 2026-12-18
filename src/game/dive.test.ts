@@ -2,7 +2,6 @@ import { expect, it } from 'vitest';
 import {
   buoy,
   cargo,
-  cook,
   diveAt,
   saveDive,
   sellHaul,
@@ -56,7 +55,7 @@ it('changes course without collecting abandoned sites and respects bag capacity'
   expect(swimTo(full, 4, 5000)).toBe(full);
 });
 
-it('migrates v6, saves ingredients and pays for each dish just once', () => {
+it('migrates v6, sells a haul once or saves it for another dinner', () => {
   const save = toSave(home);
   const old = {
     ...save,
@@ -80,18 +79,18 @@ it('migrates v6, saves ingredients and pays for each dish just once', () => {
     ...save,
     farm: { ...save.farm, remainingMs: 0, sales: 1, haul: ['kelp', 'scallop', 'prawn'] },
   })!;
-  expect(cook(returned, 0)).toBe(returned);
   const sold = sellHaul(returned);
   expect(sold.coins).toBe(3);
   expect(sellHaul(sold)).toBe(sold);
   const ready = improve({ ...returned, coins: 36 }, 'restaurant');
   expect(sellHaul(ready)).toBe(ready);
-  const served = cook(ready, 0);
-  expect(served.coins).toBe(5);
-  expect(served.farm.haul).toEqual(['prawn']);
-  expect(cook(served, 0)).toBe(served);
-  expect(cook(served, 3).coins).toBe(6);
-  expect(cook({ ...ready, farm: { ...ready.farm, remainingMs: 100 } }, 0)).toMatchObject({
-    coins: 0,
-  });
+  const morning = sleep(ready.farm, () => 0);
+  expect(morning.fridge).toEqual(['kelp', 'scallop', 'prawn']);
+  expect(startDive({ ...ready, farm: morning }, 0)).toEqual(beginning);
+  expect(sleep({ ...morning, remainingMs: 0, haul: ['kelp'] }, () => 0).fridge).toEqual([
+    'kelp',
+    'scallop',
+    'prawn',
+    'kelp',
+  ]);
 });
