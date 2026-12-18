@@ -7,10 +7,69 @@
     <meta name="theme-color" content="#FCFCFA" />
     <meta
       name="description"
-      content="Fishy: a cat hooks fish, fights them in, carries them to the bucket and sells them to the customers at its stall."
+      content="Fishy: a cat hooks fish, fights them in, carries them to the bucket and sells them to the customers at its stall. Free to play in the browser."
     />
-    <title>Fishy</title>
+    <title>Fishy · a cat fishing game</title>
+    <link rel="canonical" href="https://fishy.seankoji.com/" />
+    <meta name="robots" content="index, follow" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+
+    <!-- Install it to the home screen; it plays offline once loaded. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="application-name" content="Fishy" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Fishy" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+
+    <!-- How a link to the game looks when it is shared. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Fishy" />
+    <meta property="og:url" content="https://fishy.seankoji.com/" />
+    <meta property="og:title" content="Fishy · a cat fishing game" />
+    <meta
+      property="og:description"
+      content="Hook fish, fight them in and sell them at the stall. Dive the Deep Sea in scuba gear, grow a garden and breed fish at home."
+    />
+    <meta property="og:image" content="https://fishy.seankoji.com/social.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="A felt-tip drawing of a cat on a wooden dock, with a bucket, a fish stall and the sea."
+    />
+    <meta property="og:locale" content="en_AU" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Fishy · a cat fishing game" />
+    <meta
+      name="twitter:description"
+      content="Hook fish, fight them in and sell them at the stall. Free to play in the browser."
+    />
+    <meta name="twitter:image" content="https://fishy.seankoji.com/social.png" />
+    <meta
+      name="twitter:image:alt"
+      content="A felt-tip drawing of a cat on a wooden dock, with a bucket, a fish stall and the sea."
+    />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "VideoGame",
+        "name": "Fishy",
+        "url": "https://fishy.seankoji.com/",
+        "image": "https://fishy.seankoji.com/social.png",
+        "description": "A cat hooks fish, fights them in, carries them to the bucket and sells them to the customers at its stall.",
+        "genre": ["Casual", "Fishing", "Simulation"],
+        "gamePlatform": "Web browser",
+        "applicationCategory": "Game",
+        "operatingSystem": "Any",
+        "inLanguage": "en",
+        "isAccessibleForFree": true,
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "AUD" }
+      }
+    </script>
   </head>
   <body>
     <!-- The game fills the screen: the drawing as big as it fits, with the
@@ -194,6 +253,7 @@
             aria-label="Portal to the fish breeding centre"
           ></button>
           <button type="button" hidden id="feed" aria-label="Feed the fish in the pond"></button>
+          <button type="button" id="path" aria-label="Walk down the path to the pier"></button>
           <svg id="home-cat" viewBox="0 0 640 400" aria-hidden="true">
             <g fill="none" class="ink" stroke-width="2.2"><g data-kitty></g></g>
           </svg>
@@ -212,8 +272,7 @@
           <button id="upgrade" type="button">Upgrade house</button>
           <button id="seed" type="button">Carrot</button>
           <button id="sleep" type="button">Go home</button>
-          <button type="button" id="trail">Walk →</button>
-          <button id="dock" type="button">Go fishing →</button>
+          <button id="scuba" type="button" hidden aria-pressed="false">Scuba gear</button>
           <button id="buy-box" type="button" hidden>Box · 50 coins</button>
           <button id="home-portal" type="button" hidden>Portal home</button>
         </div>

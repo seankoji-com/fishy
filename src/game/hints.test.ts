@@ -256,6 +256,16 @@ describe('hints', () => {
     expect(hintFor(rodAtDeep, 0, true).text).toBe('Tap near or deep, then Cast');
   });
 
+  it('sends the cat home for its scuba gear once the Abyssal Coil is bought', () => {
+    const coil = fresh({ hasRod: true, hasStall: true, seaRod: true, spot: 'deep' });
+    expect(hintFor(coil, 0)).toEqual({ id: 'scuba', text: 'Put on scuba gear at home!' });
+    // Away from the edge the dock's own hints come first.
+    expect(hintFor({ ...coil, x: PLACE_X.stall }, 0).id).toBe('walk');
+    expect(hintFor({ ...coil, spot: 'ocean' }, 0).text).toBe('Cast in The Deep Sea');
+    const dived = { ...coil, caught: { ...coil.caught, jelly: 1 } };
+    expect(hintFor(dived, 0).id).toBe('cast');
+  });
+
   it('retires the deep hint when the first deep catch is a Zebra Eel', () => {
     const backAtNear = fresh({
       hasRod: true,

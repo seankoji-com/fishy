@@ -201,6 +201,14 @@ function barn(count: number) {
   </g>`;
 }
 
+/**
+ * The path to the pier: it leaves the path from the door and runs along the
+ * bottom of the yard, where the cat walks, off the right-hand edge. The sign
+ * stands beside it near the edge.
+ */
+const PIER_PATH = 'M232 318Q440 334 700 314';
+export const PIER_SIGN = { x: 566, y: 346 } as const;
+
 export function landscape(farm: Farm, night: boolean) {
   const room = capacity(farm);
   const stars = Array.from(
@@ -226,6 +234,7 @@ export function landscape(farm: Farm, night: boolean) {
    <path d="M-500 166Q-30 147 21 120T139 133T303 139T437 119T622 140T1150 149V450H-500Z" fill="${night ? '#acb7cf' : '#bddfcd'}"/>
    <path d="M-500 209Q-20 172 188 183T600 171L1150 190V455H-500Z" fill="${night ? '#b7d5c8' : '#dcf5c7'}"/>
    <path d="M195 192Q267 220 221 251T275 412" stroke="#fff0c2" stroke-width="34"/>
+   <path data-pier-path d="${PIER_PATH}" stroke="#fff0c2" stroke-width="30"/>
    <path d="M284 164H660v9H284Z" fill="#ffdc9a"/>${fence}
    ${farm.owned.includes('barn') ? barn(farm.chickens) : ''}
    ${farm.house ? cottage() : cushion()}
@@ -266,10 +275,10 @@ ${farm.pets.map((id) => `<g data-pet="${id}">${petArt(id)}</g>`).join('')}   </g
          ? `<path data-patch d="M300 222Q470 213 631 221L636 272Q463 279 298 272Z" fill="#e1af7a"/>`
          : `<path data-patch d="M300 193Q470 178 631 192L638 293Q463 309 298 293Z" fill="#e1af7a"/>
    <path d="M311 244H625" stroke="#b57955" stroke-dasharray="8 9"/>`
-       : `<path d="M236 232Q443 213 690 246" stroke="#fff0c2" stroke-width="30"/>
-   <g transform="translate(509 248)"><path d="M0 5v-57" stroke-width="6"/>${paint('M-40 -60H32L52 -45L32 -31H-40Z', '#ffe09c')}
-   <text class="yard-letter" font-size="${LETTER_SIZE}" text-anchor="middle" y="-40">Dock →</text></g>`
+       : ''
    }
+   <g data-pier-sign transform="translate(${PIER_SIGN.x} ${PIER_SIGN.y})"><path d="M0 2v-32" stroke-width="6"/>${paint('M-38 -32H26L44 -19L26 -6H-38Z', '#ffe09c')}
+   <text class="yard-letter" font-size="${LETTER_SIZE}" text-anchor="middle" x="-2" y="-13">Pier →</text></g>
    <text class="yard-letter" x="91" y="${room === 1 ? 302 : farm.pets.length > 3 ? 318 : 296}" font-size="${LETTER_SIZE}" text-anchor="middle">${room === 1 ? 'Fishbowl' : 'Pond'} · ${farm.pets.length}/${room}</text>
    <text class="yard-letter" x="164" y="222" font-size="${LETTER_SIZE}" text-anchor="middle">${farm.house ? 'House' : 'Cushion'}</text>
  </g>`;
@@ -321,23 +330,28 @@ export interface KittyView {
   readonly size: number;
   /** Seconds, for breathing. */
   readonly t: number;
+  /** In scuba gear, ready to dive at the pier. */
+  readonly scuba?: boolean;
 }
 
 /** The cat at home is smaller than on the dock. */
 const YARD_CAT_SCALE = 0.62;
 
 export function drawKitty(kitty: SVGGElement, view: KittyView) {
-  const key = `${view.step}-${view.blink}-${view.facing}`;
+  const key = `${view.step}-${view.blink}-${view.facing}-${!!view.scuba}`;
   if (kitty.dataset.pose !== key) {
     kitty.dataset.pose = key;
     // Drawn as on the dock, then shrunk whole, so the marker line and the
     // highlighter keep the same size against the cat as they have there.
-    const drawn = sketch(cat('stand', null, 0.5, { step: view.step, blink: view.blink }), {
-      scale: CAT_SCALE,
-      at: `scale(${CAT_SCALE})`,
-      mirror: view.facing < 0,
-      filter: '',
-    });
+    const drawn = sketch(
+      cat('stand', null, 0.5, { step: view.step, blink: view.blink, scuba: view.scuba }),
+      {
+        scale: CAT_SCALE,
+        at: `scale(${CAT_SCALE})`,
+        mirror: view.facing < 0,
+        filter: '',
+      },
+    );
     kitty.innerHTML = `<g transform="scale(${round(YARD_CAT_SCALE / CAT_SCALE)})">${drawn}</g>`;
   }
   const { size } = view;

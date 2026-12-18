@@ -9,6 +9,7 @@ import {
   canBuy,
   castLevel,
   catchesAt,
+  inScuba,
   fightAt,
   servable,
   standingAt,
@@ -29,6 +30,7 @@ export type HintId =
   | 'missed'
   | 'buy'
   | 'deep'
+  | 'scuba'
   | 'caught'
   | 'carry'
   | 'stow'
@@ -166,6 +168,10 @@ export function hintFor(state: GameState, now: number, touch = false): Hint {
   }
 
   if (place === 'edge') {
+    // At the edge, until the first Deep Sea catch: the way there is at home.
+    if (state.seaRod && !inScuba(state) && catchesAt(state, 'ocean') === 0) {
+      return { id: 'scuba', text: 'Put on scuba gear at home!' };
+    }
     if (state.spot === 'ocean') return { id: 'cast', text: 'Cast in The Deep Sea' };
     if (state.hasRod && touch) return { id: 'cast', text: 'Tap near or deep, then Cast' };
     return { id: 'cast', text: state.hasRod ? 'Shift or Space · tap near, hold far' : 'Tap Cast' };

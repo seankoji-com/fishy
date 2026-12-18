@@ -47,6 +47,8 @@ import {
   VISIT_MS,
   buy,
   buySeaRod,
+  changeGear,
+  inScuba,
   buyHouse,
   tend,
   pickApple,
@@ -499,9 +501,20 @@ describe('prices', () => {
     const saved = toSave({ ...paid, caught: { ...paid.caught, jelly: 1 } });
     expect(fromSave(saved)?.caught.jelly).toBe(1);
     expect(fromSave({ ...saved, spot: 'near', seaRod: false })).toBeNull();
-    expect(paid.spot).toBe('ocean');
     expect(buySeaRod(paid)).toBe(paid);
-    expect(fromSave(toSave(paid))?.spot).toBe('ocean');
+    // The coil does not take the cat to sea: the scuba gear at home does.
+    expect(paid.spot).toBe('deep');
+    expect(selectSpot(paid, 'ocean', 0)).toBe(paid);
+    expect(changeGear(longer).spot).toBe('deep');
+    const suited = changeGear(paid);
+    expect(inScuba(suited)).toBe(true);
+    expect(suited.spot).toBe('ocean');
+    expect(selectSpot(suited, 'near', 0).spot).toBe('ocean');
+    expect(fromSave(toSave(suited))?.spot).toBe('ocean');
+    expect(changeGear(suited).spot).toBe('deep');
+    const casting = cast(suited, 0, castDice('jelly', []));
+    expect(casting.phase.kind).toBe('waiting');
+    expect(changeGear(casting).spot).toBe('ocean');
     expect(fromSave({ ...toSave(poor), v: 12, seaRod: undefined })?.seaRod).toBe(false);
     expect([0, 0.45, 0.55, 0.85].map((x) => biteFish('ocean', x))).toEqual([
       'jelly',

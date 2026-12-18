@@ -23,6 +23,7 @@ import { animateReef, reefArt } from './reef';
 import {
   LETTER_SIZE,
   BUCKET_SLOTS,
+  BUCKET_WATER_Y,
   CAT_SCALE,
   HELD,
   COLOUR,
@@ -745,6 +746,8 @@ export interface Scene {
   update(view: SceneView): void;
   /** Move what moves. Call after `update`, once a frame. */
   frame(view: SceneView, motion: Motion): void;
+  /** The bucket was tapped: the fish in it splash. */
+  poke(): void;
 }
 
 /** Something thrown through the air: a fish to a customer, coins to the counter. */
@@ -918,6 +921,12 @@ export function createScene(svg: SVGSVGElement): Scene {
 
   let tail: Element | null = null;
   let flops: Element[] = [];
+  let splashes: Element[] = [];
+  /** How many fish the bucket held at the last update, or null before the first. */
+  let bucketTotal: number | null = null;
+  /** A splash waiting for the next frame's time, and when the last one began. */
+  let bucketSplashDue = false;
+  let bucketSplashAt = -Infinity;
   const walkers = new Map<number, Walker>();
   let flyers: Flyer[] = [];
   /** Sales and bucket drops that have had their throw, so each flies once. */
@@ -1052,15 +1061,51 @@ export function createScene(svg: SVGSVGElement): Scene {
     }
   }
 
-  function frameBucket(now: number, calm: boolean): void {
+  /**
+   * The fish in the bucket bob in the water and take turns to leap and wag.
+   * With the cat beside the bucket they crowd up and leap more often, as if
+   * waiting to be fed. A fish dropped in, or a tap on the bucket, makes them
+   * all jump at once and throw up spray. Calm: they lie still.
+   */
+  function frameBucket(view: SceneView, now: number, calm: boolean): void {
+    if (bucketSplashDue) {
+      bucketSplashDue = false;
+      if (!calm) bucketSplashAt = now;
+    }
     const time = Math.floor(now / AMBIENT_MS) * AMBIENT_MS;
+    const near = view.place === 'bucket';
+    const since = time - bucketSplashAt;
     for (const element of flops) {
       const index = Number(element.getAttribute('data-flop'));
       const x = BUCKET_SLOTS[index] ?? 0;
-      // Each fish has a go in turn, then lies still for a while.
-      const turn = (time / 1000 + index * 1.7) % 5;
-      const angle = calm || turn > 1.1 ? 0 : Math.sin(time / 55 + index) * 14;
-      move(element, 'transform', `translate(${x} 0) rotate(${tenth(angle)} 0 -24)`);
+      if (calm) {
+        move(element, 'transform', `translate(${x} 0)`);
+        continue;
+      }
+      // Everyone jumps for a splash, one just after another.
+      const jump = (since - index * 70) / 650;
+      let hop = jump > 0 && jump < 1 ? Math.sin(jump * Math.PI) * (9 + (index % 2) * 4) : 0;
+      // Otherwise each fish has a go in turn, then lies still for a while.
+      const turn = (time / 1000 + index * 1.7) % (near ? 2.2 : 5);
+      const going = turn < 1.1;
+      if (!hop && going && turn < 0.55) hop = Math.sin((turn / 0.55) * Math.PI) * (near ? 7 : 4);
+      // A gentle bob, never down into the bucket's side.
+      const bob = (1 + Math.sin(time / 420 + index * 1.3)) * (near ? 1.4 : 0.7);
+      const wag = hop || going || near ? Math.sin(time / 55 + index) * (near ? 18 : 14) : 0;
+      move(
+        element,
+        'transform',
+        `translate(${x} ${tenth(-hop - bob)}) rotate(${tenth(wag)} 0 ${BUCKET_WATER_Y})`,
+      );
+    }
+    const spray = !calm && since >= 0 && since < 560 ? since / 560 : null;
+    for (const element of splashes) {
+      move(element, 'opacity', spray === null ? '0' : String(tenth(1 - spray * spray)));
+      move(
+        element,
+        'transform',
+        spray === null ? '' : `translate(0 ${tenth(-9 * Math.sin(spray * Math.PI))})`,
+      );
     }
   }
 
@@ -1398,6 +1443,9 @@ export function createScene(svg: SVGSVGElement): Scene {
   }
 
   return {
+    poke() {
+      bucketSplashDue = true;
+    },
     update(view) {
       for (const group of deepSchools)
         move(group, 'visibility', view.hasRod ? 'visible' : 'hidden');
@@ -1429,7 +1477,11 @@ export function createScene(svg: SVGSVGElement): Scene {
         })
       ) {
         flops = [...(bucketLayer?.querySelectorAll('[data-flop]') ?? [])];
+        splashes = [...(bucketLayer?.querySelectorAll('[data-splash]') ?? [])];
       }
+      // A fish put in the bucket lands with a splash.
+      if (bucketTotal !== null && total > bucketTotal) bucketSplashDue = true;
+      bucketTotal = total;
       // A nibble moves the bobber, not the rod.
       const rodLine = view.line === 'nibble' || view.line === 'bump' ? 'waiting' : view.line;
       draw(
@@ -1441,7 +1493,8 @@ export function createScene(svg: SVGSVGElement): Scene {
       // The lightning rod wears a yellow bolt by the reel while it is in the cat's paw.
       const charged = view.lightning && view.line !== 'none';
       draw('lightning', String(charged), () => (charged ? sketch(LIGHTNING) : ''));
-      const catKey = `${view.pose}|${view.held ?? ''}|${view.heldCm}|${view.step}|${view.blink}|${view.facing}|${view.lift}`;
+      const scuba = view.spot === 'ocean';
+      const catKey = `${view.pose}|${view.held ?? ''}|${view.heldCm}|${view.step}|${view.blink}|${view.facing}|${view.lift}|${scuba}`;
       if (
         draw('cat', catKey, () => {
           const degrees = LEAN[view.pose] ?? 0;
@@ -1451,6 +1504,7 @@ export function createScene(svg: SVGSVGElement): Scene {
               step: view.step,
               blink: view.blink,
               lift: view.lift,
+              scuba,
             }),
             {
               at: `${turn}scale(${CAT_SCALE})`,
@@ -1497,7 +1551,7 @@ export function createScene(svg: SVGSVGElement): Scene {
       frameWeather(now, calm);
       frameReef(now, calm, view.reefLevel);
       frameCat(view, now, calm);
-      frameBucket(now, calm);
+      frameBucket(view, now, calm);
       frameCrowd(view, now, calm);
       throwThings(view, now, calm);
       if (motion.cast !== null) frameCast(view, motion.cast);

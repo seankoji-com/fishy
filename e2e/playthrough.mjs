@@ -38,6 +38,10 @@ const TYPES = {
   '.svg': 'image/svg+xml',
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
+  '.png': 'image/png',
+  '.webmanifest': 'application/manifest+json',
+  '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml',
 };
 
 function serve() {
@@ -245,18 +249,33 @@ function handDriven({ seed, save, saveKey }) {
 }
 
 /** Open the game on a hand-driven page. */
+/** Leave home the only way there is: tap the sign and walk down the path to the pier. */
 async function leaveHome(page) {
-  await page.evaluate(() => {
-    if (document.querySelector('#farm')?.open && !document.querySelector('#dock').hidden)
-      document.querySelector('#dock').click();
+  const left = await page.evaluate(() => {
+    const farm = document.querySelector('#farm');
+    const path = document.querySelector('#path');
+    if (!farm?.open || path.hidden) return true;
+    path.click();
+    // A page on the real clock walks on its own; wait for it below.
+    if (!window.game_) return null;
+    for (let i = 0; i < 1000 && farm.open; i += 1) window.game_.play(10);
+    return !farm.open;
   });
+  if (left === null) await page.waitForSelector('#farm', { state: 'hidden', timeout: 15000 });
+  else if (!left) throw new Error('the cat did not reach the pier down the path');
 }
 async function openHandDriven(
   browser,
   url,
   { home = false, viewport, seed = null, save = null, ...options },
 ) {
-  const context = await browser.newContext({ viewport, deviceScaleFactor: 2, ...options });
+  // The hand-driven clock leaves the service worker out; installable() covers it.
+  const context = await browser.newContext({
+    viewport,
+    deviceScaleFactor: 2,
+    serviceWorkers: 'block',
+    ...options,
+  });
   await context.addInitScript(handDriven, { seed, save, saveKey: SAVE_KEY });
   const page = await context.newPage();
   const errors = [];
@@ -1051,7 +1070,7 @@ async function stallFirst(browser, url, viewport, label, options = {}, input = '
   // them. Customers are not saved: a reload starts a fresh line.
   await page.reload();
   await p.play(1600);
-  await p.click('#dock');
+  await leaveHome(page);
   await p.walkTo('stall');
   await p.until({ mode: 'sell', ready: true, orderPair: true }, 300_000);
   await p.shot('12-two-minnow-order');
@@ -1062,7 +1081,7 @@ async function stallFirst(browser, url, viewport, label, options = {}, input = '
   const countdown = await page.locator('#visit').textContent();
   await p.click('#visit');
   await p.play(5000);
-  await p.click('#dock');
+  await leaveHome(page);
   check(
     (await page.locator('#visit').textContent()) === countdown,
     'visiting home preserves the remaining fishing time',
@@ -1090,7 +1109,7 @@ async function stallFirst(browser, url, viewport, label, options = {}, input = '
     'sleep starts the second day',
   );
   await p.shot('day');
-  await p.click('#dock');
+  await leaveHome(page);
   // A new day's line keeps the orders it came with: catch for the pair it wants.
   await p.rolls(0, 0, 0, 0);
   await p.catchFish();
@@ -2755,6 +2774,9 @@ async function phoneOnItsSide(browser, url) {
 
 async function farmFits(page, name) {
   await page.locator('#visit').click();
+  const shown = await page
+    .locator('#farm button:not([hidden])')
+    .evaluateAll((buttons) => buttons.map((button) => button.id).join(','));
   check(
     await page.locator('#farm').evaluate((farm) => {
       const buttons = [...farm.querySelectorAll('button:not([hidden])')];
@@ -2762,7 +2784,7 @@ async function farmFits(page, name) {
         farm.open &&
         farm.scrollHeight <= farm.clientHeight &&
         farm.scrollWidth <= farm.clientWidth &&
-        buttons.length === 4 &&
+        buttons.map((button) => button.id).join(',') === 'path,upgrade,sleep' &&
         buttons.every((button) => {
           const r = button.getBoundingClientRect();
           return (
@@ -2777,9 +2799,9 @@ async function farmFits(page, name) {
         })
       );
     }),
-    `${name}: every farm button is visible and reachable without scrolling`,
+    `${name}: every farm button is visible and reachable without scrolling (${shown})`,
   );
-  await page.locator('#dock').click();
+  await leaveHome(page);
 }
 
 async function reefAndFocus(browser, url) {
@@ -3452,8 +3474,8 @@ async function paidGarden(browser, url) {
   );
   await p.click('.beds button:nth-child(2)');
   await p.click('#sleep');
-  check(await page.locator('#dock').isVisible(), 'the player needs a sale before sleeping');
-  await p.click('#dock');
+  check(await page.locator('#path').isVisible(), 'the player needs a sale before sleeping');
+  await leaveHome(page);
   check((await p.sell('minnow')) === 1, 'the first sale earns the regular price');
   await p.click('#visit');
   await p.click('#sleep');
@@ -3594,7 +3616,7 @@ async function expandedFishing(browser, url, viewport, calm = false) {
     (await page.locator('#farm-news').textContent()).includes('gobble it up'),
     'a tap on the pond feeds the fish, as Space does',
   );
-  await p.click('#dock');
+  await leaveHome(page);
   for (const [spot, id, share, price] of [
     ['near', 'mousefish', 0.6, 2],
     ['near', 'flying', 0.8, 3],
@@ -3714,7 +3736,7 @@ async function specialCatches(browser, url) {
     'an escaped Queen leaves the pond empty after reload',
   );
   await q.shot('empty');
-  await q.click('#dock');
+  await leaveHome(royal.page);
   await q.castForBite();
   await q.play(200);
   await q.tap();
@@ -3756,9 +3778,8 @@ async function specialCatches(browser, url) {
     'the walking cat is drawn in front of the garden without blocking taps',
   );
   await q.shot('walking');
-  // The Walk button takes the cat on to the dock from wherever it stands.
-  await q.click('#trail');
-  await q.play(4350);
+  // A tap on the sign takes the cat down the path to the pier from wherever it stands.
+  await leaveHome(royal.page);
   check(
     (await q.look()).place === 'edge' && !(await royal.page.locator('#farm').isVisible()),
     'walk past eight beds and reach the edge',
@@ -4263,8 +4284,43 @@ async function deepSea(browser, url) {
   await p.play(100);
   await p.click('#sea-rod');
   check((await p.look()).coins === 0, 'the Abyssal Coil upgrade costs 300 coins');
-  await p.click('#spot-near');
   await p.click('#sea-rod');
+  check(
+    (await page.getAttribute('#sea-rod', 'aria-disabled')) === 'true' &&
+      !(await page.textContent('#spot-near-label')).includes('scuba'),
+    'the coil no longer takes the cat to sea by itself',
+  );
+  // The scuba gear goes on at home, by day; the walk back to the pier dives.
+  await p.click('#visit');
+  await p.play(400);
+  check(
+    (await page.locator('#scuba').isVisible()) &&
+      (await page.getAttribute('#scuba', 'aria-pressed')) === 'false',
+    'the scuba gear waits at home once the coil is bought',
+  );
+  await p.click('#scuba');
+  await p.play(200);
+  check(
+    (await page.getAttribute('#scuba', 'aria-pressed')) === 'true' &&
+      (await page.locator('[data-kitty] [data-part="mask"]').count()) === 1,
+    'scuba gear on, and the cat at home wears it',
+  );
+  await p.shot('scuba-at-home');
+  // Escape starts the walk to the pier; a second Escape, which the browser
+  // always lets close the dialog, still lands the cat on the dock.
+  await page.keyboard.press('Escape');
+  await p.play(30);
+  await page.keyboard.press('Escape');
+  await p.play(400);
+  check(
+    !(await page.locator('#farm').isVisible()) && (await p.look()).label.includes('Cast'),
+    'a second Escape at home goes on to the pier, ready to cast',
+  );
+  check(
+    (await page.getAttribute('#spot-near', 'aria-disabled')) === 'true' &&
+      (await page.textContent('#spot-near-label')).includes('scuba'),
+    'in scuba gear the cat fishes only The Deep Sea',
+  );
   await fitsTheScreen(page, 'Deep Sea');
   await p.shot('striped-rod');
   for (const [id, share, price] of [
@@ -4288,9 +4344,85 @@ async function deepSea(browser, url) {
     check((await p.sell()) === price, 'sold ' + id);
   }
   check(
-    (await page.getAttribute('#sea-rod', 'aria-pressed')) === 'true' && !errors.length,
-    'the striped rod returns to The Deep Sea',
+    (await page.textContent('#spot-near-label')).includes('scuba') && !errors.length,
+    'the scuba gear stays on, back to The Deep Sea',
   );
+  await context.close();
+}
+
+/**
+ * The game installs as an app: a manifest with icons that load, the tags a
+ * shared link needs, and a service worker that lets it play offline after
+ * the first visit.
+ */
+async function installable(browser, url) {
+  const context = await browser.newContext({ viewport: TABLET });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto(url);
+  const head = await page.evaluate(() => {
+    const meta = (key) =>
+      document.querySelector(`meta[property="${key}"], meta[name="${key}"]`)?.content ?? '';
+    return {
+      manifest: document.querySelector('link[rel="manifest"]')?.href ?? '',
+      canonical: document.querySelector('link[rel="canonical"]')?.href ?? '',
+      appleIcon: document.querySelector('link[rel="apple-touch-icon"]')?.href ?? '',
+      description: meta('description'),
+      ogTitle: meta('og:title'),
+      ogImage: meta('og:image'),
+      twitter: meta('twitter:card'),
+      jsonLd: JSON.parse(document.querySelector('script[type="application/ld+json"]').textContent),
+    };
+  });
+  check(
+    head.canonical === 'https://fishy.seankoji.com/' &&
+      head.description.length > 50 &&
+      head.ogTitle &&
+      head.ogImage === 'https://fishy.seankoji.com/social.png' &&
+      head.twitter === 'summary_large_image' &&
+      head.jsonLd['@type'] === 'VideoGame',
+    'search and social tags describe the game',
+  );
+  const manifest = await (await page.request.get(head.manifest)).json();
+  check(
+    manifest.name === 'Fishy' &&
+      manifest.start_url === '/' &&
+      manifest.display === 'fullscreen' &&
+      manifest.icons.some((each) => each.sizes === '512x512' && each.purpose === 'maskable') &&
+      manifest.icons.some((each) => each.sizes === '192x192'),
+    'the manifest names the game, opens it full screen and has the icons an install needs',
+  );
+  const files = [
+    ...manifest.icons.map((each) => each.src),
+    ...manifest.screenshots.map((each) => each.src),
+    new URL(head.appleIcon).pathname,
+    '/social.png',
+    '/robots.txt',
+    '/sitemap.xml',
+  ];
+  const missing = [];
+  for (const file of files)
+    if (!(await page.request.get(new URL(file, url).href)).ok()) missing.push(file);
+  check(
+    missing.length === 0,
+    `every icon and image in the tags loads${missing.length ? ': ' + missing : ''}`,
+  );
+  const ready = await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    return registration.active?.scriptURL ?? '';
+  });
+  check(ready.endsWith('/sw.js'), 'a service worker installs');
+  await page.reload();
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await context.setOffline(true);
+  await page.reload();
+  await page.waitForSelector('#farm[open]');
+  check(
+    (await page.locator('#scene [data-layer="cat"]').count()) === 1 && !errors.length,
+    'offline, the installed game still loads and plays',
+  );
+  await context.setOffline(false);
   await context.close();
 }
 
@@ -4303,6 +4435,7 @@ const browser = await chromium.launch({
 });
 
 try {
+  await installable(browser, url);
   await deepSea(browser, url);
   await breedingCentre(browser, url, DESKTOP);
   await breedingCentre(browser, url, PHONE_SMALLEST);

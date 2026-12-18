@@ -11,6 +11,7 @@ import {
   FIGHT_START,
   FAR_CAST_MS,
   SEA_ROD_COST,
+  inScuba,
   ORDERS,
   purchaseCost,
   FISH_IDS,
@@ -582,13 +583,15 @@ export function createApp(root: Document, handlers: AppHandlers): App {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   items.stall.button.addEventListener('click', () => handlers.buy('stall'));
   items.rod.button.addEventListener('click', () => handlers.buy('rod'));
-  sea.addEventListener('click', () => (seaOwned ? handlers.spot('ocean') : handlers.seaRod()));
+  sea.addEventListener('click', () => handlers.seaRod());
   spots.near.button.addEventListener('click', () => handlers.spot('near'));
   spots.deep.button.addEventListener('click', () => handlers.spot('deep'));
   for (const place of PLACES) {
     places[place].button.addEventListener('click', () => {
       // A destination takes over from held arrows, even after reaching the dock end.
       if (walkHolds.endWhere(() => true)) showWalkHeld();
+      // A tap on the bucket stirs up the fish in it.
+      if (place === 'bucket') scene.poke();
       handlers.go(place);
     });
   }
@@ -741,21 +744,17 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       seaOwned = state.seaRod;
       sea.hidden = !state.hasRod;
       items.rod.card.hidden = state.hasRod;
-      setDisabled('sea', sea, seaOwned ? state.phase.kind !== 'idle' : state.coins < SEA_ROD_COST);
+      // Once owned, the coil is not a way to sea: the scuba gear at home is.
+      setDisabled('sea', sea, seaOwned || state.coins < SEA_ROD_COST);
       setAttr(
         'sea',
         sea,
         'aria-label',
         seaOwned
-          ? 'Fish in The Deep Sea with the Abyssal Coil'
+          ? 'Abyssal Coil: owned. Put on your scuba gear at home, then walk to the pier to fish The Deep Sea'
           : 'Upgrade the Longer Rod to the Abyssal Coil for 300 coins to unlock The Deep Sea',
       );
-      const pressed = seaOwned ? String(state.spot === 'ocean') : '';
-      if (changed('sea-pressed', pressed)) {
-        if (pressed) sea.setAttribute('aria-pressed', pressed);
-        else sea.removeAttribute('aria-pressed');
-      }
-      setText('sea-price', seaPrice, seaOwned ? 'The Deep Sea' : 'Upgrade · $300');
+      setText('sea-price', seaPrice, seaOwned ? 'Owned · Scuba at home' : 'Upgrade · $300');
       if (shown.kind !== 'cast' || !shown.ready) charging = null;
       const aim =
         !longRod || charging === null ? null : now - charging >= FAR_CAST_MS ? 'Far' : 'Near';
@@ -846,19 +845,22 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       for (const id of ['near', 'deep'] as const) {
         const { button, label } = spots[id];
         const locked = id === 'deep' && !state.hasRod;
+        const suited = inScuba(state);
         setAttr(`spot-${id}`, button, 'aria-pressed', String(state.spot === id));
-        setDisabled(`spot-${id}`, button, locked || (busy && state.spot !== id));
+        setDisabled(`spot-${id}`, button, locked || suited || (busy && state.spot !== id));
         setAttr(`spot-${id}`, button, 'data-locked', String(locked));
         setText(
           `spot-${id}-label`,
           label,
-          state.hasStall && state.hasRod
-            ? `${id === 'near' ? 'Near' : 'Deep'} spot: ${SCHOOLS[id].map((f) => FISH_NAME[f]).join(', ')}`
-            : id === 'near'
-              ? 'Near spot: minnows'
-              : locked
-                ? 'Deep spot: locked. The Longer Rod opens this.'
-                : 'Deep spot: Buttonfish',
+          suited
+            ? `${id === 'near' ? 'Near' : 'Deep'} spot: take off your scuba gear at home first.`
+            : state.hasStall && state.hasRod
+              ? `${id === 'near' ? 'Near' : 'Deep'} spot: ${SCHOOLS[id].map((f) => FISH_NAME[f]).join(', ')}`
+              : id === 'near'
+                ? 'Near spot: minnows'
+                : locked
+                  ? 'Deep spot: locked. The Longer Rod opens this.'
+                  : 'Deep spot: Buttonfish',
         );
       }
     },

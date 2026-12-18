@@ -1655,8 +1655,23 @@ export function buySeaRod(state: GameState): GameState {
     ...state,
     coins: state.coins - SEA_ROD_COST,
     seaRod: true,
-    spot: state.phase.kind === 'idle' ? 'ocean' : state.spot,
   };
+}
+
+/** True while the cat wears its scuba gear. The Deep Sea is fished only in it. */
+export function inScuba(state: GameState): boolean {
+  return state.spot === 'ocean';
+}
+
+/**
+ * Put the scuba gear on, or take it off, at home. With it on, the next walk
+ * to the pier fishes The Deep Sea; taking it off goes back to the deep spot.
+ * Needs the Abyssal Coil, and no line in the water. The dock's clock stands
+ * still while the cat is at home, so this takes no time.
+ */
+export function changeGear(state: GameState): GameState {
+  if (!state.seaRod || state.phase.kind !== 'idle') return state;
+  return { ...state, spot: inScuba(state) ? 'deep' : 'ocean' };
 }
 export function isSpotOpen(state: GameState, spot: SpotId): boolean {
   return spot === 'ocean' ? state.seaRod : spot === 'near' || state.hasRod;
@@ -1666,6 +1681,8 @@ export function isSpotOpen(state: GameState, spot: SpotId): boolean {
 export function selectSpot(state: GameState, spot: SpotId, now: number): GameState {
   const current = tick(state, now);
   if (current.phase.kind !== 'idle') return current;
+  // The Deep Sea is the scuba gear's: it is put on and taken off at home.
+  if (spot === 'ocean' || inScuba(current)) return current;
   if (!isSpotOpen(current, spot) || current.spot === spot) return current;
   return { ...current, spot };
 }
