@@ -71,7 +71,7 @@ export interface AppHandlers {
   buy(item: PurchaseId): void;
   spot(id: SpotId): void;
   pauseFor(dialog: HTMLDialogElement): void;
-  reset(): void;
+  reset(): boolean;
 }
 
 export interface App {
@@ -607,11 +607,19 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     reset.focus();
   }
   reset.addEventListener('click', () => {
+    if (reset.getAttribute('aria-disabled') === 'true') return;
     handlers.pauseFor(confirm);
   });
   resetNo.addEventListener('click', closeConfirm);
   resetYes.addEventListener('click', () => {
-    handlers.reset();
+    if (resetYes.getAttribute('aria-disabled') === 'true') return;
+    if (!handlers.reset()) {
+      if (!confirm.open) return; // A stale save replaced this dialog.
+      resetYes.setAttribute('aria-disabled', 'true');
+      need<HTMLElement>(root, '#reset-error').hidden = false;
+      resetNo.focus();
+      return;
+    }
     confirm.close();
     // A new game starts at the edge of the dock: hand the focus to Cast.
     action.focus({ preventScroll: true });

@@ -15,6 +15,7 @@ import {
   clearSave,
   fromSave,
   loadGame,
+  openSave,
   saveGame,
   toSave,
   type StorageLike,
@@ -361,5 +362,117 @@ describe('saving', () => {
     expect(
       fromSave({ ...good, hasRod: false, spot: 'near', basket: { minnow: 0, buttonfish: 1 } }),
     ).toBeNull();
+  });
+});
+
+describe('Guarded saves', () => {
+  const text = JSON.stringify(toSave(initialState()));
+  function fixture(raw: string | null) {
+    const storage = memoryStorage();
+    if (raw !== null) storage.data.set(SAVE_KEY, raw);
+    const writes: string[] = [];
+    storage.setItem = (key, value) => {
+      writes.push(value);
+      storage.data.set(key, value);
+    };
+    storage.removeItem = () => {
+      throw new Error('Never delete before writing');
+    };
+    return { storage, writes };
+  }
+
+  it('only treats an absent key as a new game and tracks successful writes', () => {
+    const { storage, writes } = fixture(null);
+    const session = openSave(storage);
+    expect(session.status).toBe('empty');
+    expect(session.write(text)).toBe(true);
+    expect(session.current()).toBe(true);
+    expect(session.differs(text)).toBe(false);
+    expect(writes).toEqual([text]);
+    expect(openSave(storage).loaded).toEqual(initialState());
+  });
+
+  it.each([
+    '',
+    '  {bad 🐟',
+    'null',
+    '{"v":17}',
+    '{"v":17.5}',
+    '{"v":1e309}',
+    '{"v":9007199254740992}',
+    '{"v":18}',
+  ])('protects rejected text %j', (raw) => {
+    const { storage, writes } = fixture(raw);
+    const session = openSave(storage);
+    expect(session.status).toBe(raw === '{"v":18}' ? 'newer' : 'unreadable');
+    expect(session.write(text)).toBe(false);
+    expect(storage.getItem(SAVE_KEY)).toBe(raw);
+    storage.data.set(SAVE_KEY, text);
+    expect(session.write(text)).toBe(false);
+    expect(writes).toEqual([]);
+    expect(openSave(storage).status).toBe('loaded');
+  });
+
+  it.each([null, text])('blocks a failed initial read or recheck until reload (%#)', (raw) => {
+    for (const at of [1, 2]) {
+      const { storage, writes } = fixture(raw);
+      let reads = 0;
+      storage.getItem = (key) => {
+        if (++reads === at) throw new Error('blocked');
+        return storage.data.get(key) ?? null;
+      };
+      const session = openSave(storage);
+      expect(reads).toBe(1);
+      expect(session.write(text)).toBe(false);
+      expect(session.current()).toBe(false);
+      expect(session.write(text)).toBe(false);
+      expect(session.status).toBe('unavailable');
+      expect(writes).toEqual([]);
+      expect(storage.getItem(SAVE_KEY)).toBe(raw);
+      expect(openSave(storage).status).toBe(raw === null ? 'empty' : 'loaded');
+    }
+  });
+
+  it('does not normalize over a replacement or a removal, even if the old text returns', () => {
+    for (const replacement of [null, text]) {
+      const original = ' ' + text;
+      const { storage, writes } = fixture(original);
+      const session = openSave(storage);
+      expect(session.loaded).toEqual(initialState());
+      if (replacement === null) storage.data.clear();
+      else storage.data.set(SAVE_KEY, replacement);
+      expect(session.write(text)).toBe(false);
+      expect(session.status).toBe('changed');
+      storage.data.set(SAVE_KEY, original);
+      expect(session.write(text)).toBe(false);
+      expect(writes).toEqual([]);
+    }
+  });
+
+  it('normalizes an older valid save only against its original text', () => {
+    const game = toSave(initialState());
+    const { storage, writes } = fixture(JSON.stringify({ ...game, v: 11 }, null, 2));
+    const session = openSave(storage);
+    expect(session.loaded).toEqual(initialState());
+    expect(session.differs(text)).toBe(true);
+    expect(session.write(text)).toBe(true);
+    expect(writes).toEqual([text]);
+    expect(openSave(storage).loaded).toEqual(initialState());
+  });
+
+  it('keeps the last successful snapshot on quota failure', () => {
+    const { storage } = fixture(null);
+    const session = openSave(storage);
+    expect(session.write(text)).toBe(true);
+    let attempts = 0;
+    storage.setItem = () => {
+      attempts++;
+      throw new Error('full');
+    };
+    expect(session.write(' ' + text)).toBe(false);
+    expect(session.differs(text)).toBe(false);
+    expect(session.write(text)).toBe(false);
+    expect(attempts).toBe(1);
+    expect(storage.getItem(SAVE_KEY)).toBe(text);
   });
 });

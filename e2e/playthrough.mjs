@@ -4109,6 +4109,191 @@ async function walkUnderStars(browser, url) {
   await context.close();
 }
 
+async function saveProtection(browser, url) {
+  for (const [raw, heading] of [
+    ['  {broken 🐟', 'Can’t read'],
+    ['{"v":99}', 'newer'],
+    [JSON.stringify(SEASONED), null],
+  ]) {
+    const context = await browser.newContext({ viewport: PHONE_SMALLEST, serviceWorkers: 'block' });
+    await context.addInitScript(handDriven, { seed: null, save: null, saveKey: SAVE_KEY });
+    await context.addInitScript(
+      ({ key, raw, fail }) => {
+        if (!sessionStorage.seeded) {
+          localStorage.setItem(key, raw);
+          sessionStorage.seeded = 'yes';
+        }
+        const get = Storage.prototype.getItem;
+        window.mutations = [];
+        if (fail && !sessionStorage.failed) {
+          Storage.prototype.getItem = function (k) {
+            if (k === key && !sessionStorage.failed) {
+              sessionStorage.failed = 'yes';
+              throw new Error('transient');
+            }
+            return get.call(this, k);
+          };
+        }
+        for (const name of ['setItem', 'removeItem']) {
+          const original = Storage.prototype[name];
+          Storage.prototype[name] = function (k, ...args) {
+            if (k === key) window.mutations.push(name);
+            return original.call(this, k, ...args);
+          };
+        }
+      },
+      { key: SAVE_KEY, raw, fail: !heading },
+    );
+    const page = await context.newPage();
+    await page.goto(url);
+    if (heading) {
+      await page.keyboard.press('Escape');
+      check(
+        await page.evaluate(
+          (t) =>
+            document.querySelector('#save-changed').open &&
+            document.querySelector('#save-heading').textContent.includes(t) &&
+            document.activeElement.textContent === 'Reload game',
+          heading,
+        ),
+        'rejected save explains recovery and keeps focus',
+      );
+      for (const viewport of [TABLET, DESKTOP, PHONE_SMALLEST]) {
+        await page.setViewportSize(viewport);
+        check(
+          await page.evaluate(() => {
+            const d = document.querySelector('#save-changed');
+            return (
+              d.scrollHeight <= d.clientHeight &&
+              d.scrollWidth <= d.clientWidth &&
+              [...d.querySelectorAll('button')].every(
+                (btn) => btn.getBoundingClientRect().height >= 44,
+              )
+            );
+          }),
+          'recovery fits ' + viewport.width,
+        );
+      }
+      await page.locator('#temporary').click();
+    }
+    await page.evaluate((key) => {
+      window.dispatchEvent(new StorageEvent('storage', { key }));
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    }, SAVE_KEY);
+    check(
+      (await page.locator('#farm .unsaved').isVisible()) &&
+        !(await page.locator('#save-changed').isVisible()),
+      'temporary play stays available after storage and pageshow',
+    );
+    await leaveHome(page);
+    for (const viewport of [...TARGETS, PHONE_WIDE, PHONE_SMALLEST]) {
+      await page.setViewportSize(viewport);
+      await fitsTheScreen(page, 'temporary ' + viewport.width);
+    }
+    check(
+      await page.evaluate(
+        ({ key, raw }) => {
+          window.game_.play(1200);
+          document.querySelector('#reset').click();
+          window.dispatchEvent(new PageTransitionEvent('pagehide'));
+          const label = document.querySelector('.purse .unsaved');
+          return (
+            !document.querySelector('#reset-confirm').open &&
+            !label.hidden &&
+            parseFloat(getComputedStyle(label).fontSize) >= 14 &&
+            !window.mutations.length &&
+            localStorage.getItem(key) === raw
+          );
+        },
+        { key: SAVE_KEY, raw },
+      ),
+      'temporary pier, reset and pagehide leave the original untouched',
+    );
+    await page.reload();
+    check(
+      await page.evaluate(
+        ({ key, raw, heading }) =>
+          heading
+            ? document.querySelector('#save-changed').open &&
+              localStorage.getItem(key) === raw &&
+              !window.mutations.length
+            : document.querySelector('#farm .unsaved').hidden &&
+              JSON.parse(localStorage.getItem(key)).v === 17,
+        { key: SAVE_KEY, raw, heading },
+      ),
+      'reload checks the original again',
+    );
+    await context.close();
+  }
+
+  for (const outcome of ['quota', 'changed', 'cancel', 'success']) {
+    const { page, context } = await openHandDriven(browser, url, {
+      viewport: TABLET,
+      save: { ...SEASONED, coins: 14 },
+    });
+    await page.locator('#reset').click();
+    await page.evaluate(
+      ({ key, outcome }) => {
+        if (outcome === 'changed') localStorage.removeItem(key);
+        window.original = localStorage.getItem(key);
+        window.mutations = [];
+        for (const name of ['setItem', 'removeItem']) {
+          const original = Storage.prototype[name];
+          Storage.prototype[name] = function (k, ...args) {
+            if (k === key) {
+              window.mutations.push(name);
+              if (outcome === 'quota') throw new Error('quota');
+            }
+            return original.call(this, k, ...args);
+          };
+        }
+      },
+      { key: SAVE_KEY, outcome },
+    );
+    await page.locator(outcome === 'cancel' ? '#reset-no' : '#reset-yes').click();
+    check(
+      await page.evaluate(
+        ({ key, outcome }) => {
+          const bytes = localStorage.getItem(key);
+          const mutations = window.mutations.join();
+          if (outcome === 'cancel')
+            return !mutations && bytes === window.original && document.activeElement.id === 'reset';
+          if (outcome === 'success')
+            return (
+              mutations === 'setItem' &&
+              JSON.parse(bytes).coins === 0 &&
+              document.activeElement.id === 'action'
+            );
+          window.dispatchEvent(new PageTransitionEvent('pagehide'));
+          if (
+            bytes !== window.original ||
+            localStorage.getItem(key) !== bytes ||
+            document.querySelector('#coins').textContent !== '14'
+          )
+            return false;
+          if (outcome === 'changed')
+            return (
+              !window.mutations.length &&
+              document.querySelector('#save-changed').open &&
+              !document.querySelector('#reset-confirm').open &&
+              document.querySelector('#reset-error').hidden
+            );
+          return (
+            window.mutations.join() === 'setItem' &&
+            document.querySelector('#reset-confirm').open &&
+            !document.querySelector('#reset-error').hidden &&
+            document.querySelector('#reset-yes').getAttribute('aria-disabled') === 'true' &&
+            document.activeElement.id === 'reset-no'
+          );
+        },
+        { key: SAVE_KEY, outcome },
+      ),
+      'confirmed reset: ' + outcome,
+    );
+    await context.close();
+  }
+}
+
 async function twoTabs(browser, url) {
   const { context, page, errors } = await openHandDriven(browser, url, {
     viewport: PHONE_SMALLEST,
@@ -4126,7 +4311,10 @@ async function twoTabs(browser, url) {
     'a stale tab stops play instead of silently losing progress',
   );
   await page.screenshot({ path: join(shots, 'save-changed.png') });
-  await Promise.all([page.waitForEvent('load'), page.locator('#save-changed button').click()]);
+  await Promise.all([
+    page.waitForEvent('load'),
+    page.getByRole('button', { name: 'Reload game' }).click(),
+  ]);
   await page.locator('#upgrades').click();
   await page.locator('[data-buy="barn"]').click();
   await page.reload();
@@ -5165,6 +5353,7 @@ try {
   await expandedFishing(browser, url, DESKTOP);
   await expandedFishing(browser, url, { width: 667, height: 375 }, true);
   await reefAndFocus(browser, url);
+  await saveProtection(browser, url);
   await twoTabs(browser, url);
   await dinnerRush(browser, url, PHONE_SMALLEST);
   await dinnerRush(browser, url, DESKTOP);

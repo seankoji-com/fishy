@@ -276,15 +276,74 @@ function isCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
-export function loadGame(storage: StorageLike | null, now = 0): GameState | null {
-  if (!storage) return null;
-  try {
-    const text = storage.getItem(SAVE_KEY);
-    if (text === null) return null;
-    return fromSave(JSON.parse(text), now);
-  } catch {
-    return null;
+type SaveStatus = 'empty' | 'loaded' | 'newer' | 'unreadable' | 'unavailable' | 'changed';
+
+/** Read the game and its comparison text together. Only a successful null read means empty. */
+export function openSave(storage: StorageLike | null, now = 0) {
+  let status: SaveStatus = 'unavailable';
+  let baseline: string | null = null;
+  let loaded: GameState | null = null;
+  if (storage) {
+    try {
+      baseline = storage.getItem(SAVE_KEY);
+      if (baseline === null) status = 'empty';
+      else {
+        status = 'unreadable';
+        const raw: unknown = JSON.parse(baseline);
+        if (
+          isRecord(raw) &&
+          typeof raw.v === 'number' &&
+          Number.isSafeInteger(raw.v) &&
+          raw.v > SAVE_VERSION
+        )
+          status = 'newer';
+        else {
+          loaded = fromSave(raw, now);
+          if (loaded) status = 'loaded';
+        }
+      }
+    } catch {
+      // Keep the failure at the step that failed: storage access or decoding.
+    }
   }
+
+  // This detects observed changes. Two tabs can still race between getItem and setItem
+  // and replace a whole snapshot. Never adopt a different baseline without a reload.
+  function current(): boolean {
+    if (!storage || (status !== 'empty' && status !== 'loaded')) return false;
+    try {
+      if (storage.getItem(SAVE_KEY) === baseline) return true;
+      status = 'changed';
+    } catch {
+      status = 'unavailable';
+    }
+    return false;
+  }
+
+  return {
+    loaded,
+    get status(): SaveStatus {
+      return status;
+    },
+    differs: (snapshot: string) => baseline !== snapshot,
+    current,
+    write(snapshot: string): boolean {
+      if (!storage || !current()) return false;
+      try {
+        storage.setItem(SAVE_KEY, snapshot);
+        baseline = snapshot;
+        status = 'loaded';
+        return true;
+      } catch {
+        status = 'unavailable';
+        return false;
+      }
+    },
+  };
+}
+
+export function loadGame(storage: StorageLike | null, now = 0): GameState | null {
+  return openSave(storage, now).loaded;
 }
 
 /** Returns false when the save could not be written. */

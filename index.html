@@ -127,6 +127,7 @@
               <span class="purse__icon" id="purse-icon"></span>
               <span class="purse__count" id="coins">0</span>
               <span class="purse__unit" id="coins-unit">coins</span>
+              <span class="unsaved" role="status" hidden>Not saving</span>
               <span class="purse__gain" id="gain" aria-hidden="true"></span>
             </p>
           </header>
@@ -219,6 +220,9 @@
 
         <dialog class="confirm" id="reset-confirm" aria-labelledby="reset-question">
           <p id="reset-question">Erase your coins, fish, shops and farm?</p>
+          <p id="reset-error" role="alert" hidden>
+            Couldn’t start over. Your game hasn’t been reset.
+          </p>
           <button type="button" class="plain" id="reset-yes">Yes, start over</button>
           <button type="button" class="plain" id="reset-no" autofocus>No, keep playing</button>
         </dialog>
@@ -275,6 +279,7 @@
       </div>
       <header>
         <h2 id="farm-title"></h2>
+        <span class="unsaved" role="status" hidden>Not saving</span>
         <p id="farm-goal"></p>
         <button type="button" id="upgrades" aria-haspopup="dialog">Upgrades</button>
         <button type="button" id="outing">Dive</button>
@@ -341,13 +346,14 @@
         <button type="submit" id="resume" autofocus>Keep fishing</button>
       </form>
     </dialog>
-    <dialog id="save-changed" aria-labelledby="save-heading">
+    <dialog id="save-changed" closedby="none" aria-labelledby="save-heading">
       <h2 id="save-heading">Your save changed</h2>
       <p>
         Another tab updated Fishy. Close that tab, then reload here to continue from the latest
         save.
       </p>
       <button type="button">Reload game</button>
+      <button type="button" id="temporary" hidden>Play without saving</button>
     </dialog>
     <noscript>
       <p class="noscript">Fishy needs JavaScript to play.</p>
