@@ -4272,7 +4272,12 @@ async function saveProtection(browser, url) {
           )
             return false;
           if (outcome === 'changed')
-            return !window.mutations.length && document.querySelector('#save-changed').open;
+            return (
+              !window.mutations.length &&
+              document.querySelector('#save-changed').open &&
+              !document.querySelector('#reset-confirm').open &&
+              document.querySelector('#reset-error').hidden
+            );
           return (
             window.mutations.join() === 'setItem' &&
             document.querySelector('#reset-confirm').open &&

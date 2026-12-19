@@ -392,7 +392,16 @@ describe('Guarded saves', () => {
     expect(openSave(storage).loaded).toEqual(initialState());
   });
 
-  it.each(['', '  {bad 🐟', 'null', '{"v":17}', '{"v":18}'])('protects rejected text %j', (raw) => {
+  it.each([
+    '',
+    '  {bad 🐟',
+    'null',
+    '{"v":17}',
+    '{"v":17.5}',
+    '{"v":1e309}',
+    '{"v":9007199254740992}',
+    '{"v":18}',
+  ])('protects rejected text %j', (raw) => {
     const { storage, writes } = fixture(raw);
     const session = openSave(storage);
     expect(session.status).toBe(raw === '{"v":18}' ? 'newer' : 'unreadable');

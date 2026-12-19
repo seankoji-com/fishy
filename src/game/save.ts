@@ -290,7 +290,13 @@ export function openSave(storage: StorageLike | null, now = 0) {
       else {
         status = 'unreadable';
         const raw: unknown = JSON.parse(baseline);
-        if (isRecord(raw) && typeof raw.v === 'number' && raw.v > SAVE_VERSION) status = 'newer';
+        if (
+          isRecord(raw) &&
+          typeof raw.v === 'number' &&
+          Number.isSafeInteger(raw.v) &&
+          raw.v > SAVE_VERSION
+        )
+          status = 'newer';
         else {
           loaded = fromSave(raw, now);
           if (loaded) status = 'loaded';

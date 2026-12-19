@@ -96,6 +96,7 @@ function saveChanged() {
     showUnsaved();
     return;
   }
+  resetDialog.close();
   changed.showModal();
   clock.pause();
   yardClock.pause();

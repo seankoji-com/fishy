@@ -614,6 +614,7 @@ export function createApp(root: Document, handlers: AppHandlers): App {
   resetYes.addEventListener('click', () => {
     if (resetYes.getAttribute('aria-disabled') === 'true') return;
     if (!handlers.reset()) {
+      if (!confirm.open) return; // A stale save replaced this dialog.
       resetYes.setAttribute('aria-disabled', 'true');
       need<HTMLElement>(root, '#reset-error').hidden = false;
       resetNo.focus();
