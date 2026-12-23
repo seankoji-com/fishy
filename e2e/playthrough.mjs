@@ -5332,6 +5332,46 @@ async function installable(browser, url) {
   await context.close();
 }
 
+/**
+ * Google's tag is asked for on the live site's address and nowhere else, and
+ * the game plays with it blocked. The live address is answered from the local
+ * build and everything else is refused, so nothing leaves this machine.
+ */
+async function analytics(browser, url) {
+  console.log('\nAnalytics, with Google blocked');
+  for (const [site, expected] of [
+    ['https://fishy.seankoji.com/', 1],
+    [url, 0],
+  ]) {
+    const context = await browser.newContext({ viewport: TABLET, serviceWorkers: 'block' });
+    const asked = [];
+    await context.route('**/*', async (route) => {
+      const target = new URL(route.request().url());
+      if (target.origin !== new URL(site).origin) {
+        asked.push(target.href);
+        return route.abort();
+      }
+      const response = await context.request.fetch(new URL(target.pathname, url).href);
+      return route.fulfill({ response });
+    });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.goto(site);
+    await leaveHome(page);
+    await page.getByRole('button', { name: 'Cast', exact: true }).click({ timeout: 15000 });
+    await page.getByRole('button', { name: 'Hook!' }).waitFor();
+    const tags = asked.filter(
+      (each) => each === 'https://www.googletagmanager.com/gtag/js?id=G-CPGFRHX5XH',
+    );
+    check(
+      tags.length === expected && asked.length === expected && !errors.length,
+      `${new URL(site).hostname} asks for the tag ${expected} time(s) and the game still casts`,
+    );
+    await context.close();
+  }
+}
+
 await mkdir(shots, { recursive: true });
 const server = await serve();
 const address = server.address();
@@ -5344,6 +5384,7 @@ try {
   await surpriseCatches(browser, url, TABLET);
   await surpriseCatches(browser, url, PHONE_SMALLEST, true);
   await installable(browser, url);
+  await analytics(browser, url);
   await walkUnderStars(browser, url);
   await kittenGames(browser, url, PHONE_SMALLEST);
   await kittenGames(browser, url, TABLET);
