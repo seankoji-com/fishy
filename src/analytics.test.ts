@@ -24,11 +24,15 @@ describe('analytics', () => {
     ]);
     const off = { allow_google_signals: false, allow_ad_personalization_signals: false };
     expect(Array.from(layer[0]!)).toEqual(['set', off]);
-    expect(Array.from(layer[1]!)[0]).toBe('js');
+    expect(Array.from(layer[1]!)).toEqual(['js', expect.any(Date)]);
     expect(Array.from(layer[2]!)).toEqual(['config', MEASUREMENT_ID, off]);
     expect(scripts).toEqual([
       { async: true, src: `https://www.googletagmanager.com/gtag/js?id=${MEASUREMENT_ID}` },
     ]);
+  });
+
+  it('reports to the GA4 property for this site', () => {
+    expect(MEASUREMENT_ID).toBe('G-CPGFRHX5XH');
   });
 
   it('adds the tag only once', () => {

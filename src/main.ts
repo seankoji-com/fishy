@@ -593,11 +593,11 @@ else {
 render();
 startLoop();
 
-// Install the game and play it offline. Only the built game has a service
-// worker; a browser without one, or that refuses it, plays as before.
 // After the page and its files have loaded, so the game never waits on Google.
 window.addEventListener('load', () => startAnalytics(window, document));
 
+// Install the game and play it offline. Only the built game has a service
+// worker; a browser without one, or that refuses it, plays as before.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
