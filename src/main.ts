@@ -2,6 +2,7 @@ import '@fontsource/gochi-hand/latin-400.css';
 import './styles.css';
 import './reef.css';
 import './farm.css';
+import { startAnalytics } from './analytics';
 import { createFarm } from './ui/farm';
 import { petNames, DAY_MS, sideDish, crops, capacity } from './game/farm';
 import { CUSTOMER_NAMES } from './ui/art';
@@ -594,6 +595,9 @@ startLoop();
 
 // Install the game and play it offline. Only the built game has a service
 // worker; a browser without one, or that refuses it, plays as before.
+// After the page and its files have loaded, so the game never waits on Google.
+window.addEventListener('load', () => startAnalytics(window, document));
+
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').catch(() => {});

@@ -57,6 +57,12 @@ Everything in the drawing moves: the marker lines wobble, the water and the clou
 
 Progress is saved in the browser, a fish in the cat's paw included. The customers start again when you come back. **Start over**, on the note at the bottom of the screen, clears the save. On a phone the note has no room for it, and Tab still reaches it.
 
+## Analytics
+
+https://fishy.seankoji.com records page views in Google Analytics 4, measurement ID `G-CPGFRHX5XH`. The game sends no events of its own. Google's tag collects the page address and title, the referrer, browser, device, screen size, language and an approximate location, and sets `_ga` cookies to tell visits apart. It also records Google's own visit and engagement events. Google signals and ad personalisation are off. Saves and game progress are not sent.
+
+The tag is added after the page loads, and only on `fishy.seankoji.com`: previews, local builds and tests send nothing. The game plays the same when Google is blocked or the player is offline, and offline page views are not recorded. See `src/analytics.ts`.
+
 ## A night at home
 
 Follow the sign at the bottom of the yard to the pier. You have three minutes of daylight. The clock stops at home and while the tab is hidden. After one sale you can end the day early at home. At sunset finish any fight, then stay as long as you like. Press left again at the stall or tap **Walk home**. Bloop puts the catch in the bucket and passes Westont on the way home.
