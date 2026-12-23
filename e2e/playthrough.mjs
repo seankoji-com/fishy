@@ -5361,8 +5361,8 @@ async function analytics(browser, url) {
     await leaveHome(page);
     await page.getByRole('button', { name: 'Cast', exact: true }).click({ timeout: 15000 });
     await page.getByRole('button', { name: 'Hook!' }).waitFor();
-    const tags = asked.filter((each) =>
-      each.startsWith('https://www.googletagmanager.com/gtag/js'),
+    const tags = asked.filter(
+      (each) => each === 'https://www.googletagmanager.com/gtag/js?id=G-CPGFRHX5XH',
     );
     check(
       tags.length === expected && asked.length === expected && !errors.length,

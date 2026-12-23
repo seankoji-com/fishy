@@ -76,10 +76,20 @@ describe('service worker', () => {
     for (const url of [
       `https://www.googletagmanager.com/gtag/js?id=${MEASUREMENT_ID}`,
       'https://www.google-analytics.com/g/collect?v=2',
+      'https://www.google.com/g/collect?v=2',
     ]) {
       const respondWith = vi.fn();
-      listeners.fetch!({ request: { method: 'GET', mode: 'no-cors', url }, respondWith });
+      for (const method of ['GET', 'POST']) {
+        listeners.fetch!({ request: { method, mode: 'no-cors', url }, respondWith });
+      }
       expect(respondWith).not.toHaveBeenCalled();
     }
+    // The handler is live: it does answer for the game's own files.
+    vi.stubGlobal('caches', { match: () => Promise.resolve(new Response()) });
+    const respondWith = vi.fn();
+    const url = `${self.location.origin}/favicon.svg`;
+    listeners.fetch!({ request: { method: 'GET', mode: 'no-cors', url }, respondWith });
+    expect(respondWith).toHaveBeenCalledOnce();
+    vi.unstubAllGlobals();
   });
 });
