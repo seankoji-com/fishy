@@ -5089,10 +5089,10 @@ async function animalPanelFits(page, when) {
 }
 
 /** Tap the farmer, let the cat walk over, and let the panel settle. */
-async function visitFarmer(page, p) {
+async function visitFarmer(page, p, settle = 500) {
   await p.click('#farm [data-thing="farmer"]');
   for (let i = 0; i < 100 && !(await page.locator('#market').isVisible()); i += 1) await p.play(50);
-  await p.play(500);
+  await p.play(settle);
 }
 
 /** A finger on one point of the screen, whatever is under it by then. */
@@ -5184,6 +5184,8 @@ async function barnSlips(browser, url, viewport, kept) {
     Math.abs(cat.x - 532) < 4 && Math.abs(cat.y - 262) < 4,
     `${name}: a tap on the farmer leaves the cat beside them (${cat.x}, ${cat.y})`,
   );
+  // Closing the panel starts the wait again, so this is a fresh double tap.
+  await p.play(500);
   await tapAt(page, spot);
   await p.play(100);
   const under = await page.evaluate(({ x, y }) => {
@@ -5215,13 +5217,49 @@ async function barnSlips(browser, url, viewport, kept) {
     );
     await p.click('#market-back');
   }
+  // The keyboard is not a double tap: Enter on a choice buys at once.
+  await page.locator('#farm').focus();
+  await page.keyboard.press(' ');
+  await p.play(50);
+  await page.locator('#wares [data-animal="blob"]').focus();
+  await page.keyboard.press('Enter');
+  await p.play(50);
+  check(
+    !(await page.locator('#market').isVisible()) &&
+      (await page.locator('#produce').textContent()).includes('22'),
+    `${name}: a quick Enter on a choice buys it`,
+  );
   await done(at, 'at the farmer');
+
+  // Buying with a double tap does not press what was under the panel.
+  at = await open({ coins: 30 }, day);
+  ({ page, p } = at);
+  await goIn(p);
+  await visitFarmer(page, p);
+  await p.play(1000);
+  await tapAt(page, spot);
+  await p.play(100);
+  const uncovered = await page.evaluate(
+    ({ x, y }) =>
+      document.elementFromPoint(x, y)?.closest('[data-thing]')?.getAttribute('data-thing'),
+    spot,
+  );
+  await tapAt(page, spot);
+  await p.play(2500);
+  check(
+    uncovered === 'farmer' &&
+      !(await page.locator('#market').isVisible()) &&
+      (await page.locator('#land [data-animal]').count()) === 1,
+    `${name}: a double tap on a choice buys one animal and leaves the panel shut`,
+  );
+  await done(at, 'buying with a double tap');
 
   // One coin short, and the grumpy one's name.
   at = await open({ coins: 7 }, day);
   ({ page, p } = at);
   await goIn(p);
-  await visitFarmer(page, p);
+  // A choice says why it is unavailable straight away.
+  await visitFarmer(page, p, 0);
   await p.click('#wares [data-animal="blob"]');
   const oneShort = await page.locator('#market-news').textContent();
   await p.click('#wares [data-animal="grump"]');

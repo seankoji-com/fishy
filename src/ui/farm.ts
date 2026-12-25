@@ -173,7 +173,8 @@ const PATS: Record<AnimalId, string> = {
 
 /**
  * How long a button that turns up under the pointer ignores it, so the second
- * press of a double press does not buy an animal or end the day.
+ * press of a double press does not buy an animal or end the day. The keyboard
+ * is never ignored: its clicks have no count (`detail` is 0).
  */
 const SETTLE_MS = 400;
 
@@ -242,10 +243,12 @@ export function createFarm(
   let arriving: { id: AnimalId; at: number } | null = null;
   /** The places on the barn floor that still have a poo in the drawing. */
   let pooSlots: number[] = [];
-  /** When the animals were last offered, and when the cat last changed place. */
-  let offeredAt = -Infinity;
-  let steppedAt = -Infinity;
-  const tooSoon = (since: number) => time() - since < SETTLE_MS;
+  /** When the cat last changed place, or a panel last opened or closed. */
+  let changedAt = -Infinity;
+  const isEcho = (event: MouseEvent) => event.detail > 0 && time() - changedAt < SETTLE_MS;
+  const unlessEcho = (act: () => void) => (event: MouseEvent) => {
+    if (!isEcho(event)) act();
+  };
   const nextCluck: number[] = [];
   const lastCluck: number[] = [];
 
@@ -256,7 +259,7 @@ export function createFarm(
     one.hidden = true;
     one.dataset.thing = name;
     one.setAttribute('aria-label', label);
-    one.onclick = act;
+    one.onclick = unlessEcho(act);
     barnThings.append(one);
     return one;
   }
@@ -341,7 +344,10 @@ export function createFarm(
   };
   const backButton = market.querySelector<HTMLButtonElement>('button#market-back')!;
   backButton.addEventListener('click', () => market.close());
-  market.addEventListener('close', () => dialog.focus({ preventScroll: true }));
+  market.addEventListener('close', () => {
+    changedAt = time();
+    dialog.focus({ preventScroll: true });
+  });
   // A key still held from opening a panel must not press the choice it landed on.
   market.addEventListener('keydown', (event) => {
     if (event.repeat && (event.key === ' ' || event.key === 'Enter')) event.preventDefault();
@@ -727,7 +733,7 @@ export function createFarm(
   }
 
   function openAnimals() {
-    offeredAt = time();
+    changedAt = time();
     const { coins, farm } = game();
     panel(
       `Animals · ${countCoins(coins)}`,
@@ -739,7 +745,7 @@ export function createFarm(
         const one = choice(
           `${icon({ ink: animalArt(id), wash: '' }, ANIMAL_BOX[id])}<strong>${name}</strong><b>${owned ? '✓ Home' : cost + ' coins'}</b>`,
           `${name}, ${owned ? 'home already' : cost + ' coins'}`,
-          () => adopt(id),
+          (event) => adopt(id, event),
           !!reason || coins < cost,
         );
         one.dataset.animal = id;
@@ -750,8 +756,7 @@ export function createFarm(
     market.dataset.animals = '';
   }
 
-  function adopt(id: AnimalId) {
-    if (tooSoon(offeredAt)) return;
+  function adopt(id: AnimalId, event: MouseEvent) {
     const before = game();
     const after = buyAnimal(before, id);
     const { cost } = animals[id];
@@ -766,6 +771,7 @@ export function createFarm(
           : reason || `Earn ${short} more coin${short === 1 ? '' : 's'} for ${who}.`;
       return;
     }
+    if (isEcho(event)) return;
     commit(after);
     arriving = { id, at: time() };
     // Close the panel, so the walk in from the car is seen.
@@ -817,7 +823,7 @@ export function createFarm(
     steer();
   }
 
-  function choice(html: string, label: string, act: () => void, disabled = false) {
+  function choice(html: string, label: string, act: (event: MouseEvent) => void, disabled = false) {
     const one = document.createElement('button');
     one.type = 'button';
     one.innerHTML = html;
@@ -903,7 +909,7 @@ export function createFarm(
   /** Step through a portal or the barn door to another place. */
   function teleport(to: Where) {
     const from = where;
-    steppedAt = time();
+    changedAt = time();
     route = null;
     where = to;
     held.clear();
@@ -1153,9 +1159,7 @@ export function createFarm(
     }
   }
 
-  button('seed').onclick = () => {
-    if (!tooSoon(steppedAt)) nextSeed();
-  };
+  button('seed').onclick = unlessEcho(nextSeed);
   button('pick-apple').onclick = pickTheApple;
   button('upgrade').onclick = () => {
     if (leaving) return;
@@ -1204,7 +1208,7 @@ export function createFarm(
   button('home-portal').onclick = () => approach(CENTRE_PORTAL, () => teleport('yard'));
   button('buy-box').onclick = buyABox;
   button('barn-door').onclick = () => approach(BARN_FRONT, enterBarn);
-  button('barn-exit').onclick = () => approach(BARN_DOOR, leaveBarn);
+  button('barn-exit').onclick = unlessEcho(() => approach(BARN_DOOR, leaveBarn));
   // The roof and the lettering of the barn in the yard.
   placeOver(button('barn-door'), 470, 90, 134, 94);
 
@@ -1312,9 +1316,7 @@ export function createFarm(
     news.textContent = night ? 'Off to Westont!' : 'Off down the path to the pier!';
   }
   button('path').onclick = startWalk;
-  button('sleep').onclick = () => {
-    if (!tooSoon(steppedAt)) goToBed();
-  };
+  button('sleep').onclick = unlessEcho(goToBed);
   button('front-door').onclick = () => approach(YARD_DOOR, useDoor);
 
   /** Space and Enter belong to a button that has the focus. Anywhere else, Space uses things. */

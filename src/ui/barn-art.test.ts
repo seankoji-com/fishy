@@ -91,6 +91,11 @@ describe('movement', () => {
       expect(pose.lift).toBe(0);
       expect(pose.tilt).toBe(0);
     }
+    // Still a trick: it does not look the same as an animal left alone.
+    const shape = (pose: ReturnType<typeof barnPose>) =>
+      JSON.stringify([pose.sx, pose.sy, pose.parts]);
+    const alone = barnPose(id, 600, true);
+    expect(shape(barnPose(id, 600, true, { patted: { id, age: 0.6 } }))).not.toBe(shape(alone));
     // One gentle shape, held: it does not change from moment to moment.
     if (id !== 'grump') {
       expect(new Set(poses.map((p) => JSON.stringify([p.sx, p.sy, p.parts]))).size).toBe(1);
