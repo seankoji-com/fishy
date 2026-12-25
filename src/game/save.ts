@@ -29,7 +29,7 @@ export const SAVE_KEY = 'fishy.save.v1';
  * paw. Version 3 predates the farm. Version 4 gardens
  * keep their progress and receive the expanded patch.
  */
-export const SAVE_VERSION = 17;
+export const SAVE_VERSION = 18;
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -155,6 +155,8 @@ export function fromSave(raw: unknown, now = 0): GameState | null {
     };
   if (raw.v < 17 && farm.kitten && typeof farm.kitten === 'object')
     farm = { ...farm, kitten: { ...farm.kitten, fed: false } };
+  // Version 18 moved animals into the barn.
+  if (raw.v < 18) farm = { ...farm, animals: [], poo: 0 };
   if (
     typeof farm.insideHouse !== 'boolean' ||
     !validKitten(farm.kitten) ||

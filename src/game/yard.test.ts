@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import { ANIMAL_IDS, MAX_POO, animalHome, pooAt } from './barn';
 import { newFarm, type Farm } from './farm';
 import {
+  BARN_BOUNDS,
+  BARN_DOOR,
+  BARN_FRONT,
+  FARMER_STAND,
+  barnSpots,
+  groundOf,
+  onPortal,
+  type YardPoint,
   YARD_BOUNDS,
   YARD_DOOR,
   YARD_ENTRY,
@@ -69,6 +78,61 @@ describe('walking round the yard', () => {
   });
 });
 
+describe('the barn', () => {
+  const full: Farm = { ...home, animals: [...ANIMAL_IDS], poo: 1 };
+  const inBarn = (farm: Farm, point: YardPoint) => spotAt(farm, point, 'barn');
+
+  it('has its own ground and no portal', () => {
+    expect(groundOf(full, 'barn')).toEqual({ bounds: BARN_BOUNDS, obstacles: [] });
+    for (let x = BARN_BOUNDS.left; x <= BARN_BOUNDS.right; x += 4)
+      for (let y = BARN_BOUNDS.top; y <= BARN_BOUNDS.bottom; y += 4)
+        expect(onPortal({ x, y }, 'barn')).toBe(false);
+  });
+
+  it('finds the mat, the farmer, each animal and the poo', () => {
+    expect(inBarn(full, BARN_DOOR)).toEqual({ kind: 'barn-exit' });
+    expect(inBarn(full, { x: 488, y: 220 })).toEqual({ kind: 'farmer' });
+    // Beside the farmer and below the car, where a tap on them leaves the cat.
+    expect(inBarn(full, FARMER_STAND)).toEqual({ kind: 'farmer' });
+    expect(FARMER_STAND).toEqual({ x: 532, y: 262 });
+    for (const id of ANIMAL_IDS)
+      expect(inBarn(full, animalHome[id])).toEqual({ kind: 'animal', id });
+    for (let index = 0; index < MAX_POO; index += 1)
+      expect(inBarn(full, pooAt(index))).toEqual({ kind: 'poo' });
+    expect(inBarn(full, { x: 580, y: 300 })).toBeNull();
+  });
+
+  it('offers no animal that is not at home, and no poo when the floor is clean', () => {
+    for (const id of ANIMAL_IDS) expect(inBarn(home, animalHome[id])).toBeNull();
+    expect(inBarn(home, pooAt(0))).toBeNull();
+    const pigOnly: Farm = { ...home, animals: ['pig'] };
+    expect(barnSpots(pigOnly).map((each) => each.spot)).toEqual([
+      { kind: 'barn-exit' },
+      { kind: 'farmer' },
+      { kind: 'farmer' },
+      { kind: 'animal', id: 'pig' },
+    ]);
+  });
+
+  it('every spot can be reached on foot', () => {
+    for (const placed of barnSpots(full)) {
+      const { left, right, top, bottom } = BARN_BOUNDS;
+      let reached = false;
+      for (let x = left; x <= right && !reached; x += 4)
+        for (let y = top; y <= bottom && !reached; y += 4)
+          reached = JSON.stringify(inBarn(full, { x, y })) === JSON.stringify(placed.spot);
+      expect(reached, JSON.stringify(placed.spot)).toBe(true);
+    }
+  });
+
+  it('is entered from the front of the barn unless eggs are lying there', () => {
+    expect(spotAt(home, BARN_FRONT)).toEqual({ kind: 'barn' });
+    expect(spotAt({ ...home, laid: 2 }, BARN_FRONT)).toEqual({ kind: 'eggs' });
+    expect(spotAt({ ...home, chickens: 0, layIn: [] }, BARN_FRONT)).toEqual({ kind: 'barn' });
+    expect(spotAt(newFarm(), BARN_FRONT)).toBeNull();
+  });
+});
+
 describe('things to use in the yard', () => {
   it('finds the spot in reach, and nothing in open grass', () => {
     expect(spotAt(home, YARD_DOOR)).toEqual({ kind: 'door' });
@@ -77,7 +141,8 @@ describe('things to use in the yard', () => {
     expect(spotAt(home, { x: 117, y: YARD_BOUNDS.top })).toEqual({ kind: 'tree' });
     const pond = pondShape(home);
     expect(spotAt(home, { x: pond.cx + pond.rx + 10, y: pond.cy })).toEqual({ kind: 'pond' });
-    expect(spotAt(home, { x: 470, y: YARD_BOUNDS.top })).toEqual({ kind: 'eggs' });
+    expect(spotAt(home, { x: 470, y: YARD_BOUNDS.top })).toEqual({ kind: 'barn' });
+    expect(spotAt({ ...home, laid: 1 }, { x: 470, y: YARD_BOUNDS.top })).toEqual({ kind: 'eggs' });
     for (let index = 0; index < 8; index += 1) {
       const bed = bedCentre(index);
       expect(spotAt(home, { x: bed.x, y: bed.y + 19 })).toEqual({ kind: 'bed', index });

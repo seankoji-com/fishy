@@ -347,7 +347,9 @@ body[data-sunset='true'] #scene > rect:first-of-type {
 #farm #bag,
 #farm #portal,
 #farm #path,
-#farm #feed {
+#farm #feed,
+#farm #barn-door,
+#farm .barn-things button {
   position: absolute;
   min-height: 0;
   padding: 0;
@@ -360,8 +362,39 @@ body[data-sunset='true'] #scene > rect:first-of-type {
 #farm #portal:focus-visible,
 #farm #path:focus-visible,
 #farm #feed:focus-visible,
+#farm #barn-door:focus-visible,
+#farm .barn-things button:focus-visible,
 #farm .boxes button:focus-visible {
   outline: 3px dashed var(--ink);
+}
+.barn-things {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+#farm .barn-things button {
+  pointer-events: auto;
+}
+#farm #barn-door {
+  border-radius: 14px;
+}
+#farm .barn-things button[data-patch] {
+  border-radius: 30%;
+}
+#farm #barn-exit {
+  background: var(--mint);
+}
+/* The farmer's six animals sit in two rows of three, with room for their pictures. */
+#market[data-animals] #wares {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+#market[data-animals] #wares button .icon {
+  width: 100%;
+  height: calc(46 * var(--u));
+  overflow: visible;
+}
+#market[data-animals] #wares button[data-owned='true'] {
+  background: var(--mint);
 }
 /* Each breeding box shows its fish and how full it is. */
 .boxes {

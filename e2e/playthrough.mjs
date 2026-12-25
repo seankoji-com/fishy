@@ -4218,7 +4218,7 @@ async function saveProtection(browser, url) {
               localStorage.getItem(key) === raw &&
               !window.mutations.length
             : document.querySelector('#farm .unsaved').hidden &&
-              JSON.parse(localStorage.getItem(key)).v === 17,
+              JSON.parse(localStorage.getItem(key)).v === 18,
         { key: SAVE_KEY, raw, heading },
       ),
       'reload checks the original again',
@@ -4980,6 +4980,730 @@ async function breedingCentre(browser, url, viewport) {
   await context.close();
 }
 
+/** What the barn shows: its buttons, the news and the rainbow on the wall. */
+function barnView(page) {
+  return page.evaluate(() => {
+    const dialog = document.querySelector('#farm');
+    const land = document.querySelector('#land');
+    const shown = [...dialog.querySelectorAll('button')].filter((b) => b.checkVisibility());
+    return {
+      title: document.querySelector('#farm-title').textContent,
+      news: document.querySelector('#farm-news').textContent,
+      buttons: shown.map((b) => b.id || b.dataset.thing || b.getAttribute('aria-label')),
+      things: shown.filter((b) => b.dataset.thing).map((b) => b.dataset.thing),
+      rainbow: Number(land.querySelector('[data-rainbow]')?.getAttribute('data-rainbow') ?? -1),
+      bands: land.querySelectorAll('[data-rainbow] [data-band]').length,
+      face: !!land.querySelector('[data-rainbow-face]'),
+      yardRainbow: !!land.querySelector('[data-yard-rainbow]'),
+      animals: [...land.querySelectorAll('[data-animal]')].map((a) => a.dataset.animal).sort(),
+      poo: land.querySelectorAll('[data-poo]').length,
+      focus: document.activeElement?.id ?? '',
+    };
+  });
+}
+
+/** Where a drawing's feet are, from its transform. */
+async function feet(page, selector) {
+  const transform = await page.locator(selector).getAttribute('transform');
+  const [, x, y] = /translate\(([-\d.]+)[ ,]+([-\d.]+)/.exec(transform ?? '') ?? [];
+  return { x: Number(x), y: Number(y) };
+}
+
+/** Walk the cat at home with the arrow keys, across first and then up or down. */
+async function stroll(page, p, x, y) {
+  for (const [axis, target, less, more] of [
+    ['x', x, 'ArrowLeft', 'ArrowRight'],
+    ['y', y, 'ArrowUp', 'ArrowDown'],
+  ]) {
+    const from = (await feet(page, '#home-cat [data-kitty]'))[axis];
+    if (Math.abs(target - from) < 6) continue;
+    const key = target < from ? less : more;
+    await page.keyboard.down(key);
+    for (let i = 0; i < 300; i += 1) {
+      await p.play(30);
+      const at = (await feet(page, '#home-cat [data-kitty]'))[axis];
+      if (target < from ? at <= target + 3 : at >= target - 3) break;
+    }
+    await page.keyboard.up(key);
+    await p.play(30);
+  }
+}
+
+/** Every button shown at home is on the screen, and its words are 14px or more. */
+async function barnFits(page, when) {
+  const bad = await page.evaluate(() => {
+    const dialog = document.querySelector('#farm');
+    const buttons = [...dialog.querySelectorAll('button')]
+      .filter((b) => b.checkVisibility())
+      .flatMap((b) => {
+        const name = b.id || b.dataset.thing || b.getAttribute('aria-label');
+        const r = b.getBoundingClientRect();
+        const off =
+          r.left < -0.5 ||
+          r.top < -0.5 ||
+          r.right > innerWidth + 0.5 ||
+          r.bottom > innerHeight + 0.5;
+        const small = b.textContent.trim() && parseFloat(getComputedStyle(b).fontSize) < 14;
+        return off || small ? [`${name}${off ? ' off the screen' : ' small'}`] : [];
+      });
+    const words = [...dialog.querySelectorAll('svg text')]
+      .filter((t) => t.checkVisibility() && t.textContent.trim())
+      .filter((t) => parseFloat(getComputedStyle(t).fontSize) * t.getScreenCTM().a < 13.9)
+      .map((t) => `"${t.textContent}" small`);
+    return [...buttons, ...words];
+  });
+  check(
+    bad.length === 0,
+    `${when}: every button is on the screen and every word is 14px or more` +
+      (bad.length ? ` (${bad.join(', ')})` : ''),
+  );
+}
+
+/** The farmer's panel, with all six choices and Done on the screen. */
+async function animalPanelFits(page, when) {
+  check(
+    await page.locator('#market').evaluate((market) => {
+      const box = market.getBoundingClientRect();
+      const buttons = [...market.querySelectorAll('button')];
+      return (
+        market.open &&
+        buttons.length === 7 &&
+        market.scrollHeight <= market.clientHeight &&
+        market.scrollWidth <= market.clientWidth &&
+        buttons.every((b) => {
+          const r = b.getBoundingClientRect();
+          return (
+            r.left >= box.left &&
+            r.right <= Math.min(box.right, innerWidth) &&
+            r.top >= Math.max(box.top, 0) &&
+            r.bottom <= Math.min(box.bottom, innerHeight)
+          );
+        }) &&
+        [...market.querySelectorAll('h2, p, strong, b, #market-back')].every(
+          (word) => parseFloat(getComputedStyle(word).fontSize) >= 14,
+        )
+      );
+    }),
+    `${when}: the farmer's panel fits, with all six animals and words of 14px or more`,
+  );
+}
+
+/** Tap the farmer, let the cat walk over, and let the panel settle. */
+async function visitFarmer(page, p) {
+  await p.click('#farm [data-thing="farmer"]');
+  for (let i = 0; i < 100 && !(await page.locator('#market').isVisible()); i += 1) await p.play(50);
+  await p.play(500);
+}
+
+/** A finger on one point of the screen, whatever is under it by then. */
+async function tapAt(page, { x, y }) {
+  await page.touchscreen.tap(x, y);
+  await page.waitForTimeout(30);
+}
+
+async function centreOf(page, selector) {
+  const box = await page.locator(selector).boundingBox();
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+/** Whether a pat shows: the hearts, and the animal's own trick. */
+function trickShows(page, id) {
+  return page.evaluate((id) => {
+    const animal = document.querySelector(`#land [data-animal="${id}"]`);
+    const part = (name) => animal.querySelector(`[data-part="${name}"]`);
+    const trick = {
+      blob: () => !/scale\(1 /.test(animal.getAttribute('transform')),
+      pig: () => !part('brow-l').getAttribute('transform').startsWith('translate(0 0) rotate(0 '),
+      turtle: () => Number(part('twinkle').getAttribute('opacity')) > 0,
+      grump: () => part('lid').getAttribute('opacity') === '1',
+    };
+    return {
+      hearts: document.querySelector('#land [data-hearts]').getAttribute('opacity') === '1',
+      trick: trick[id](),
+      over: !!document.querySelector(`#home-cat use[href="#barn-${id}"]`),
+      heartsOver: !!document.querySelector('#home-cat use[href="#barn-hearts"]'),
+      prompt: document.querySelector('#home-cat [data-prompt]').textContent,
+    };
+  }, id);
+}
+
+/**
+ * The slips a hurried or heavy-handed player makes in and round the barn.
+ * `kept` is a save from the barn, to start each one from.
+ */
+async function barnSlips(browser, url, viewport, kept) {
+  const name = `barn-slips-${viewport.width}`;
+  const melon = { crop: 'melon', nights: 2 };
+  // What was spent on the barn and its hen.
+  const spent = 10 + 3;
+  const open = async (more, farm, input = 'touch') => {
+    const opened = await openHandDriven(browser, url, {
+      viewport,
+      hasTouch: input === 'touch',
+      home: true,
+      save: {
+        ...kept,
+        ...more,
+        farm: {
+          ...kept.farm,
+          laid: 0,
+          sales: 2,
+          day: 4,
+          insideHouse: false,
+          upgradeSpend: spent,
+          seedSpend: 0,
+          ...farm,
+        },
+      },
+    });
+    const p = player(opened.page, name, { input });
+    await p.play(1600);
+    return { ...opened, p };
+  };
+  const goIn = async (p) => {
+    await p.click('#barn-door');
+    await p.play(5000);
+  };
+  const done = async ({ context, errors }, what) => {
+    check(!errors.length, `${name}: no errors ${what} (${errors.join('; ')})`);
+    await context.close();
+  };
+  const farmer = '#farm [data-thing="farmer"]';
+  const day = { remainingMs: 60_000, animals: [], poo: 0, plots: [] };
+  const coins = (page) => page.locator('#market-title').textContent();
+
+  // A second tap on the farmer, or a key held there, buys nothing.
+  let at = await open({ coins: 30 }, day);
+  let { page, p } = at;
+  await goIn(p);
+  const spot = await centreOf(page, farmer);
+  await visitFarmer(page, p);
+  await p.click('#market-back');
+  const cat = await feet(page, '#home-cat [data-kitty]');
+  check(
+    Math.abs(cat.x - 532) < 4 && Math.abs(cat.y - 262) < 4,
+    `${name}: a tap on the farmer leaves the cat beside them (${cat.x}, ${cat.y})`,
+  );
+  await tapAt(page, spot);
+  await p.play(100);
+  const under = await page.evaluate(({ x, y }) => {
+    const choice = document.elementFromPoint(x, y)?.closest('#wares [data-animal]');
+    return choice?.getAttribute('aria-disabled') === 'false';
+  }, spot);
+  await tapAt(page, spot);
+  await p.play(100);
+  check(
+    under && (await page.locator('#market').isVisible()) && (await coins(page)).includes('30'),
+    `${name}: a double tap on the farmer opens the panel and buys nothing`,
+  );
+  await p.click('#market-back');
+  for (const [key, from] of [
+    [' ', '#farm'],
+    ['Enter', farmer],
+  ]) {
+    await page.locator(from).focus();
+    await page.keyboard.down(key);
+    await p.play(600);
+    // A key already down sends a repeat.
+    await page.keyboard.down(key);
+    await page.keyboard.down(key);
+    await page.keyboard.up(key);
+    await p.play(100);
+    check(
+      (await page.locator('#market').isVisible()) && (await coins(page)).includes('30'),
+      `${name}: holding ${key === ' ' ? 'Space' : key} at the farmer buys nothing`,
+    );
+    await p.click('#market-back');
+  }
+  await done(at, 'at the farmer');
+
+  // One coin short, and the grumpy one's name.
+  at = await open({ coins: 7 }, day);
+  ({ page, p } = at);
+  await goIn(p);
+  await visitFarmer(page, p);
+  await p.click('#wares [data-animal="blob"]');
+  const oneShort = await page.locator('#market-news').textContent();
+  await p.click('#wares [data-animal="grump"]');
+  const forGrumpy = await page.locator('#market-news').textContent();
+  check(
+    oneShort === 'Earn 1 more coin for the Pink Blob.' &&
+      forGrumpy === 'Earn 9 more coins for Grumpy.',
+    `${name}: the farmer counts one coin, and says Grumpy (${oneShort} ${forGrumpy})`,
+  );
+  await done(at, 'short of coins');
+
+  // A double press on the way out does not end the day.
+  at = await open({}, day);
+  ({ page, p } = at);
+  await goIn(p);
+  const out = await centreOf(page, '#barn-exit');
+  await tapAt(page, out);
+  await p.play(100);
+  const landsOnSleep = await page.evaluate(
+    ({ x, y }) => document.elementFromPoint(x, y)?.closest('#sleep') !== null,
+    out,
+  );
+  await tapAt(page, out);
+  await p.play(200);
+  let view = await barnView(page);
+  check(
+    landsOnSleep && view.title === 'Home · Day 4',
+    `${name}: a double press on Back to the yard does not end the day (${view.title})`,
+  );
+  await done(at, 'pressing twice on the way out');
+
+  // End day calls off a walk to the barn.
+  at = await open({}, day);
+  ({ page, p } = at);
+  await p.click('#barn-door');
+  await p.play(30);
+  await p.click('#sleep');
+  await p.play(5000);
+  view = await barnView(page);
+  check(
+    view.title === 'Good night · Day 4' && view.news.startsWith('2 served'),
+    `${name}: ending the day calls off the walk to the barn (${view.title})`,
+  );
+  await done(at, 'ending the day on the way');
+
+  // So does the dive panel.
+  at = await open({}, { ...day, owned: ['barn', 'suit'], upgradeSpend: spent + 24 });
+  ({ page, p } = at);
+  await p.click('#barn-door');
+  await p.play(30);
+  await p.click('#outing');
+  await p.play(3000);
+  await p.click('#cancel-trip');
+  await p.play(2000);
+  view = await barnView(page);
+  check(
+    view.title === 'Home · Day 4',
+    `${name}: opening the dive panel calls off the walk to the barn (${view.title})`,
+  );
+  await done(at, 'opening the dive panel on the way');
+
+  // Each poo is its own, and the seed keys are for the yard.
+  const grumpy = { ...day, animals: ['grump'], poo: 3 };
+  at = await open({}, grumpy);
+  ({ page, p } = at);
+  await goIn(p);
+  const disabled = () =>
+    page
+      .locator('#farm [data-thing="poo"]')
+      .evaluateAll((all) => all.map((one) => one.getAttribute('aria-disabled')).join());
+  check(
+    (await disabled()) === 'true,true,true',
+    `${name}: with nothing growing the poo says it is unavailable (${await disabled()})`,
+  );
+  await done(at, 'with nothing growing');
+
+  at = await open({ coins: 30 }, { ...grumpy, plots: [melon, null, null, null], seedSpend: 2 });
+  ({ page, p } = at);
+  const seed = () => page.locator('#seed').getAttribute('data-seed');
+  const before = await seed();
+  await goIn(p);
+  const news = (await barnView(page)).news;
+  await page.locator('#farm').focus();
+  await page.keyboard.press('s');
+  await page.keyboard.press('3');
+  await p.play(100);
+  check(
+    (await barnView(page)).news === news && (await seed()) === before,
+    `${name}: the seed keys do nothing in the barn (${(await barnView(page)).news})`,
+  );
+  check(
+    (await disabled()) === 'false,false,false',
+    `${name}: with a bed growing the poo is available`,
+  );
+  await p.click('#farm [data-thing="poo"] >> nth=0');
+  await p.play(100);
+  const left = await page
+    .locator('#land [data-poo]')
+    .evaluateAll((all) => all.map((one) => one.getAttribute('data-poo')).join());
+  check(left === '1,2', `${name}: tapping a poo removes that one (left ${left})`);
+  await done(at, 'scooping');
+
+  // Whatever stands nearer than the cat is drawn over it.
+  at = await open({}, { ...day, animals: ['blob', 'penguin'] }, 'mouse');
+  ({ page, p } = at);
+  await goIn(p);
+  await page.locator('#farm').focus();
+  await stroll(page, p, 52, 262);
+  await stroll(page, p, 160, 262);
+  const front = () =>
+    page.locator('#home-cat use').evaluateAll((all) =>
+      all
+        .filter((one) => one.getBoundingClientRect().width > 0)
+        .map((one) => one.getAttribute('href'))
+        .join(),
+    );
+  check(
+    (await front()).includes('#barn-blob'),
+    `${name}: an animal in front of the cat is drawn over it (${await front()})`,
+  );
+  await p.shot('behind-the-blob');
+  await stroll(page, p, 160, 322);
+  check(
+    !(await front()).includes('#barn-blob'),
+    `${name}: and the cat in front of an animal is drawn over that`,
+  );
+  await stroll(page, p, 160, 300);
+  const prompted = await page.locator('#home-cat [data-prompt]').textContent();
+  await page.keyboard.press(' ');
+  await p.play(300);
+  const shown = await trickShows(page, 'blob');
+  check(
+    prompted.startsWith('Space:') && shown.over && shown.heartsOver && shown.prompt === '',
+    `${name}: a pat shows over the cat, and its words make way (${prompted} then "${shown.prompt}")`,
+  );
+  await done(at, 'round the animals');
+}
+
+/** Six animals for the barn, bought from the farmer, with their hen, an egg and a poo. */
+async function animalsInTheBarn(browser, url, viewport) {
+  const name = `barn-${viewport.width}`;
+  const save = ({ coins, chickens = 0, laid = 0, plots = [], remainingMs = 0, caught }) => ({
+    ...SEASONED,
+    v: 12,
+    coins,
+    dockSpend: 12,
+    hasStall: true,
+    hasRod: true,
+    caught: caught ?? SEASONED.caught,
+    farm: {
+      house: true,
+      housePaid: true,
+      chickens,
+      eggs: 0,
+      laid,
+      layIn: Array(chickens).fill(3),
+      apples: 0,
+      seedSpend: 0,
+      owned: ['barn'],
+      upgradeSpend: 10 + chickens * 3 + (plots.length ? 6 : 0),
+      remainingMs,
+      earnings: 0,
+      haul: null,
+      pets: [],
+      day: 4,
+      sales: 2,
+      harvested: 0,
+      plots,
+      carrots: 0,
+      melons: 0,
+      capsicums: 0,
+      cucumbers: 0,
+      bananas: 0,
+      boxes: [{ broods: [] }],
+    },
+  });
+  const animal = (id) => `#farm [data-thing="${id}"]`;
+  const offer = (id) => `#wares [data-animal="${id}"]`;
+  const marketNews = () => page.locator('#market-news').textContent();
+
+  // Just enough for the first animal.
+  let { context, page, errors } = await openHandDriven(browser, url, {
+    viewport,
+    hasTouch: true,
+    home: true,
+    save: save({ coins: 8, remainingMs: 60_000 }),
+  });
+  let p = player(page, name, { input: 'touch' });
+  await p.play(1600);
+  await p.click('#barn-door');
+  await p.play(4000);
+  let view = await barnView(page);
+  check(
+    view.title === 'The barn' && view.focus === 'farm',
+    `${name}: a tap on the barn walks the cat in, and the barn has the keyboard`,
+  );
+  check(
+    view.rainbow === 0 && view.bands === 0 && !view.face && view.animals.length === 0,
+    `${name}: an empty barn has only the outline of a rainbow`,
+  );
+  check(
+    view.buttons.slice().sort().join() === 'barn-exit,farmer,mat',
+    `${name}: only the barn's own buttons show in the barn (${view.buttons.join(', ')})`,
+  );
+  await barnFits(page, `${name}, empty barn`);
+  await p.shot('empty');
+  await visitFarmer(page, p);
+  check(
+    (await page.locator('#market-title').textContent()) === 'Animals · 8 coins',
+    `${name}: a tap on the farmer opens the animals for sale`,
+  );
+  await animalPanelFits(page, name);
+  await p.shot('panel');
+  await p.click(offer('turtle'));
+  check(
+    (await marketNews()) === 'Earn 12 more coins for the Gem Turtle.' &&
+      (await page.locator(offer('turtle')).getAttribute('aria-disabled')) === 'true',
+    `${name}: the farmer says how many more coins the turtle needs`,
+  );
+  await p.click(offer('blob'));
+  await p.play(100);
+  const climbing = await feet(page, '#land [data-animal="blob"]');
+  await p.shot('arriving');
+  await p.play(700);
+  const halfway = await feet(page, '#land [data-animal="blob"]');
+  await p.play(1500);
+  const home = await feet(page, '#land [data-animal="blob"]');
+  check(
+    !(await page.locator('#market').isVisible()) &&
+      climbing.x > 480 &&
+      halfway.x < climbing.x - 60 &&
+      halfway.x > home.x + 60 &&
+      Math.abs(home.x - 160) <= 16,
+    `${name}: the Pink Blob climbs out by the car and walks to its place (${climbing.x}, ${halfway.x}, ${home.x})`,
+  );
+  view = await barnView(page);
+  check(
+    (await page.locator('#produce').textContent()).startsWith('0 ') &&
+      view.rainbow === 1 &&
+      view.bands === 1 &&
+      view.face,
+    `${name}: the exact price buys it, and the rainbow gets one band and a face`,
+  );
+  await p.shot('one-band');
+  await visitFarmer(page, p);
+  await p.click(offer('pig'));
+  check(
+    (await marketNews()) === 'Earn 10 more coins for the Pig.',
+    `${name}: with no coins left the farmer refuses the pig`,
+  );
+  await p.click(offer('blob'));
+  check(
+    (await marketNews()) === 'The Pink Blob already lives here.',
+    `${name}: an animal at home is not sold twice`,
+  );
+  await p.click('#market-back');
+  const stood = await feet(page, '#home-cat [data-kitty]');
+  const told = (await barnView(page)).news;
+  await page.keyboard.press('Escape');
+  await p.play(500);
+  const stands = await feet(page, '#home-cat [data-kitty]');
+  view = await barnView(page);
+  check(
+    (await page.locator('#farm').isVisible()) &&
+      view.title === 'The barn' &&
+      view.news === told &&
+      stands.x === stood.x &&
+      stands.y === stood.y,
+    `${name}: Escape in the barn leaves the cat where it is in the barn`,
+  );
+  await p.click('#barn-exit');
+  await p.play(4000);
+  view = await barnView(page);
+  const front = await feet(page, '#home-cat [data-kitty]');
+  check(
+    view.title !== 'The barn' &&
+      Math.abs(front.x - 468) < 4 &&
+      Math.abs(front.y - 204) < 4 &&
+      view.things.length === 0 &&
+      !view.buttons.includes('barn-exit') &&
+      view.buttons.includes('barn-door') &&
+      !view.yardRainbow,
+    `${name}: Back to the yard brings the cat out in front of the barn`,
+  );
+  check(!errors.length, `${name}: no errors buying the first animal (${errors.join('; ')})`);
+  await context.close();
+
+  // Enough for all six and a carrot, at night, with an egg on the barn floor.
+  ({ context, page, errors } = await openHandDriven(browser, url, {
+    viewport,
+    hasTouch: true,
+    home: true,
+    save: save({
+      coins: 81,
+      chickens: 1,
+      laid: 1,
+      plots: Array(4).fill(null),
+      // A hundred catches, so the centre is open too.
+      caught: { minnow: 60, buttonfish: 40 },
+    }),
+  }));
+  p = player(page, name, { input: 'touch' });
+  await p.play(1600);
+  check(
+    await page.evaluate(() => {
+      const door = document.querySelector('#barn-door').getBoundingClientRect();
+      const eggs = [...document.querySelectorAll('#farm .eggs button, #sell-egg')].filter((b) =>
+        b.checkVisibility(),
+      );
+      return (
+        eggs.length > 0 &&
+        eggs.every((egg) => {
+          const r = egg.getBoundingClientRect();
+          return (
+            Math.min(r.right, door.right) - Math.max(r.left, door.left) <= 1 ||
+            Math.min(r.bottom, door.bottom) - Math.max(r.top, door.top) <= 1
+          );
+        })
+      );
+    }),
+    `${name}: the way into the barn covers no egg button`,
+  );
+  await page.locator('#farm').focus();
+  await stroll(page, p, 468, 204);
+  await page.keyboard.press(' ');
+  await p.play(200);
+  view = await barnView(page);
+  check(
+    view.title !== 'The barn' && view.news.startsWith('Picked up an egg!'),
+    `${name}: an egg on the floor wins Space at the barn (${view.news})`,
+  );
+  await page.keyboard.press(' ');
+  await p.play(200);
+  check(
+    (await barnView(page)).title === 'The barn',
+    `${name}: by keyboard, walking to the barn and pressing Space goes in`,
+  );
+  await page.keyboard.press(' ');
+  await p.play(200);
+  check((await barnView(page)).title !== 'The barn', `${name}: Space on the mat goes out`);
+  await p.click('#barn-door');
+  await p.play(1000);
+  await stroll(page, p, 52, 228);
+  await stroll(page, p, 488, 228);
+  await page.keyboard.press(' ');
+  await p.play(100);
+  check(await page.locator('#market').isVisible(), `${name}: Space by the farmer opens the panel`);
+  await p.play(500);
+  const ids = ['blob', 'pig', 'penguin', 'lobster', 'grump', 'turtle'];
+  for (const [i, id] of ids.entries()) {
+    if (i) await visitFarmer(page, p);
+    await p.click(offer(id));
+    await p.play(1700);
+  }
+  view = await barnView(page);
+  check(
+    view.animals.join() === ids.slice().sort().join() &&
+      view.rainbow === 6 &&
+      view.bands === 6 &&
+      !view.face &&
+      view.news.includes('the rainbow is finished'),
+    `${name}: six animals finish the rainbow, without the face, and the news cheers`,
+  );
+  check((await page.locator('#land [data-chicken]').count()) === 1, `${name}: the hen is in too`);
+  check(
+    !view.buttons.some((id) => ['buy-box', 'home-portal', 'bag', 'portal', 'sleep'].includes(id)),
+    `${name}: no yard or centre button shows in the barn (${view.buttons.join(', ')})`,
+  );
+  await barnFits(page, `${name}, six animals`);
+  await p.shot('six');
+
+  // Pats: one by keyboard, the rest by tap.
+  await stroll(page, p, 52, 300);
+  await stroll(page, p, 160, 300);
+  await page.keyboard.press(' ');
+  await p.play(300);
+  check(
+    (await barnView(page)).news.startsWith('Boing!'),
+    `${name}: Space beside the Pink Blob pats it`,
+  );
+  let pat = await trickShows(page, 'blob');
+  check(pat.hearts && pat.trick, `${name}: the hearts float and the Pink Blob squashes`);
+  for (const [id, says] of [
+    ['pig', 'The Pig waggles'],
+    ['turtle', 'Twinkle!'],
+    ['grump', 'Grumpy gives you'],
+  ]) {
+    await p.click(animal(id));
+    await p.play(300);
+    check((await barnView(page)).news.startsWith(says), `${name}: a tap pats the ${id}`);
+    pat = await trickShows(page, id);
+    check(pat.hearts && pat.trick, `${name}: the hearts float and the ${id} does its trick`);
+    await p.shot(`pat-${id}`);
+    await p.play(1300);
+    check(!(await trickShows(page, id)).hearts, `${name}: the ${id}'s hearts go again`);
+  }
+
+  // Out, and to bed: the grumpy one leaves a poo overnight.
+  await p.click(animal('mat'));
+  await p.play(5000);
+  view = await barnView(page);
+  check(
+    view.title !== 'The barn' && view.things.length === 0 && !view.yardRainbow,
+    `${name}: a tap on the mat goes out, and there is no rainbow in the yard at night`,
+  );
+  await sleepIndoors(page, p);
+  await p.play(400);
+  view = await barnView(page);
+  check(view.yardRainbow, `${name}: by day a rainbow stands behind the barn`);
+  await barnFits(page, `${name}, yard with the rainbow`);
+  await p.shot('yard-rainbow');
+  await page.reload();
+  await page.evaluate(() => document.fonts.ready);
+  await p.play(1600);
+  check((await barnView(page)).yardRainbow, `${name}: the rainbow is still there after a reload`);
+  await p.click('#barn-door');
+  await p.play(5000);
+  view = await barnView(page);
+  check(
+    view.animals.length === 6 && view.bands === 6 && view.poo === 1 && view.things.includes('poo'),
+    `${name}: after a night and a reload there are six animals and one poo`,
+  );
+  await p.shot('poo');
+  await p.click(`${animal('poo')}:visible`);
+  await p.play(100);
+  view = await barnView(page);
+  check(
+    view.news === 'Plant something first, then scoop it onto the garden.' && view.poo === 1,
+    `${name}: with nothing growing the poo stays`,
+  );
+  await p.click('#barn-exit');
+  await p.play(5000);
+  await p.click('.beds button:first-child');
+  await p.play(100);
+  await p.click('#barn-door');
+  await p.play(5000);
+  await p.click(`${animal('poo')}:visible`);
+  await p.play(100);
+  view = await barnView(page);
+  check(
+    view.news === 'Scooped onto bed 1! Your carrot is ready to pick.' &&
+      view.poo === 0 &&
+      !view.things.includes('poo') &&
+      view.focus === 'farm',
+    `${name}: the scooped poo ripens the carrot, and the keyboard stays in the barn (${view.news})`,
+  );
+  await p.shot('scooped');
+  await page.reload();
+  await page.evaluate(() => document.fonts.ready);
+  await p.play(1600);
+  check(
+    (await page.locator('.beds button:first-child').getAttribute('data-ready')) === 'true',
+    `${name}: the ripe carrot survives a reload`,
+  );
+  await p.click('#barn-door');
+  await p.play(5000);
+  view = await barnView(page);
+  check(
+    view.animals.length === 6 && view.poo === 0,
+    `${name}: the animals and the clean floor survive a reload`,
+  );
+  await p.click('#barn-exit');
+  await p.play(5000);
+
+  const kept = await page.evaluate((key) => JSON.parse(window.localStorage.getItem(key)), SAVE_KEY);
+
+  // The centre has none of the barn's buttons.
+  await p.click('#portal');
+  await p.play(5000);
+  view = await barnView(page);
+  check(
+    view.title === 'Fish breeding centre' &&
+      view.things.length === 0 &&
+      !view.buttons.includes('barn-exit') &&
+      !view.buttons.includes('barn-door'),
+    `${name}: no barn button shows in the breeding centre`,
+  );
+  check(!errors.length, `${name}: no errors in the barn (${errors.join('; ')})`);
+  await context.close();
+  await barnSlips(browser, url, viewport, kept);
+}
+
 async function enterHouse(page, p) {
   await p.click('#front-door');
   await p.play(2100);
@@ -5391,6 +6115,8 @@ try {
   await deepSea(browser, url);
   await breedingCentre(browser, url, DESKTOP);
   await breedingCentre(browser, url, PHONE_SMALLEST);
+  await animalsInTheBarn(browser, url, DESKTOP);
+  await animalsInTheBarn(browser, url, PHONE_SMALLEST);
   await expandedFishing(browser, url, DESKTOP);
   await expandedFishing(browser, url, { width: 667, height: 375 }, true);
   await reefAndFocus(browser, url);

@@ -1,4 +1,6 @@
 import { cat, sketch, CAT_SCALE, COLOUR, LETTER_SIZE } from './art';
+import { rainbowArt } from './barn-art';
+import { ANIMAL_IDS } from '../game/barn';
 import { capacity, ROW_SIZE, type Crop, type Farm, type Plot, type Pet } from '../game/farm';
 
 function paint(d: string, colour: string) {
@@ -165,7 +167,7 @@ const HEN_FLOOR = 118;
  * One hen, drawn facing both ways so she can turn without redrawing. The
  * "bok!" over her head shows while she clucks.
  */
-function hen(index: number) {
+export function hen(index: number) {
   const { home, size } = HENS[index] ?? HENS[0];
   return `<g data-chicken="${index}" transform="translate(${home - 16 * size} ${HEN_FLOOR - 31 * size}) scale(${size})">
     <g data-face="right">${chicken('', size, false)}</g>
@@ -177,6 +179,7 @@ function hen(index: number) {
 function barn(count: number) {
   // Keep the uneven roof lettering and the eight narrowing loops of the fence.
   return `<g data-barn transform="translate(403 43)">
+    <path data-eave fill="#fff1cf" stroke="none" d="M0 47C44 36 96 33 121 35Z"/>
     ${paint('M0 47L121 35Q125 88 134 137Q65 136 9 140Z', '#fff1cf')}
     ${paint('M0 47Q15 26 33 9L103 0Q108 4 121 35C96 33 44 36 0 47Z', '#ff9b93')}
     <g stroke-width="1.45">
@@ -236,6 +239,12 @@ export function landscape(farm: Farm, night: boolean) {
    <path d="M195 192Q267 220 221 251T275 412" stroke="#fff0c2" stroke-width="34"/>
    <path data-pier-path d="${PIER_PATH}" stroke="#fff0c2" stroke-width="30"/>
    <path d="M284 164H660v9H284Z" fill="#ffdc9a"/>${fence}
+   ${
+     // All six home: their rainbow comes out from behind the barn, clear of the sun.
+     !night && farm.animals.length === ANIMAL_IDS.length
+       ? `<g data-yard-rainbow transform="translate(322 54) scale(.66)">${rainbowArt(6)}</g>`
+       : ''
+   }
    ${farm.owned.includes('barn') ? barn(farm.chickens) : ''}
    ${farm.house ? cottage() : cushion()}
    ${
@@ -382,7 +391,12 @@ export interface YardExtras {
 /** How long food stays on the pond, in seconds. */
 export const FEED_SECONDS = 3.5;
 
-function animateHens(svg: SVGSVGElement, t: number, calm: boolean, clucks: YardExtras['clucks']) {
+export function animateHens(
+  svg: SVGSVGElement,
+  t: number,
+  calm: boolean,
+  clucks: YardExtras['clucks'],
+) {
   svg.querySelectorAll<SVGGElement>('[data-chicken]').forEach((hen) => {
     const i = Number(hen.dataset.chicken);
     const { home, size } = HENS[i] ?? HENS[0];
