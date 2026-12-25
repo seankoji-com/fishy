@@ -27,6 +27,9 @@ import {
   type Farm,
 } from '../game/farm';
 import {
+  BARN_DOOR,
+  BARN_FRONT,
+  FARMER_STAND,
   CENTRE_ARRIVAL,
   CENTRE_PORTAL,
   type YardPoint,
@@ -60,6 +63,29 @@ import {
   canBuyBox,
   takeFish,
 } from '../game/breeding';
+import {
+  ANIMAL_IDS,
+  ARRIVAL_MS,
+  animalHome,
+  animalLocked,
+  animals,
+  buyAnimal,
+  growingBed,
+  pooAt,
+  scoopPoo,
+  theAnimal,
+  MAX_POO,
+  type AnimalId,
+} from '../game/barn';
+import {
+  ANIMAL_BOX,
+  FARMER_AT,
+  TRICK_SECONDS,
+  animalArt,
+  animateBarn,
+  barnScene,
+  overTheCat,
+} from './barn-art';
 import { LETTER_SIZE, fish, icon } from './art';
 import { bag, centreScene, portalTo } from './centre';
 import { FISH_NAME } from './view';
@@ -135,6 +161,26 @@ const STEP_MS = 140;
 /** How often a hen clucks: somewhere between these, in milliseconds. */
 const CLUCK_EVERY: readonly [number, number] = [3500, 9000];
 
+/** What the news says when an animal is patted. */
+const PATS: Record<AnimalId, string> = {
+  blob: 'Boing! The Pink Blob wobbles like jelly.',
+  pig: 'The Pig waggles its flying eyebrows. Very fancy.',
+  penguin: 'Flap, flap! The Penguin is nearly flying. Nearly.',
+  lobster: 'Snip snip! The Lobster offers you a haircut.',
+  grump: 'Grumpy gives you one slow blink. Still grumpy.',
+  turtle: 'Twinkle! The Gem Turtle shows off its jewels.',
+};
+
+/**
+ * How long a button that turns up under the pointer ignores it, so the second
+ * press of a double press does not buy an animal or end the day. The keyboard
+ * is never ignored: its clicks have no count (`detail` is 0).
+ */
+const SETTLE_MS = 400;
+
+/** How wide each animal's button is: its drawing and the patch it potters in. */
+const PATCH = 28;
+
 const ARROWS: Readonly<Record<string, readonly [Heading, Heading]>> = {
   ArrowLeft: [-1, 0],
   ArrowRight: [1, 0],
@@ -167,7 +213,10 @@ export function createFarm(
   prompt.setAttribute('font-size', String(LETTER_SIZE));
   prompt.setAttribute('text-anchor', 'middle');
   prompt.dataset.prompt = '';
-  catLayer.append(prompt);
+  // Copies of what in the barn stands nearer than the cat.
+  const front = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  front.dataset.front = '';
+  catLayer.append(front, prompt);
 
   let seed: Crop = 'carrot';
   let night = false;
@@ -183,14 +232,62 @@ export function createFarm(
   let moved = false;
   let running = false;
   let fedAt: number | null = null;
-  /** In the yard, or through the portal at the breeding centre. */
+  /** In the yard, through the portal at the breeding centre, or in the barn. */
   let where: Where = 'yard';
   /** A portal works once the cat has stepped off the one it arrived on. */
   let armed = true;
   const boxes = dialog.querySelector<HTMLElement>('.boxes')!;
   const held = new Map<string, readonly [Heading, Heading]>();
+  /** The animal last patted, and the one walking in from the car, with when. */
+  let patted: { id: AnimalId; at: number } | null = null;
+  let arriving: { id: AnimalId; at: number } | null = null;
+  /** The places on the barn floor that still have a poo in the drawing. */
+  let pooSlots: number[] = [];
+  /** When the cat last changed place, or a panel last opened or closed. */
+  let changedAt = -Infinity;
+  const isEcho = (event: MouseEvent) => event.detail > 0 && time() - changedAt < SETTLE_MS;
+  const unlessEcho = (act: () => void) => (event: MouseEvent) => {
+    if (!isEcho(event)) act();
+  };
   const nextCluck: number[] = [];
   const lastCluck: number[] = [];
+
+  const barnThings = dialog.querySelector<HTMLElement>('.barn-things')!;
+  function thing(name: string, label: string, act: () => void) {
+    const one = document.createElement('button');
+    one.type = 'button';
+    one.hidden = true;
+    one.dataset.thing = name;
+    one.setAttribute('aria-label', label);
+    one.onclick = unlessEcho(act);
+    barnThings.append(one);
+    return one;
+  }
+  const mat = thing('mat', 'Go out to the yard', () => approach(BARN_DOOR, leaveBarn));
+  const farmer = thing('farmer', 'The farmer: buy animals', () =>
+    approach(FARMER_STAND, () => openAnimals()),
+  );
+  farmer.setAttribute('aria-haspopup', 'dialog');
+  // Back row first, so a front-row button lies over the one behind it.
+  const pets = [...ANIMAL_IDS]
+    .sort((a, b) => animalHome[a].y - animalHome[b].y)
+    .map((id) => {
+      const one = thing(id, `Pat ${theAnimal(id)}`, () => pat(id));
+      one.dataset.patch = '';
+      const [, , w = 0, h = 0] = ANIMAL_BOX[id].split(' ').map(Number);
+      const { x, y } = animalHome[id];
+      placeOver(one, x, y - h / 2 + 4, w + PATCH, h);
+      return { id, one };
+    });
+  // The poo goes on top, so no animal takes its taps.
+  const poos = Array.from({ length: MAX_POO }, (_, index) => {
+    const one = thing('poo', 'Scoop the poo onto the garden', () => scoop(index));
+    const { x, y } = pooAt(index);
+    placeOver(one, x, y - 10, 26, 22);
+    return one;
+  });
+  placeOver(mat, BARN_DOOR.x, BARN_DOOR.y, 82, 42);
+  placeOver(farmer, FARMER_AT.x, FARMER_AT.y - 52, 48, 108);
 
   const westont = createWestont(game, commit, time, () => arrive(true, 'path'));
   const tripView = createTrip(game, commit, time, draw);
@@ -219,6 +316,7 @@ export function createFarm(
     return { offer, item };
   });
   function showOffers(message: string) {
+    delete market.dataset.animals;
     const { coins, farm } = game();
     market.querySelector('#market-title')!.textContent = `Home upgrades · ${countCoins(coins)}`;
     marketNews.textContent = message;
@@ -246,7 +344,14 @@ export function createFarm(
   };
   const backButton = market.querySelector<HTMLButtonElement>('button#market-back')!;
   backButton.addEventListener('click', () => market.close());
-  market.addEventListener('close', () => dialog.focus({ preventScroll: true }));
+  market.addEventListener('close', () => {
+    changedAt = time();
+    dialog.focus({ preventScroll: true });
+  });
+  // A key still held from opening a panel must not press the choice it landed on.
+  market.addEventListener('keydown', (event) => {
+    if (event.repeat && (event.key === ' ' || event.key === 'Enter')) event.preventDefault();
+  });
   function supper() {
     const before = game();
     const after = sellHaul(before);
@@ -271,8 +376,10 @@ export function createFarm(
     if (leaving) return;
     if (night && read().owned.includes('restaurant')) startWalk();
     else if (night && read().haul?.length) supper();
-    else if (!night && read().haul === null) tripView.plan();
-    else
+    else if (!night && read().haul === null) {
+      stopWalking();
+      tripView.plan();
+    } else
       news.textContent = read().haul?.length
         ? 'Bring your haul home at night.'
         : 'Dive again tomorrow morning.';
@@ -337,6 +444,8 @@ export function createFarm(
       String(night ? !farm.haul?.length && !kitchen : farm.haul !== null),
     );
     const open = breedingOpen(game());
+    if (pooSlots.length !== farm.poo)
+      pooSlots = Array.from({ length: farm.poo }, (_, index) => index);
     const scene = [
       where,
       open,
@@ -348,14 +457,22 @@ export function createFarm(
       farm.owned.join(','),
       farm.chickens,
       farm.apples,
+      farm.animals.join(','),
+      pooSlots.join(),
     ].join('-');
     if (key !== scene) {
       land.innerHTML =
         where === 'centre'
           ? centreScene(farm)
-          : landscape(farm, night) +
-            (open ? `<g fill="none" class="ink" stroke-width="2.2">${portalTo()}${bag()}</g>` : '');
+          : where === 'barn'
+            ? barnScene(farm, pooSlots)
+            : landscape(farm, night) +
+              (open
+                ? `<g fill="none" class="ink" stroke-width="2.2">${portalTo()}${bag()}</g>`
+                : '');
       key = scene;
+      // Put everyone where they are at once, so a pat or an arrival carries on.
+      if (where === 'barn') animateInside(time(), []);
     }
     dialog.dataset.night = String(night);
     dialog.querySelector('#farm-title')!.textContent =
@@ -382,6 +499,7 @@ export function createFarm(
     // The sign to the pier can be tapped: the cat walks down the path.
     placeOver(button('path'), PIER_SIGN.x - 2, PIER_SIGN.y - 18, 96, 44);
     button('path').hidden = false;
+    button('barn-door').hidden = !farm.owned.includes('barn');
     button('path').setAttribute(
       'aria-label',
       night ? 'Walk down the path to Westont' : 'Walk down the path to the pier',
@@ -452,11 +570,12 @@ export function createFarm(
     const water = pondShape(farm);
     placeOver(button('feed'), water.cx, water.cy, water.rx * 1.6, water.ry * 1.4);
     button('feed').hidden = !farm.pets.length;
-    if (where === 'centre') drawCentre(farm);
-    else {
+    if (where !== 'centre') {
       boxes.replaceChildren();
       button('buy-box').hidden = button('home-portal').hidden = true;
     }
+    drawBarn(farm);
+    if (where === 'centre') drawCentre(farm);
   }
 
   /** Lay a button over a thing in the drawing: centred on x, y, so many units across and down. */
@@ -471,8 +590,8 @@ export function createFarm(
   /* The fish breeding centre                                        */
   /* -------------------------------------------------------------- */
 
-  /** In the centre the yard's things are put away, and the boxes come out. */
-  function drawCentre(farm: Farm) {
+  /** Away from the yard, its things are put away. */
+  function putYardAway() {
     for (const id of [
       'pick-apple',
       'sell-egg',
@@ -486,13 +605,19 @@ export function createFarm(
       'bag',
       'portal',
       'feed',
+      'barn-door',
     ])
       button(id).hidden = true;
     beds.hidden = true;
     eggs.replaceChildren();
     dialog.querySelector<HTMLElement>('#farm-goal')!.hidden = true;
-    dialog.querySelector('#farm-title')!.textContent = 'Fish breeding centre';
     dialog.querySelector('#produce')!.textContent = countCoins(game().coins);
+  }
+
+  /** In the centre the boxes come out. */
+  function drawCentre(farm: Farm) {
+    putYardAway();
+    dialog.querySelector('#farm-title')!.textContent = 'Fish breeding centre';
     land.setAttribute(
       'aria-label',
       `Fish breeding centre with ${farm.boxes.length} box${farm.boxes.length === 1 ? '' : 'es'}.`,
@@ -520,6 +645,144 @@ export function createFarm(
     );
   }
 
+  /* -------------------------------------------------------------- */
+  /* The barn                                                        */
+  /* -------------------------------------------------------------- */
+
+  /** Show the barn's buttons in the barn, and none of them anywhere else. */
+  function drawBarn(farm: Farm) {
+    const here = where === 'barn';
+    const focused = document.activeElement;
+    mat.hidden = farmer.hidden = button('barn-exit').hidden = !here;
+    for (const { id, one } of pets) one.hidden = !here || !farm.animals.includes(id);
+    poos.forEach((one, index) => {
+      one.hidden = !here || !pooSlots.includes(index);
+      one.setAttribute('aria-disabled', String(growingBed(farm) === null));
+    });
+    // A scooped poo takes its button with it: keep the keyboard in the barn.
+    if (focused instanceof HTMLElement && barnThings.contains(focused) && focused.hidden)
+      dialog.focus({ preventScroll: true });
+    if (!here) return;
+    putYardAway();
+    dialog.querySelector('#farm-title')!.textContent = 'The barn';
+    const home = ANIMAL_IDS.filter((id) => farm.animals.includes(id));
+    land.setAttribute(
+      'aria-label',
+      'Inside the barn. ' +
+        (home.length
+          ? `Animals: ${home.map((id) => animals[id].name).join(', ')}. `
+          : 'No animals yet. ') +
+        `${farm.chickens} hen${farm.chickens === 1 ? '' : 's'}. ` +
+        (farm.poo ? `${farm.poo} poo on the floor. ` : '') +
+        `The rainbow has ${home.length} of ${ANIMAL_IDS.length} bands. The farmer is by the car.`,
+    );
+  }
+
+  function animateInside(now: number, clucks: (number | null)[]) {
+    if (arriving && now - arriving.at >= ARRIVAL_MS) arriving = null;
+    if (patted && (now - patted.at) / 1000 >= TRICK_SECONDS) patted = null;
+    const extras = {
+      clucks,
+      patted: patted && { id: patted.id, age: (now - patted.at) / 1000 },
+      arriving: arriving && { id: arriving.id, since: now - arriving.at },
+    };
+    animateBarn(land, now, calm.matches, extras);
+    drawInFront(overTheCat(catAt(now).y, read(), pooSlots, now, calm.matches, extras));
+  }
+
+  /** Each `use` follows the drawing it copies, so only a change of list redraws. */
+  function drawInFront(ids: readonly string[]) {
+    const list = ids.join(' ');
+    if (front.dataset.front === list) return;
+    front.dataset.front = list;
+    front.innerHTML = ids.map((id) => `<use href="#${id}"/>`).join('');
+  }
+
+  function enterBarn() {
+    teleport('barn');
+  }
+
+  function leaveBarn() {
+    teleport('yard');
+  }
+
+  function pat(id: AnimalId) {
+    // Choosing an animal calls off a walk to somewhere else.
+    if (route) stopWalking();
+    patted = { id, at: time() };
+    news.textContent = PATS[id];
+  }
+
+  /** Scoop the poo in `slot`, or the last one drawn when none was picked out. */
+  function scoop(slot = pooSlots.at(-1)) {
+    const before = game();
+    const farm = scoopPoo(before.farm);
+    if (farm === before.farm) {
+      if (farm.poo) news.textContent = 'Plant something first, then scoop it onto the garden.';
+      return;
+    }
+    pooSlots = pooSlots.filter((each) => each !== slot);
+    commit({ ...before, farm });
+    const bed = farm.plots.findIndex((plot, i) => plot?.nights !== before.farm.plots[i]?.nights);
+    const plot = farm.plots[bed];
+    draw(
+      plot?.nights
+        ? `Scooped onto bed ${bed + 1}! Your ${plot.crop} grows a night sooner.`
+        : `Scooped onto bed ${bed + 1}! Your ${plot?.crop} is ready to pick.`,
+    );
+  }
+
+  function openAnimals() {
+    changedAt = time();
+    const { coins, farm } = game();
+    panel(
+      `Animals · ${countCoins(coins)}`,
+      'Choose an animal. Each one paints a band of the rainbow.',
+      ANIMAL_IDS.map((id) => {
+        const { name, cost } = animals[id];
+        const reason = animalLocked(farm, id);
+        const owned = reason === 'Owned';
+        const one = choice(
+          `${icon({ ink: animalArt(id), wash: '' }, ANIMAL_BOX[id])}<strong>${name}</strong><b>${owned ? '✓ Home' : cost + ' coins'}</b>`,
+          `${name}, ${owned ? 'home already' : cost + ' coins'}`,
+          (event) => adopt(id, event),
+          !!reason || coins < cost,
+        );
+        one.dataset.animal = id;
+        one.dataset.owned = String(owned);
+        return one;
+      }),
+    );
+    market.dataset.animals = '';
+  }
+
+  function adopt(id: AnimalId, event: MouseEvent) {
+    const before = game();
+    const after = buyAnimal(before, id);
+    const { cost } = animals[id];
+    const who = theAnimal(id);
+    const Who = who.charAt(0).toUpperCase() + who.slice(1);
+    if (after === before) {
+      const reason = animalLocked(before.farm, id);
+      const short = cost - before.coins;
+      marketNews.textContent =
+        reason === 'Owned'
+          ? `${Who} already lives here.`
+          : reason || `Earn ${short} more coin${short === 1 ? '' : 's'} for ${who}.`;
+      return;
+    }
+    if (isEcho(event)) return;
+    commit(after);
+    arriving = { id, at: time() };
+    // Close the panel, so the walk in from the car is seen.
+    market.close();
+    draw(
+      after.farm.animals.length === ANIMAL_IDS.length
+        ? `Hooray! ${Who} is home, and the rainbow is finished!`
+        : `${Who} climbs out of the car!`,
+    );
+  }
+
   function describeBox(box: Box) {
     if (!boxCount(box)) return 'empty';
     return residents(box)
@@ -539,6 +802,7 @@ export function createFarm(
     stopWalking();
     // A choice that redraws the panel keeps the keyboard on the same place in it.
     const focused = [...wares.children].indexOf(document.activeElement as Element);
+    delete market.dataset.animals;
     market.querySelector('#market-title')!.textContent = title;
     marketNews.textContent = message;
     wares.replaceChildren(...choices);
@@ -559,7 +823,7 @@ export function createFarm(
     steer();
   }
 
-  function choice(html: string, label: string, act: () => void, disabled = false) {
+  function choice(html: string, label: string, act: (event: MouseEvent) => void, disabled = false) {
     const one = document.createElement('button');
     one.type = 'button';
     one.innerHTML = html;
@@ -642,12 +906,25 @@ export function createFarm(
     if (button('buy-box').hidden) dialog.focus({ preventScroll: true });
   }
 
-  /** Step through a portal to the other place. */
+  /** Step through a portal or the barn door to another place. */
   function teleport(to: Where) {
+    const from = where;
+    changedAt = time();
     route = null;
     where = to;
     held.clear();
-    walk = standAt(to === 'centre' ? CENTRE_ARRIVAL : YARD_ARRIVAL, time());
+    running = false;
+    patted = arriving = null;
+    walk = standAt(
+      to === 'centre'
+        ? CENTRE_ARRIVAL
+        : to === 'barn'
+          ? BARN_DOOR
+          : from === 'barn'
+            ? BARN_FRONT
+            : YARD_ARRIVAL,
+      time(),
+    );
     facing = 1;
     armed = false;
     entry = 'stay';
@@ -657,9 +934,13 @@ export function createFarm(
     draw(
       to === 'centre'
         ? 'Welcome to the fish breeding centre! Step on the portal to go home.'
-        : 'Back home!',
+        : to === 'barn'
+          ? read().animals.length
+            ? 'In the barn. Pat an animal, or see the farmer.'
+            : 'In the barn. The farmer by the car has animals.'
+          : 'Back home!',
     );
-    // The portal button just used is hidden on the other side: give the
+    // The button just used is hidden on the other side: give the
     // keyboard back to the place itself, so the arrows walk at once.
     dialog.focus({ preventScroll: true });
   }
@@ -814,6 +1095,16 @@ export function createFarm(
               : 'sell a fish first';
       case 'eggs':
         return farm.laid ? 'pick up an egg' : 'no eggs yet';
+      case 'barn':
+        return 'go in the barn';
+      case 'barn-exit':
+        return 'back to the yard';
+      case 'farmer':
+        return 'see the animals';
+      case 'animal':
+        return `pat ${theAnimal(spot.id)}`;
+      case 'poo':
+        return 'scoop the poo';
       case 'bed': {
         const plot = farm.plots[spot.index];
         if (!plot) return `plant a ${seed}`;
@@ -833,7 +1124,9 @@ export function createFarm(
       news.textContent =
         where === 'centre'
           ? 'Walk up to a box, or step on the portal to go home.'
-          : 'Walk up to the tree, the pond, the beds, the barn or the door.';
+          : where === 'barn'
+            ? 'Walk up to an animal, the farmer or the mat.'
+            : 'Walk up to the tree, the pond, the beds, the barn or the door.';
       return;
     }
     switch (spot.kind) {
@@ -851,12 +1144,22 @@ export function createFarm(
         return useDoor();
       case 'eggs':
         return collectEgg();
+      case 'barn':
+        return enterBarn();
+      case 'barn-exit':
+        return leaveBarn();
+      case 'farmer':
+        return openAnimals();
+      case 'animal':
+        return pat(spot.id);
+      case 'poo':
+        return scoop();
       case 'bed':
         return tendBed(spot.index);
     }
   }
 
-  button('seed').onclick = nextSeed;
+  button('seed').onclick = unlessEcho(nextSeed);
   button('pick-apple').onclick = pickTheApple;
   button('upgrade').onclick = () => {
     if (leaving) return;
@@ -904,6 +1207,10 @@ export function createFarm(
   button('portal').onclick = () => approach(YARD_PORTAL, () => teleport('centre'));
   button('home-portal').onclick = () => approach(CENTRE_PORTAL, () => teleport('yard'));
   button('buy-box').onclick = buyABox;
+  button('barn-door').onclick = () => approach(BARN_FRONT, enterBarn);
+  button('barn-exit').onclick = unlessEcho(() => approach(BARN_DOOR, leaveBarn));
+  // The roof and the lettering of the barn in the yard.
+  placeOver(button('barn-door'), 470, 90, 134, 94);
 
   function steer() {
     if (route) {
@@ -931,9 +1238,10 @@ export function createFarm(
     held.clear();
     running = false;
     fedAt = null;
+    patted = arriving = null;
     entry = from;
     enteredAt = null;
-    if (where === 'centre' && from !== 'stay') where = 'yard';
+    if (where !== 'yard' && from !== 'stay') where = 'yard';
     armed = true;
     if (from === 'door') {
       walk = standAt(YARD_DOOR, time());
@@ -942,6 +1250,8 @@ export function createFarm(
       walk = standAt(YARD_ENTRY, time());
       facing = -1;
     } else walk = standAt(catAt(time()), time());
+    // A tap route does not outlast a change of day.
+    route = null;
     if (from !== 'stay') moved = false;
     const farm = read();
     draw(
@@ -1006,7 +1316,7 @@ export function createFarm(
     news.textContent = night ? 'Off to Westont!' : 'Off down the path to the pier!';
   }
   button('path').onclick = startWalk;
-  button('sleep').onclick = goToBed;
+  button('sleep').onclick = unlessEcho(goToBed);
   button('front-door').onclick = () => approach(YARD_DOOR, useDoor);
 
   /** Space and Enter belong to a button that has the focus. Anywhere else, Space uses things. */
@@ -1038,7 +1348,7 @@ export function createFarm(
       return;
     }
     // S moves on to the next seed; 1 to 5 pick one straight away.
-    if (!onControl(event) && !event.repeat && read().plots.length) {
+    if (where === 'yard' && !onControl(event) && !event.repeat && read().plots.length) {
       if (event.key === 's' || event.key === 'S') nextSeed();
       const picked = CROPS[Number(event.key) - 1];
       if (/^[1-9]$/.test(event.key) && picked) chooseSeed(picked);
@@ -1143,25 +1453,36 @@ export function createFarm(
         scuba: inScuba(game()),
       });
       const pond = pondShape(farm);
-      animateYard(land, now - since, calm.matches, {
-        clucks: cluckTimes(now),
-        feed:
-          fedAt === null || (now - fedAt) / 1000 >= FEED_SECONDS
-            ? null
-            : { x: pond.cx + pond.rx * 0.55, y: pond.cy - 4, age: (now - fedAt) / 1000 },
-      });
+      if (where === 'barn') animateInside(now, cluckTimes(now));
+      else {
+        drawInFront([]);
+        animateYard(land, now - since, calm.matches, {
+          clucks: cluckTimes(now),
+          feed:
+            fedAt === null || (now - fedAt) / 1000 >= FEED_SECONDS
+              ? null
+              : { x: pond.cx + pond.rx * 0.55, y: pond.cy - 4, age: (now - fedAt) / 1000 },
+        });
+      }
       // A keyboard player is told how to walk until they do, then what Space would do.
       // A touch player taps things instead, so the words only name the thing.
       const spot = spotAt(farm, at, where, breedingOpen(game()));
-      const text = touch.matches
-        ? ''
-        : !moved
-          ? 'Arrows walk · Shift runs'
-          : spot
-            ? `Space: ${promptFor(spot)}`
-            : '';
+      // While an animal does its trick, the words get out of the way of it.
+      const text =
+        touch.matches || patted
+          ? ''
+          : !moved
+            ? // In the barn the longer line would lie across the lobster.
+              where === 'barn'
+              ? 'Arrows walk'
+              : 'Arrows walk · Shift runs'
+            : spot
+              ? `Space: ${promptFor(spot)}`
+              : '';
       if (prompt.textContent !== text) prompt.textContent = text;
-      prompt.setAttribute('x', String(Math.round(Math.min(Math.max(at.x, 90), 455))));
+      // In the yard the Eggs button is on the right; the barn has room there.
+      const edge = where === 'barn' ? 550 : 455;
+      prompt.setAttribute('x', String(Math.round(Math.min(Math.max(at.x, 90), edge))));
       prompt.setAttribute('y', String(Math.round(Math.max(at.y - 84, 40))));
     },
   };

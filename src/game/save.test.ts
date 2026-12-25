@@ -365,6 +365,52 @@ describe('saving', () => {
   });
 });
 
+describe('the barn in a save', () => {
+  const stocked = {
+    ...progress,
+    farm: {
+      ...progress.farm,
+      house: true,
+      owned: ['barn' as const],
+      upgradeSpend: 10 + 16 + 8,
+      animals: ['grump' as const, 'blob' as const],
+      poo: 2,
+    },
+  };
+
+  it('keeps the animals and the poo', () => {
+    const storage = memoryStorage();
+    expect(saveGame(storage, stocked)).toBe(true);
+    expect(loadGame(storage)).toEqual(stocked);
+  });
+
+  it('gives a version 17 save an empty barn and no poo', () => {
+    const save = toSave(stocked);
+    const farm = { ...save.farm, upgradeSpend: 10, animals: undefined, poo: undefined };
+    expect(fromSave({ ...save, v: 17, farm })?.farm).toMatchObject({ animals: [], poo: 0 });
+    // Version 17 had no animals, so what they cost cannot be part of its spending.
+    expect(fromSave({ ...save, v: 17, farm: { ...farm, upgradeSpend: 11 } })).toBeNull();
+  });
+
+  it.each<[string, object]>([
+    ['no list of animals', { animals: undefined }],
+    ['animals that are not a list', { animals: 'pig' }],
+    ['an unknown animal', { animals: ['grump', 'dragon'] }],
+    ['the same animal twice', { animals: ['grump', 'grump'] }],
+    ['animals without the barn', { owned: [], upgradeSpend: 0 }],
+    ['no poo count', { poo: undefined }],
+    ['poo below nothing', { poo: -1 }],
+    ['half a poo', { poo: 0.5 }],
+    ['too much poo', { poo: 4 }],
+    ['poo without the grump', { animals: ['blob'], upgradeSpend: 18 }],
+    ['more spent than the animals cost', { upgradeSpend: 35 }],
+  ])('refuses a save with %s', (_, damage) => {
+    const save = toSave(stocked);
+    expect(fromSave(save)).not.toBeNull();
+    expect(fromSave({ ...save, farm: { ...save.farm, ...damage } })).toBeNull();
+  });
+});
+
 describe('Guarded saves', () => {
   const text = JSON.stringify(toSave(initialState()));
   function fixture(raw: string | null) {
@@ -396,15 +442,15 @@ describe('Guarded saves', () => {
     '',
     '  {bad 🐟',
     'null',
-    '{"v":17}',
+    '{"v":18}',
     '{"v":17.5}',
     '{"v":1e309}',
     '{"v":9007199254740992}',
-    '{"v":18}',
+    '{"v":19}',
   ])('protects rejected text %j', (raw) => {
     const { storage, writes } = fixture(raw);
     const session = openSave(storage);
-    expect(session.status).toBe(raw === '{"v":18}' ? 'newer' : 'unreadable');
+    expect(session.status).toBe(raw === '{"v":19}' ? 'newer' : 'unreadable');
     expect(session.write(text)).toBe(false);
     expect(storage.getItem(SAVE_KEY)).toBe(raw);
     storage.data.set(SAVE_KEY, text);

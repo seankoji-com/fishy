@@ -5,9 +5,10 @@
  * of the drawing, 640 by 400, with the cat's feet as its position.
  *
  * Round the yard are the things the cat can use with Space: the apple tree,
- * the pond, the door of the house, the garden beds and the eggs in the barn.
+ * the pond, the door of the house, the garden beds, the barn and the eggs in it.
  * Walking off the right-hand edge in the daytime takes the cat to the dock.
  */
+import { animalHome, type AnimalId } from './barn';
 import { MAX_BOXES, capacity, type Farm } from './farm';
 
 /** Where the cat's feet can go. The fence is along the top. */
@@ -68,15 +69,16 @@ export interface Ground {
   readonly obstacles: readonly Ellipse[];
 }
 
-/** The two places the cat walks round at home: the yard, and the breeding centre. */
-export type Where = 'yard' | 'centre';
+/** The places the cat walks round at home: the yard, the breeding centre and the barn. */
+export type Where = 'yard' | 'centre' | 'barn';
 
 export const CENTRE_BOUNDS = { left: 16, right: 624, top: 214, bottom: 322 } as const;
 
+export const BARN_BOUNDS = { left: 16, right: 624, top: 214, bottom: 322 } as const;
+
 export function groundOf(farm: Farm, where: Where = 'yard'): Ground {
-  return where === 'yard'
-    ? { bounds: YARD_BOUNDS, obstacles: [pondShape(farm)] }
-    : { bounds: CENTRE_BOUNDS, obstacles: [] };
+  if (where === 'yard') return { bounds: YARD_BOUNDS, obstacles: [pondShape(farm)] };
+  return { bounds: where === 'barn' ? BARN_BOUNDS : CENTRE_BOUNDS, obstacles: [] };
 }
 
 function free(ground: Ground, p: YardPoint): boolean {
@@ -143,7 +145,12 @@ export type YardSpot =
   | { readonly kind: 'bag' }
   | { readonly kind: 'bed'; readonly index: number }
   | { readonly kind: 'box'; readonly index: number }
-  | { readonly kind: 'buy-box' };
+  | { readonly kind: 'buy-box' }
+  | { readonly kind: 'barn' }
+  | { readonly kind: 'barn-exit' }
+  | { readonly kind: 'farmer' }
+  | { readonly kind: 'animal'; readonly id: AnimalId }
+  | { readonly kind: 'poo' };
 
 /** Once the breeding centre is open: the bag and the portal, on the path below the door. */
 export const YARD_BAG = { x: 262, y: 210 } as const;
@@ -154,8 +161,17 @@ export const CENTRE_ARRIVAL = { x: 150, y: 296 } as const;
 /** Where the cat steps off the yard portal on the way home. */
 export const YARD_ARRIVAL = { x: 262, y: 262 } as const;
 
-/** True with the cat's feet on a portal. */
+/** The doormat inside the barn: the way out, and where the cat comes in. */
+export const BARN_DOOR = { x: 52, y: 300 } as const;
+/** Where the cat stands in the yard in front of the barn. */
+export const BARN_FRONT = { x: 468, y: 204 } as const;
+
+/** Where a tap on the farmer walks the cat: beside them, so they stay in sight. */
+export const FARMER_STAND = { x: 532, y: 262 } as const;
+
+/** True with the cat's feet on a portal. The barn has none. */
 export function onPortal(point: YardPoint, where: Where): boolean {
+  if (where === 'barn') return false;
   const portal = where === 'yard' ? YARD_PORTAL : CENTRE_PORTAL;
   return inside({ cx: portal.x, cy: portal.y, rx: 24, ry: 12 }, point) < 1;
 }
@@ -202,6 +218,20 @@ export function centreSpots(farm: Farm): PlacedSpot[] {
   return spots;
 }
 
+/** The things in the barn: the mat, the farmer, the animals at home and any poo. */
+export function barnSpots(farm: Farm): PlacedSpot[] {
+  const spots: PlacedSpot[] = [
+    { spot: { kind: 'barn-exit' }, ...BARN_DOOR, rx: 36, ry: 24 },
+    // In front of the farmer, and where a tap on them leaves the cat.
+    { spot: { kind: 'farmer' }, x: 488, y: 228, rx: 36, ry: 24 },
+    { spot: { kind: 'farmer' }, ...FARMER_STAND, rx: 36, ry: 24 },
+  ];
+  for (const id of farm.animals)
+    spots.push({ spot: { kind: 'animal', id }, ...animalHome[id], rx: 40, ry: 26 });
+  if (farm.poo) spots.push({ spot: { kind: 'poo' }, x: 335, y: 290, rx: 30, ry: 18 });
+  return spots;
+}
+
 /** The things in the yard. `open` adds the bag once the breeding centre is open. */
 export function yardSpots(farm: Farm, open = false): PlacedSpot[] {
   const spots: PlacedSpot[] = [];
@@ -217,7 +247,10 @@ export function yardSpots(farm: Farm, open = false): PlacedSpot[] {
     ry: pond.ry + 18,
   });
   spots.push({ spot: { kind: 'door' }, x: YARD_DOOR.x, y: YARD_DOOR.y, rx: 38, ry: 30 });
-  if (farm.chickens) spots.push({ spot: { kind: 'eggs' }, x: 468, y: 202, rx: 72, ry: 16 });
+  // In front of the barn: eggs lying there come first, and otherwise the way in.
+  const enter = farm.owned.includes('barn') && !farm.laid;
+  if (enter || farm.chickens)
+    spots.push({ spot: { kind: enter ? 'barn' : 'eggs' }, x: 468, y: 202, rx: 72, ry: 16 });
   farm.plots.forEach((_, index) => {
     const centre = bedCentre(index);
     spots.push({ spot: { kind: 'bed', index }, x: centre.x, y: centre.y + 19, rx: 42, ry: 28 });
@@ -234,7 +267,13 @@ export function spotAt(
 ): YardSpot | null {
   let best: PlacedSpot | null = null;
   let bestScore = 1;
-  for (const placed of where === 'yard' ? yardSpots(farm, open) : centreSpots(farm)) {
+  const spots =
+    where === 'yard'
+      ? yardSpots(farm, open)
+      : where === 'barn'
+        ? barnSpots(farm)
+        : centreSpots(farm);
+  for (const placed of spots) {
     const score = inside({ cx: placed.x, cy: placed.y, rx: placed.rx, ry: placed.ry }, point);
     if (score < bestScore) {
       best = placed;

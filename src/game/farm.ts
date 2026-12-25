@@ -1,3 +1,4 @@
+import { animals, pooAtDawn, validBarn, type AnimalId } from './barn';
 import { ingredients, validHaul, type Ingredient } from './dive';
 import { kittenAtDawn, newKitten, type Kitten } from './house';
 
@@ -17,7 +18,7 @@ export const APPLES = 3;
 export const improvements = {
   garden: { name: 'Garden row', cost: 6, detail: 'Add 4 growing beds' },
   tree: { name: 'Apple tree', cost: 8, detail: '3 apples each dawn' },
-  barn: { name: 'Barn', cost: 10, detail: 'Room for 3 chickens' },
+  barn: { name: 'Barn', cost: 10, detail: 'Hens and animals' },
   chicken: { name: 'Chicken', cost: 3, detail: '1 egg every 1–3 days' },
   pond: { name: 'Garden pond', cost: 12, detail: 'Room for 2 rare fish' },
   largePond: { name: 'Large pond', cost: 28, detail: 'Room for all 6 fish' },
@@ -116,6 +117,10 @@ export interface Farm {
   bananas: number;
   /** The boxes at the fish breeding centre. Since version 12. */
   boxes: readonly Box[];
+  /** The animals living in the barn. Since version 18. */
+  animals: readonly AnimalId[];
+  /** Poo waiting on the barn floor. Since version 18. */
+  poo: number;
 }
 
 /** Fish of one kind in a breeding box. */
@@ -243,6 +248,8 @@ export function newFarm(): Farm {
     cucumbers: 0,
     bananas: 0,
     boxes: [{ broods: [] }],
+    animals: [],
+    poo: 0,
   };
 }
 
@@ -281,6 +288,7 @@ export function sleep(farm: Farm, random: () => number): Farm {
     sales: 0,
     plots: farm.plots.map((p) => p && { ...p, nights: Math.max(0, p.nights - 1) }),
     boxes: farm.boxes.map(breedNight),
+    poo: pooAtDawn(farm),
   };
 }
 
@@ -375,6 +383,7 @@ export function validFarm(value: unknown, legacy: number = 12): value is Farm {
     return false;
   if (legacy >= 12 && (!Number.isSafeInteger(f.laid) || f.laid < 0 || (f.laid > 0 && !f.chickens)))
     return false;
+  if (legacy >= 18 && !validBarn(f)) return false;
   if (
     legacy >= 8 &&
     (!Number.isSafeInteger(f.remainingMs) ||
@@ -399,7 +408,8 @@ export function validFarm(value: unknown, legacy: number = 12): value is Farm {
             ? f.chickens * improvements.chicken.cost +
               (f.plots.length / ROW_SIZE) * improvements.garden.cost
             : 0) +
-          (legacy >= 12 ? (f.boxes.length - 1) * BOX_COST : 0) ||
+          (legacy >= 12 ? (f.boxes.length - 1) * BOX_COST : 0) +
+          (legacy >= 18 ? f.animals.reduce((sum, id) => sum + animals[id].cost, 0) : 0) ||
       (f.owned.length && !home) ||
       (f.owned.includes('largePond') && !f.owned.includes('pond')) ||
       (f.owned.includes('restaurant') && !f.owned.includes('suit')) ||
