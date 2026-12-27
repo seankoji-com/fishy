@@ -2160,17 +2160,21 @@ async function boundaries(browser, url) {
   check((await look()).walking, 'releasing an unavailable arrow preserves the tapped destination');
   await play(510);
   seen = await look();
+  // Two customers have come, so the sign now sends the cat on to the stall.
   check(
-    seen.walking && seen.mode === 'go' && !seen.notReady,
-    'fifty ms short of the bucket the button still names it',
+    seen.walking && seen.label === 'Walk to the stall' && !seen.notReady,
+    'fifty ms short of the bucket the sign names the stall',
   );
   await pass(100);
   await tap();
-  seen = await look();
+  const pressed = await look();
   check(
-    seen.carrying === 'minnow' && seen.bucket === 'Bucket: 5 minnows',
+    pressed.carrying === 'minnow' && pressed.bucket === 'Bucket: 5 minnows',
     'a tap on the walk sign only walks, though the cat has arrived: it does not stow',
   );
+  await play(200);
+  seen = await look();
+  check(seen.walking && seen.x < pressed.x, 'and it walks where the sign said, towards the stall');
   await p.walkTo('bucket');
   await draw();
   seen = await look();
@@ -5032,6 +5036,51 @@ async function keysAfterClicks(browser, url) {
   await context.close();
 }
 
+/**
+ * A walk sign turns up under the finger. A double tap and a mashing thumb must
+ * not press it; a tap after a moment's rest does.
+ */
+async function walkSigns(browser, url) {
+  console.log('\nThe walk sign under a busy finger');
+  const { context, page, errors } = await openHandDriven(browser, url, {
+    viewport: PHONE_WIDE,
+    hasTouch: true,
+    isMobile: true,
+    save: SEASONED,
+  });
+  const p = player(page, 'walk signs', { input: 'touch' });
+  await p.rolls(...castDice([]));
+  await p.tap();
+  await p.until({ line: 'biting' });
+  await p.tap();
+  await p.fight();
+  await p.walkTo('bucket');
+  await p.play(700);
+  await p.tap();
+  await p.play(100);
+  await p.tap();
+  await p.play(100);
+  let seen = await p.look();
+  check(
+    seen.place === 'bucket' && !seen.walking && seen.mode === 'go' && seen.notReady,
+    'a double tap on "Put in bucket" stows the fish and leaves the cat at the bucket',
+  );
+  for (let i = 0; i < 20; i++) {
+    await p.tap();
+    await p.play(150);
+  }
+  seen = await p.look();
+  check(seen.place === 'bucket' && !seen.walking, 'hammering the sign does not walk');
+  await p.play(700);
+  seen = await p.look();
+  check(!seen.notReady, 'the sign is ready once the finger rests');
+  await p.tap();
+  await p.play(100);
+  check((await p.look()).walking, 'and then a tap walks');
+  check(!errors.length, 'no errors under a busy finger');
+  await context.close();
+}
+
 /** What the barn shows: its buttons, the news and the rainbow on the wall. */
 function barnView(page) {
   return page.evaluate(() => {
@@ -6206,6 +6255,7 @@ try {
   await breedingCentre(browser, url, DESKTOP);
   await breedingCentre(browser, url, PHONE_SMALLEST);
   await keysAfterClicks(browser, url);
+  await walkSigns(browser, url);
   await animalsInTheBarn(browser, url, DESKTOP);
   await animalsInTheBarn(browser, url, PHONE_SMALLEST);
   await expandedFishing(browser, url, DESKTOP);

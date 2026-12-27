@@ -1316,6 +1316,9 @@ export function shownAction(state: GameState, now: number): ShownAction {
  * "Hook!" does not start reeling when the fight begins.
  */
 export function press(state: GameState, shown: ShownAction, now: number, rng: Rng): GameState {
+  // A walk sign that is not ready does nothing at all: the second tap of a
+  // double tap on "Walk home" must not stop the walk the first one started.
+  if (!shown.ready && (shown.kind === 'go' || shown.kind === 'home')) return tick(state, now);
   state = cancelDeparture(state, now);
   if (!shown.ready) return tick(state, now);
   switch (shown.kind) {

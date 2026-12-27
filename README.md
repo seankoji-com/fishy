@@ -32,7 +32,7 @@ The dock has three places. The cat fishes from the edge, over the water on the r
    - The **Fish Stall** replaces the market crate. It brings customers more often, and some of them pay 6 coins for 2 minnows. Customers who want one fish still come.
    - The **Longer Rod** opens the deep spot, where the Buttonfish live, and customers start to ask for them. Tap near or deep on the water to choose where the next cast goes. The near spot stays open.
 
-Away from the place it is needed, the main button names that place, such as "Walk to the bucket", with an arrow pointing the way, and pressing it walks there. Customers only ask for fish you can catch.
+Away from the place it is needed, the main button names that place, such as "Walk to the bucket", with an arrow pointing the way, and pressing it walks there. The sign stays grey until the button has been left alone for a moment, so a double tap never walks by accident. Customers only ask for fish you can catch.
 
 A lost cast costs nothing. The bucket and the coins stay as they were, and you can cast again straight away, or after the second it takes the cat to let a tiddler or a snag go.
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ShownAction } from '../game/rules';
-import { createPresses, createWalkHolds } from './presses';
+import { SIGN_SETTLE_MS, type ShownAction } from '../game/rules';
+import { createPresses, createWalkHolds, rested } from './presses';
 
 const CAST: ShownAction = { kind: 'cast', ready: true };
 const HOOK: ShownAction = { kind: 'hook', ready: true };
@@ -151,5 +151,32 @@ describe('arrows held to walk', () => {
     expect(holds.direction()).toBeNull();
     // With nothing held there is nothing to end.
     expect(holds.endWhere(() => true)).toBe(false);
+  });
+});
+
+describe('a walk sign on the main button', () => {
+  const SIGNS: ShownAction[] = [
+    { kind: 'go', ready: true, to: 'edge' },
+    { kind: 'home', ready: true },
+  ];
+
+  it('is not ready until the button has been left alone for a moment', () => {
+    for (const sign of SIGNS) {
+      expect(rested(sign, 1000, 1000).ready).toBe(false);
+      expect(rested(sign, 1000 + SIGN_SETTLE_MS - 1, 1000).ready).toBe(false);
+      expect(rested(sign, 1000 + SIGN_SETTLE_MS, 1000)).toBe(sign);
+      expect(rested(sign, 0, Number.NEGATIVE_INFINITY)).toBe(sign);
+    }
+  });
+
+  it('leaves every other button as quick as it was', () => {
+    const others: ShownAction[] = [
+      { kind: 'cast', ready: true },
+      { kind: 'hook', ready: true },
+      { kind: 'reel', ready: true },
+      { kind: 'stow', ready: true },
+      { kind: 'sell', ready: true, customer: 1 },
+    ];
+    for (const shown of others) expect(rested(shown, 1000, 1000)).toBe(shown);
   });
 });

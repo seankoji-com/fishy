@@ -791,13 +791,28 @@ describe('what the main button offers in each place', () => {
     expect(shownAction(shift, dusk + SIGN_SETTLE_MS)).toEqual({ kind: 'home', ready: true });
   });
 
+  /** A cat on the pier at night, `x` along the dock. */
+  function nightAt(x: number): GameState {
+    const dark = fresh({ x });
+    return startShift({ ...dark, farm: { ...dark.farm, remainingMs: 0 } }, 0);
+  }
+
+  it('a second tap on a walk sign that is not ready leaves the walk home going', () => {
+    const night = nightAt(PLACE_X.edge);
+    const walking = press(night, { kind: 'home', ready: true }, 10, low);
+    expect(walking.walk?.home).toBe(true);
+    const again = press(walking, { kind: 'home', ready: false }, 20, low);
+    expect(again).toBe(walking);
+  });
+
   it('after sunset it walks home from anywhere on the pier', () => {
     for (const x of [PLACE_X.stall, PLACE_X.bucket, 70, PLACE_X.edge]) {
-      const dark = fresh({ x });
-      const night = { ...dark, farm: { ...dark.farm, remainingMs: 0 } };
-      const shown = shownAction(night, 0);
+      const night = nightAt(x);
+      expect(night.onPier).toBe(true);
+      const shown = shownAction(night, SIGN_SETTLE_MS);
       expect(shown).toEqual({ kind: 'home', ready: true });
-      expect(tick(press(night, shown, 10, low), 10_000).onPier).toBe(false);
+      const later = tick(press(night, shown, SIGN_SETTLE_MS, low), 10_000);
+      expect(later.onPier).toBe(false);
     }
   });
 

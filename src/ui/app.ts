@@ -33,7 +33,7 @@ import {
   type SpotId,
 } from '../game/rules';
 import { arrow, candyCane, fish, coin, icon, rodIcon, stallIcon, turnIcon } from './art';
-import { createPresses, createWalkHolds, type Direction } from './presses';
+import { createPresses, createWalkHolds, rested, type Direction } from './presses';
 import { createScene } from './scene';
 import {
   FISH_NAME,
@@ -316,6 +316,8 @@ export function createApp(root: Document, handlers: AppHandlers): App {
   const presses = createPresses();
   /** Every press that is down on the main button, for the pressed-in look. */
   const pressing = new Set<string>();
+  /** When a press on the main button last began or ended. */
+  let pressedAt = Number.NEGATIVE_INFINITY;
 
   function showPressed(): void {
     action.dataset.down = String(pressing.size > 0);
@@ -328,6 +330,7 @@ export function createApp(root: Document, handlers: AppHandlers): App {
 
   function down(source: string): void {
     charging = null;
+    pressedAt = handlers.now();
     const began = shown;
     const wasReeling = presses.reeling();
     const reels = presses.begin(source, began);
@@ -343,7 +346,8 @@ export function createApp(root: Document, handlers: AppHandlers): App {
   }
 
   function up(source: string): void {
-    pressing.delete(source);
+    // A release of something that never pressed the button is not a press.
+    if (pressing.delete(source)) pressedAt = handlers.now();
     showPressed();
     if (presses.end(source)) handlers.release();
   }
@@ -786,7 +790,7 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       // Once the fight is over, a press that is still down has done its work.
       if (!fight) presses.clear();
 
-      shown = shownAction(state, now);
+      shown = rested(shownAction(state, now), now, pressedAt);
       longRod = state.hasRod && state.spot !== 'ocean';
       seaOwned = state.seaRod;
       sea.hidden = !state.hasRod;
