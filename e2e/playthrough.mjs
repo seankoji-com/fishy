@@ -5114,6 +5114,26 @@ async function walkSigns(browser, url) {
     (await atBucket()) && seen.mode === 'go' && !seen.notReady,
     'a click with no press behind it stows, and leaves the sign usable',
   );
+  // A press whose pointer capture fails still ends, wherever the finger lifts.
+  await carryToBucket();
+  await page.locator('#action').evaluate((button) => {
+    button.setPointerCapture = () => {
+      throw new DOMException('gone', 'NotFoundError');
+    };
+  });
+  const box = await page.locator('#action').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await p.play(100);
+  await page.mouse.move(10, 200);
+  await page.mouse.up();
+  await p.play(700);
+  seen = await p.look();
+  check(
+    (await atBucket()) && seen.mode === 'go' && !seen.notReady,
+    'a press released off the button still lets the sign rest and come ready',
+  );
+
   // Clicks with no press behind them can also reel a fish all the way in.
   await p.walkTo('edge');
   await p.rolls(...castDice([]));

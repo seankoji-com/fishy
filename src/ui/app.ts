@@ -379,6 +379,10 @@ export function createApp(root: Document, handlers: AppHandlers): App {
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
     action.addEventListener(type, (event) => up(`pointer:${event.pointerId}`));
   }
+  // A press whose capture failed can lift anywhere, and must still end.
+  for (const type of ['pointerup', 'pointercancel'] as const) {
+    window.addEventListener(type, (event) => up(`pointer:${event.pointerId}`));
+  }
   // A long press must reel, not open a menu.
   action.addEventListener('contextmenu', (event) => event.preventDefault());
 
