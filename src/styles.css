@@ -903,9 +903,10 @@ button:focus-visible,
   flex: none;
 }
 
+/* Big enough to follow without reading the words. */
 .action__way .icon {
-  width: 1.2em;
-  height: 1.2em;
+  width: clamp(28px, 2em, 48px);
+  height: clamp(28px, 2em, 48px);
 }
 
 /* The arrow sits on the side it points to. */
