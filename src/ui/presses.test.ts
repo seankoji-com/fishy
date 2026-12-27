@@ -162,11 +162,15 @@ describe('a walk sign on the main button', () => {
 
   it('is not ready until the button has been left alone for a moment', () => {
     for (const sign of SIGNS) {
-      expect(rested(sign, 1000, 1000).ready).toBe(false);
-      expect(rested(sign, 1000 + SIGN_SETTLE_MS - 1, 1000).ready).toBe(false);
-      expect(rested(sign, 1000 + SIGN_SETTLE_MS, 1000)).toBe(sign);
-      expect(rested(sign, 0, Number.NEGATIVE_INFINITY)).toBe(sign);
+      expect(rested(sign, 1000, 1000, false).ready).toBe(false);
+      expect(rested(sign, 1000 + SIGN_SETTLE_MS - 1, 1000, false).ready).toBe(false);
+      expect(rested(sign, 1000 + SIGN_SETTLE_MS, 1000, false)).toBe(sign);
+      expect(rested(sign, 0, Number.NEGATIVE_INFINITY, false)).toBe(sign);
     }
+  });
+
+  it('is not ready while another press is still down, however long ago it began', () => {
+    for (const sign of SIGNS) expect(rested(sign, 60_000, 1000, true).ready).toBe(false);
   });
 
   it('leaves every other button as quick as it was', () => {
@@ -177,6 +181,6 @@ describe('a walk sign on the main button', () => {
       { kind: 'stow', ready: true },
       { kind: 'sell', ready: true, customer: 1 },
     ];
-    for (const shown of others) expect(rested(shown, 1000, 1000)).toBe(shown);
+    for (const shown of others) expect(rested(shown, 1000, 1000, true)).toBe(shown);
   });
 });

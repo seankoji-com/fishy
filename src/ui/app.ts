@@ -330,8 +330,10 @@ export function createApp(root: Document, handlers: AppHandlers): App {
 
   function down(source: string): void {
     charging = null;
-    pressedAt = handlers.now();
-    const began = shown;
+    const now = handlers.now();
+    const others = [...pressing].some((each) => each !== source);
+    const began = rested(shown, now, pressedAt, others);
+    pressedAt = now;
     const wasReeling = presses.reeling();
     const reels = presses.begin(source, began);
     pressing.add(source);
@@ -354,7 +356,9 @@ export function createApp(root: Document, handlers: AppHandlers): App {
 
   function letGo(matches: (source: string) => boolean = () => true): void {
     if (matches('key:' + castingKey)) charging = null;
-    for (const source of [...pressing]) if (matches(source)) pressing.delete(source);
+    for (const source of [...pressing]) {
+      if (matches(source) && pressing.delete(source)) pressedAt = handlers.now();
+    }
     showPressed();
     if (presses.endWhere(matches)) handlers.release();
   }
@@ -597,7 +601,11 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     // or a script. It cannot hold, so on "Hold to reel" one click starts
     // reeling and the next one stops.
     if (presses.has('click')) up('click');
-    else down('click');
+    else {
+      down('click');
+      // Such a click has no release of its own. Only a reel goes on until the next.
+      if (!presses.has('click')) up('click');
+    }
   });
 
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -790,7 +798,7 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       // Once the fight is over, a press that is still down has done its work.
       if (!fight) presses.clear();
 
-      shown = rested(shownAction(state, now), now, pressedAt);
+      shown = rested(shownAction(state, now), now, pressedAt, pressing.size > 0);
       longRod = state.hasRod && state.spot !== 'ocean';
       seaOwned = state.seaRod;
       sea.hidden = !state.hasRod;

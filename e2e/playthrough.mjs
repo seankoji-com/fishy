@@ -5049,34 +5049,71 @@ async function walkSigns(browser, url) {
     save: SEASONED,
   });
   const p = player(page, 'walk signs', { input: 'touch' });
-  await p.rolls(...castDice([]));
-  await p.tap();
-  await p.until({ line: 'biting' });
-  await p.tap();
-  await p.fight();
-  await p.walkTo('bucket');
-  await p.play(700);
+  /** A fish in the paw at the bucket, and the button long left alone. */
+  async function carryToBucket() {
+    await p.walkTo('edge');
+    await p.rolls(...castDice([]));
+    await p.tap();
+    await p.until({ line: 'biting' });
+    await p.tap();
+    await p.fight();
+    await p.walkTo('bucket');
+    await p.play(700);
+  }
+  const atBucket = async () => {
+    const seen = await p.look();
+    return seen.place === 'bucket' && !seen.walking && seen.carrying === 'none';
+  };
+
+  await carryToBucket();
   await p.tap();
   await p.play(100);
   await p.tap();
   await p.play(100);
   let seen = await p.look();
   check(
-    seen.place === 'bucket' && !seen.walking && seen.mode === 'go' && seen.notReady,
+    (await atBucket()) && seen.mode === 'go' && seen.notReady,
     'a double tap on "Put in bucket" stows the fish and leaves the cat at the bucket',
   );
   for (let i = 0; i < 20; i++) {
     await p.tap();
     await p.play(150);
   }
-  seen = await p.look();
-  check(seen.place === 'bucket' && !seen.walking, 'hammering the sign does not walk');
+  check(await atBucket(), 'hammering the sign does not walk');
   await p.play(700);
   seen = await p.look();
   check(!seen.notReady, 'the sign is ready once the finger rests');
   await p.tap();
   await p.play(100);
   check((await p.look()).walking, 'and then a tap walks');
+
+  // The next press lands before any frame has been drawn since the release.
+  await carryToBucket();
+  await p.down();
+  await p.play(700);
+  await p.up();
+  await p.tap();
+  await p.play(100);
+  check(await atBucket(), 'a press straight after letting go of a long one does not walk');
+
+  // A second press while the first is still held, however long it has been.
+  await carryToBucket();
+  await page.keyboard.down('Space');
+  await p.play(700);
+  await p.tap();
+  await p.play(100);
+  check(await atBucket(), 'a tap while a key is held on the button does not walk');
+  await page.keyboard.up('Space');
+
+  // Assistive technology clicks with no release: the sign must not stay held.
+  await carryToBucket();
+  await page.locator('#action').evaluate((button) => button.click());
+  await p.play(700);
+  seen = await p.look();
+  check(
+    (await atBucket()) && seen.mode === 'go' && !seen.notReady,
+    'a click with no press behind it stows, and leaves the sign usable',
+  );
   check(!errors.length, 'no errors under a busy finger');
   await context.close();
 }

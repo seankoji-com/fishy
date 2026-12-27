@@ -260,7 +260,7 @@ describe('carrying a catch to the bucket', () => {
     const walking = walkTo(state, 'bucket', now);
     expect(walking.carrying).toEqual(state.carrying);
     expect(stow(walking, now + 100)).toBe(walking);
-    expect(shownAction(walking, now + 100)).toMatchObject({ kind: 'go', to: 'bucket' });
+    expect(shownAction(walking, now + 100)).toEqual({ kind: 'go', ready: false, to: 'bucket' });
 
     const atStall = goTo(state, 'stall', now);
     expect(stow(atStall.state, atStall.now)).toBe(atStall.state);
