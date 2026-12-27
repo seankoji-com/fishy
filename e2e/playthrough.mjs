@@ -922,7 +922,7 @@ async function firstThreeCoins(page, p, { screenshots }) {
       );
       check(
         seen.mode === 'go' && seen.label === 'Walk to the bucket' && seen.notReady,
-        'with a fish in the paw and nobody waiting the main button names the bucket',
+        'just after a catch the main button names the bucket, and waits a moment',
       );
       const lifted = page.locator('[data-part="held-fish"]');
       const firstY = (await lifted.boundingBox()).y;
@@ -1120,7 +1120,7 @@ async function stallFirst(browser, url, viewport, label, options = {}, input = '
   await p.play(3000);
   await p.up();
   check(
-    (await p.look()).mode === 'sell' && !(await page.locator('#farm').isVisible()),
+    (await p.look()).place === 'stall' && !(await page.locator('#farm').isVisible()),
     'holding left stops at the stall',
   );
   await p.down('#walk-left');
@@ -1596,12 +1596,12 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
   check(seen.top === fightTop, 'the main button did not move during the fight');
   await p.shot('11-catch');
 
-  // A tap on the button that names the stall does nothing: the cat has to walk.
+  // A tap straight after a catch is a late press on the reel: it does not walk.
   await p.tap();
   seen = await p.look();
   check(
     seen.mode === 'go' && seen.place === 'edge' && !seen.walking && seen.line === 'none',
-    'a tap on "Walk to the stall" neither walks nor casts',
+    'a tap straight after a catch neither walks nor casts',
   );
 
   // Carry the fish with the left arrow button.
@@ -1728,8 +1728,8 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
   );
   seen = await p.look();
   check(
-    seen.mode === 'sell' && seen.notReady && seen.waiting === 1,
-    'with an empty bucket Sell is not ready, though a customer is waiting',
+    seen.mode === 'go' && seen.label === 'Walk to the edge' && seen.waiting === 1,
+    'with an empty bucket the button leads back to fishing, though a customer is waiting',
   );
   check(
     seen.hint === 'You can buy something! Pick one.',
@@ -2160,22 +2160,27 @@ async function boundaries(browser, url) {
   check((await look()).walking, 'releasing an unavailable arrow preserves the tapped destination');
   await play(510);
   seen = await look();
+  // Two customers have come, so the sign now sends the cat on to the stall.
   check(
-    seen.walking && seen.mode === 'go' && seen.notReady,
-    'fifty ms short of the bucket the button still names it, not ready',
+    seen.walking && seen.label === 'Walk to the stall' && !seen.notReady,
+    'fifty ms short of the bucket the sign names the stall',
   );
   await pass(100);
   await tap();
-  seen = await look();
+  const pressed = await look();
   check(
-    seen.carrying === 'minnow' && seen.bucket === 'Bucket: 5 minnows',
-    'a tap while the button is still drawn as not ready does nothing, though the cat has arrived',
+    pressed.carrying === 'minnow' && pressed.bucket === 'Bucket: 5 minnows',
+    'a tap on the walk sign only walks, though the cat has arrived: it does not stow',
   );
+  await play(200);
+  seen = await look();
+  check(seen.walking && seen.x < pressed.x, 'and it walks where the sign said, towards the stall');
+  await p.walkTo('bucket');
   await draw();
   seen = await look();
   check(
     seen.mode === 'stow' && !seen.notReady && seen.place === 'bucket',
-    'the next frame draws "Put in bucket" as ready',
+    'at the bucket the main button is a ready "Put in bucket"',
   );
   await tap();
   await tap();
@@ -4070,7 +4075,7 @@ async function walkUnderStars(browser, url) {
   await p.until({ line: 'biting' }, 2200);
   await p.play(150);
   await p.tap();
-  await p.until({ mode: 'cast' });
+  await p.until({ mode: 'home' });
   const lost = await p.look();
   check(
     (await saved()).farm.remainingMs === 0 &&
@@ -4085,24 +4090,30 @@ async function walkUnderStars(browser, url) {
     'the night hint returns after the fight result',
   );
   await page.reload();
-  await p.play(100);
+  await p.play(700);
   check(
     (await p.look()).place === 'edge' &&
       (await page.locator('[data-night-sky]').isVisible()) &&
       !(await page.locator('#farm').isVisible()),
     'a night reload with empty paws returns to the pier',
   );
-  await p.tap();
+  const closed = await p.look();
   check(
-    (await p.look()).hint === "It's night. Walk home to rest.",
-    'Cast explains why the pier has closed',
+    closed.mode === 'home' && closed.label === 'Walk home' && !closed.notReady,
+    'after sunset the main button offers the walk home',
   );
+  await p.tap();
+  await p.play(300);
+  check(
+    (await p.look()).walking && (await p.look()).hint === 'Walking home\u2026',
+    'the main button walks home',
+  );
+  await p.down('#walk-right');
+  await p.play(3000);
+  await p.up();
+  check(!(await page.locator('#farm').isVisible()), 'an arrow cancels the walk home');
   await p.walkTo('stall');
-  await p.tap();
-  check(
-    (await p.look()).hint === "It's night. Walk home to rest.",
-    'Sell explains why the pier has closed',
-  );
+  check((await p.look()).mode === 'home', 'at the stall the button still offers the walk home');
   await p.click('#walk-home');
   check(await page.locator('#farm[open]').isVisible(), 'the sign at the stall leaves immediately');
   check(errors.length === 0, 'no errors walking under the stars');
@@ -4976,7 +4987,174 @@ async function breedingCentre(browser, url, viewport) {
     `${name}: taking a parrotfish by keyboard keeps the focus in the panel`,
   );
   await p.click('#market-back');
+
+  // The walk to the pier crosses the portal without stepping through it.
+  await p.click('#home-portal');
+  await p.play(2500);
+  await enterHouse(page, p);
+  await p.click('#back-yard');
+  await p.play(2500);
+  await p.click('#path');
+  await p.play(8000);
+  check(
+    !(await page.locator('#farm').isVisible()),
+    `${name}: the path to the pier passes the portal and reaches the dock`,
+  );
   check(!errors.length, `${name}: no errors at the breeding centre`);
+  await context.close();
+}
+
+/**
+ * A mouse click on the dock hands the keyboard back to the main button, and a
+ * button reached with the keyboard keeps it.
+ */
+async function keysAfterClicks(browser, url) {
+  console.log('\nSpace after a mouse click');
+  const { context, page, errors } = await openHandDriven(browser, url, {
+    viewport: DESKTOP,
+    save: SEASONED,
+  });
+  const p = player(page, 'keys after clicks');
+  await p.play(500);
+  const focused = () => page.evaluate(() => document.activeElement?.id);
+  for (const selector of ['#go-edge', '#spot-near']) {
+    await p.click(selector);
+    check((await focused()) === 'action', `a mouse click on ${selector} leaves Space for Cast`);
+  }
+  await page.keyboard.press('Space');
+  await p.play(100);
+  check((await p.look()).line === 'casting', 'Space casts straight after clicking a spot');
+  await p.play(40000);
+  await page.locator('#spot-near').focus();
+  await page.keyboard.press('Enter');
+  await p.play(100);
+  check(
+    (await focused()) === 'spot-near' && (await p.look()).line !== 'casting',
+    'a spot reached with the keyboard keeps the focus and does not cast',
+  );
+  check(!errors.length, 'no errors handing the keyboard back');
+  await context.close();
+}
+
+/**
+ * A walk sign turns up under the finger. A double tap and a mashing thumb must
+ * not press it; a tap after a moment's rest does.
+ */
+async function walkSigns(browser, url) {
+  console.log('\nThe walk sign under a busy finger');
+  const { context, page, errors } = await openHandDriven(browser, url, {
+    viewport: PHONE_WIDE,
+    hasTouch: true,
+    isMobile: true,
+    save: SEASONED,
+  });
+  const p = player(page, 'walk signs', { input: 'touch' });
+  /** A fish in the paw at the bucket, and the button long left alone. */
+  async function carryToBucket() {
+    await p.walkTo('edge');
+    await p.rolls(...castDice([]));
+    await p.tap();
+    await p.until({ line: 'biting' });
+    await p.tap();
+    await p.fight();
+    await p.walkTo('bucket');
+    await p.play(700);
+  }
+  const atBucket = async () => {
+    const seen = await p.look();
+    return seen.place === 'bucket' && !seen.walking && seen.carrying === 'none';
+  };
+
+  await carryToBucket();
+  await p.tap();
+  await p.play(100);
+  await p.tap();
+  await p.play(100);
+  let seen = await p.look();
+  check(
+    (await atBucket()) && seen.mode === 'go' && seen.notReady,
+    'a double tap on "Put in bucket" stows the fish and leaves the cat at the bucket',
+  );
+  for (let i = 0; i < 20; i++) {
+    await p.tap();
+    await p.play(150);
+  }
+  check(await atBucket(), 'hammering the sign does not walk');
+  await p.play(700);
+  seen = await p.look();
+  check(!seen.notReady, 'the sign is ready once the finger rests');
+  await p.tap();
+  await p.play(100);
+  check((await p.look()).walking, 'and then a tap walks');
+
+  // The next press lands before any frame has been drawn since the release.
+  await carryToBucket();
+  await p.down();
+  await p.play(700);
+  await p.up();
+  await p.tap();
+  await p.play(100);
+  check(await atBucket(), 'a press straight after letting go of a long one does not walk');
+
+  // A second press while the first is still held, however long it has been.
+  await carryToBucket();
+  await page.keyboard.down('Space');
+  await p.play(700);
+  await p.tap();
+  await p.play(100);
+  check(await atBucket(), 'a tap while a key is held on the button does not walk');
+  await page.keyboard.up('Space');
+
+  // Assistive technology clicks with no release: the sign must not stay held.
+  await carryToBucket();
+  await page.locator('#action').evaluate((button) => button.click());
+  await p.play(700);
+  seen = await p.look();
+  check(
+    (await atBucket()) && seen.mode === 'go' && !seen.notReady,
+    'a click with no press behind it stows, and leaves the sign usable',
+  );
+  // A press whose pointer capture fails still ends, wherever the finger lifts.
+  await carryToBucket();
+  await page.locator('#action').evaluate((button) => {
+    button.setPointerCapture = () => {
+      throw new DOMException('gone', 'NotFoundError');
+    };
+  });
+  const box = await page.locator('#action').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await p.play(100);
+  await page.mouse.move(10, 200);
+  await page.mouse.up();
+  await p.play(700);
+  seen = await p.look();
+  check(
+    (await atBucket()) && seen.mode === 'go' && !seen.notReady,
+    'a press released off the button still lets the sign rest and come ready',
+  );
+
+  // Clicks with no press behind them can also reel a fish all the way in.
+  await p.walkTo('edge');
+  await p.rolls(...castDice([]));
+  await p.tap();
+  await p.until({ line: 'biting' });
+  await p.tap();
+  const click = () => page.locator('#action').evaluate((button) => button.click());
+  // Clicks only while there is a fish on: a last click afterwards would hide a stuck one.
+  await p.fight({
+    hold: click,
+    letGo: async () => {
+      if ((await p.look()).mode === 'reel') await click();
+    },
+  });
+  await p.play(700);
+  seen = await p.look();
+  check(
+    seen.mode === 'go' && seen.carrying === 'minnow' && !seen.notReady,
+    'a fish reeled in by clicks with no press leaves the sign usable',
+  );
+  check(!errors.length, 'no errors under a busy finger');
   await context.close();
 }
 
@@ -6153,6 +6331,8 @@ try {
   await deepSea(browser, url);
   await breedingCentre(browser, url, DESKTOP);
   await breedingCentre(browser, url, PHONE_SMALLEST);
+  await keysAfterClicks(browser, url);
+  await walkSigns(browser, url);
   await animalsInTheBarn(browser, url, DESKTOP);
   await animalsInTheBarn(browser, url, PHONE_SMALLEST);
   await expandedFishing(browser, url, DESKTOP);

@@ -125,6 +125,10 @@ body[data-sunset='true'] #scene > rect:first-of-type {
 #farm .tools > * {
   pointer-events: auto;
 }
+/* The news lies over the yard on a small screen: a tap goes to what is under it. */
+#farm footer > #farm-news {
+  pointer-events: none;
+}
 #farm .tools {
   pointer-events: none;
 }

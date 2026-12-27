@@ -73,7 +73,10 @@ function approach(game: GameState, reason: string) {
     tools: game.farm.owned.includes('restaurant')
       ? '<button data-tool="menu">Menu &amp; fridge</button>'
       : '',
-    message: reason || 'Welcome to Westont! Go inside to open for dinner.',
+    // A player passing by needs the way home more than the price of a restaurant.
+    message: !game.farm.owned.includes('restaurant')
+      ? 'Westont isn’t yours yet. Tap ← Farm to go home.'
+      : reason || 'Welcome to Westont! Go inside to open for dinner.',
   };
 }
 

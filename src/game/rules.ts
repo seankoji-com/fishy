@@ -262,6 +262,12 @@ export const RELEASE_MS = 1000;
  * double tap on Cast does not scare the fish.
  */
 export const HOOK_SETTLE_MS = 400;
+/**
+ * How long after a catch, or after sunset, a walk on the main button waits
+ * before it can be pressed. A press meant for what the button showed a moment
+ * ago must not send the cat off.
+ */
+export const SIGN_SETTLE_MS = 600;
 export const FAR_CAST_MS = 550;
 
 /* ------------------------------------------------------------------ */
@@ -1225,10 +1231,11 @@ export function holdEnd(state: GameState, now: number): GameState {
  * - `cast`, `hook`, `reel`: fishing, at the edge of the dock.
  * - `stow`: put the fish the cat carries in the bucket, at the bucket.
  * - `sell`: serve a customer, at the stall.
- * - `go`: nothing to do here. The button names the place to walk to and is
- *   never ready.
+ * - `go`: nothing to do here. The button names the place to walk to, and a
+ *   press walks there.
+ * - `home`: after sunset. A press walks home.
  */
-export type ActionKind = 'cast' | 'hook' | 'reel' | 'stow' | 'sell' | 'go';
+export type ActionKind = 'cast' | 'hook' | 'reel' | 'stow' | 'sell' | 'go' | 'home';
 
 /** What the main button shows at one moment. */
 export interface ShownAction {
@@ -1236,8 +1243,8 @@ export interface ShownAction {
   /**
    * False while a press does nothing: while the bobber is still landing,
    * while the cat lets go of a tiddler or a snag, while nobody at the stall
-   * can be served, and for every `go`. The page
-   * draws the button as unavailable then.
+   * can be served, and for a `go` or `home` just after a catch or sunset.
+   * The page draws the button as unavailable then.
    */
   readonly ready: boolean;
   /** For a ready `sell`: the customer the press serves. */
@@ -1262,21 +1269,28 @@ export function shownAction(state: GameState, now: number): ShownAction {
   if (phase.kind === 'waiting' || phase.kind === 'biting') {
     return { kind: 'hook', ready: now - phase.castAt >= HOOK_SETTLE_MS };
   }
+  const last = state.lastOutcome;
+  const landed = last?.kind === 'caught' && now - last.at < SIGN_SETTLE_MS;
+  // After sunset there is nothing left to do on the pier.
+  if (!timeLeft(state, now)) {
+    const dusk = state.dayEndsAt !== null && now - state.dayEndsAt < SIGN_SETTLE_MS;
+    return { kind: 'home', ready: !landed && !dusk };
+  }
   const place = standingAt(state);
-  const wanted = wantedPlace(state, now);
+  const settled = !landed;
+  const go = (to: PlaceId): ShownAction => ({ kind: 'go', ready: settled, to });
   if (state.carrying && place !== 'stall') {
-    return place === 'bucket'
-      ? { kind: 'stow', ready: true }
-      : { kind: 'go', ready: false, to: wanted };
+    return place === 'bucket' ? { kind: 'stow', ready: true } : go(wantedPlace(state, now));
   }
   if (place === 'stall') {
     const customer = servable(state, now);
-    return customer
-      ? { kind: 'sell', ready: true, customer: customer.id }
-      : { kind: 'sell', ready: false };
+    if (customer) return { kind: 'sell', ready: true, customer: customer.id };
+    // Nothing left to sell: the next thing is to catch more.
+    const empty = !state.carrying && !state.canes && basketCount(state.basket) === 0;
+    return empty ? go('edge') : { kind: 'sell', ready: false };
   }
   if (place === 'edge') return { kind: 'cast', ready: canCast(state, now) };
-  return { kind: 'go', ready: false, to: wanted };
+  return go(wantedPlace(state, now));
 }
 
 /**
@@ -1294,6 +1308,7 @@ export function shownAction(state: GameState, now: number): ShownAction {
  * - "Put in bucket" puts the carried fish in the bucket.
  * - "Sell" serves the customer the button was drawn for. If that customer
  *   has just left, it does nothing: it does not serve somebody else.
+ * - "Walk to the …" walks to the place it named, and "Walk home" walks home.
  * - A button shown as not ready does nothing, even if it has become ready
  *   since. The player presses again once they can see that it is.
  *
@@ -1301,6 +1316,9 @@ export function shownAction(state: GameState, now: number): ShownAction {
  * "Hook!" does not start reeling when the fight begins.
  */
 export function press(state: GameState, shown: ShownAction, now: number, rng: Rng): GameState {
+  // A walk sign that is not ready does nothing at all: the second tap of a
+  // double tap on "Walk home" must not stop the walk the first one started.
+  if (!shown.ready && (shown.kind === 'go' || shown.kind === 'home')) return tick(state, now);
   state = cancelDeparture(state, now);
   if (!shown.ready) return tick(state, now);
   switch (shown.kind) {
@@ -1315,7 +1333,9 @@ export function press(state: GameState, shown: ShownAction, now: number, rng: Rn
     case 'sell':
       return shown.customer === undefined ? tick(state, now) : serve(state, shown.customer, now);
     case 'go':
-      return tick(state, now);
+      return shown.to ? walkTo(state, shown.to, now) : tick(state, now);
+    case 'home':
+      return walkHome(state, now);
   }
 }
 

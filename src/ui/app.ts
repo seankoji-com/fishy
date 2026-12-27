@@ -20,7 +20,9 @@ import {
   basketCount,
   canBuy,
   canWalk,
+  catX,
   owns,
+  PLACE_X,
   shownAction,
   timeLeft,
   type FishId,
@@ -31,7 +33,7 @@ import {
   type SpotId,
 } from '../game/rules';
 import { arrow, candyCane, fish, coin, icon, rodIcon, stallIcon, turnIcon } from './art';
-import { createPresses, createWalkHolds, type Direction } from './presses';
+import { createPresses, createWalkHolds, rested, type Direction } from './presses';
 import { createScene } from './scene';
 import {
   FISH_NAME,
@@ -107,6 +109,8 @@ export function actionLabel(shown: ShownAction): string {
       return 'Sell';
     case 'go':
       return `Walk to the ${PLACE_NAME[shown.to ?? 'edge']}`;
+    case 'home':
+      return 'Walk home';
   }
 }
 
@@ -267,6 +271,8 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     true,
   );
   need<HTMLElement>(root, '#walk-right-icon').innerHTML = icon(arrow(), '-13 -13 26 26');
+  const wayLeft = icon(arrow(), '-13 -13 26 26', 'icon', true);
+  const wayRight = icon(arrow(), '-13 -13 26 26');
   need<HTMLElement>(root, '#rotate-icon').innerHTML = icon(turnIcon(), '-50 -36 100 72');
 
   // A phone held upright is asked to turn. The player can put the note away
@@ -310,6 +316,8 @@ export function createApp(root: Document, handlers: AppHandlers): App {
   const presses = createPresses();
   /** Every press that is down on the main button, for the pressed-in look. */
   const pressing = new Set<string>();
+  /** When a press on the main button last began or ended. */
+  let pressedAt = Number.NEGATIVE_INFINITY;
 
   function showPressed(): void {
     action.dataset.down = String(pressing.size > 0);
@@ -322,25 +330,35 @@ export function createApp(root: Document, handlers: AppHandlers): App {
 
   function down(source: string): void {
     charging = null;
-    const began = shown;
+    const now = handlers.now();
+    const others = [...pressing].some((each) => each !== source);
+    const began = rested(shown, now, pressedAt, others);
+    pressedAt = now;
     const wasReeling = presses.reeling();
     const reels = presses.begin(source, began);
     pressing.add(source);
     showPressed();
+    // Like a tap on a place, a walk from the button takes over from held arrows.
+    if (began.ready && (began.kind === 'go' || began.kind === 'home')) {
+      if (walkHolds.endWhere(() => true)) showWalkHeld();
+    }
     handlers.action(began);
     // A source that began again on something else has stopped reeling.
     if (wasReeling && !reels && !presses.reeling()) handlers.release();
   }
 
   function up(source: string): void {
-    pressing.delete(source);
+    // A release of something that never pressed the button is not a press.
+    if (pressing.delete(source)) pressedAt = handlers.now();
     showPressed();
     if (presses.end(source)) handlers.release();
   }
 
   function letGo(matches: (source: string) => boolean = () => true): void {
     if (matches('key:' + castingKey)) charging = null;
-    for (const source of [...pressing]) if (matches(source)) pressing.delete(source);
+    for (const source of [...pressing]) {
+      if (matches(source) && pressing.delete(source)) pressedAt = handlers.now();
+    }
     showPressed();
     if (presses.endWhere(matches)) handlers.release();
   }
@@ -360,6 +378,10 @@ export function createApp(root: Document, handlers: AppHandlers): App {
   });
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
     action.addEventListener(type, (event) => up(`pointer:${event.pointerId}`));
+  }
+  // A press whose capture failed can lift anywhere, and must still end.
+  for (const type of ['pointerup', 'pointercancel'] as const) {
+    window.addEventListener(type, (event) => up(`pointer:${event.pointerId}`));
   }
   // A long press must reel, not open a menu.
   action.addEventListener('contextmenu', (event) => event.preventDefault());
@@ -583,7 +605,11 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     // or a script. It cannot hold, so on "Hold to reel" one click starts
     // reeling and the next one stops.
     if (presses.has('click')) up('click');
-    else down('click');
+    else {
+      down('click');
+      // Such a click has no release of its own. Only a reel goes on until the next.
+      if (!presses.has('click')) up('click');
+    }
   });
 
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -601,6 +627,16 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       handlers.go(place);
     });
   }
+
+  // A mouse click or a tap leaves the focus on whatever it hit, and Space
+  // would then press that again in place of Cast or Hook. Hand it back. A
+  // button reached with the keyboard keeps it.
+  need<HTMLElement>(root, '.page').addEventListener('click', (event) => {
+    if (event.detail === 0 || !(event.target instanceof Element)) return;
+    const button = event.target.closest('button');
+    if (button && button !== action && !button.closest('dialog'))
+      action.focus({ preventScroll: true });
+  });
 
   function closeConfirm(): void {
     confirm.close();
@@ -764,9 +800,16 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       setAttr('hint', hint, 'data-hint', showNotice ? 'notice' : current.id);
 
       // Once the fight is over, a press that is still down has done its work.
-      if (!fight) presses.clear();
+      if (!fight) {
+        presses.clear();
+        // A click that reeled has no release to come: stop counting it as down.
+        if (pressing.delete('click')) {
+          pressedAt = now;
+          showPressed();
+        }
+      }
 
-      shown = shownAction(state, now);
+      shown = rested(shownAction(state, now), now, pressedAt, pressing.size > 0);
       longRod = state.hasRod && state.spot !== 'ocean';
       seaOwned = state.seaRod;
       sea.hidden = !state.hasRod;
@@ -793,24 +836,27 @@ export function createApp(root: Document, handlers: AppHandlers): App {
           Math.min(100, ((now - charging) * 100) / FAR_CAST_MS) + '%',
         );
       setAttr('action', action, 'data-mode', shown.kind);
-      setText(
-        'action',
-        action,
+      const label =
         fight && (fight.pulling || current.id === 'tight')
           ? fight.holding
             ? 'Let go!'
             : 'Wait…'
           : aim
             ? `${aim} · release`
-            : actionLabel(shown),
-      );
-      setDisabled('action', action, !shown.ready);
-      setAttr(
+            : actionLabel(shown);
+      // A walk also shows which way, for a player who cannot read the words yet.
+      let way: -1 | 1 | 0 = 0;
+      if (shown.kind === 'home') way = -1;
+      else if (shown.kind === 'go' && shown.to) way = PLACE_X[shown.to] < catX(state, now) ? -1 : 1;
+      setHtml(
         'action',
         action,
-        'aria-description',
-        !daylight && (shown.kind === 'cast' || shown.kind === 'sell') ? NIGHT_HINT : '',
+        way
+          ? `<span class="action__way" data-way="${way}">${way < 0 ? wayLeft : wayRight}</span>${label}`
+          : label,
       );
+      setDisabled('action', action, !shown.ready);
+      setAttr('action', action, 'aria-description', shown.kind === 'home' ? NIGHT_HINT : '');
       setAttr('action', action, 'data-held', String(fight?.holding ?? false));
       setAttr('action', action, 'data-pull', String(fight?.pulling ?? false));
 

@@ -13,7 +13,27 @@
  * The arrows that walk the cat are held the same way, and `createWalkHolds`
  * keeps their book.
  */
-import type { ShownAction } from '../game/rules';
+import { SIGN_SETTLE_MS, type ShownAction } from '../game/rules';
+
+/**
+ * A walk on the main button waits until the button has been left alone. The
+ * second tap of a double tap, and a finger still hammering, would otherwise
+ * land on a sign that has only just turned up under it and send the cat off.
+ * `pressedAt` is when a press on the main button last began or ended, and
+ * `held` is true while one is still down. Until then the sign is not ready.
+ * Ask both when drawing the button and when a press begins, as a second press
+ * can land before the next frame.
+ */
+export function rested(
+  shown: ShownAction,
+  now: number,
+  pressedAt: number,
+  held: boolean,
+): ShownAction {
+  const walks = shown.kind === 'go' || shown.kind === 'home';
+  const busy = held || now - pressedAt < SIGN_SETTLE_MS;
+  return walks && shown.ready && busy ? { ...shown, ready: false } : shown;
+}
 
 export interface Presses {
   /**
