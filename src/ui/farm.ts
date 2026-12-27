@@ -1261,7 +1261,9 @@ export function createFarm(
               ? farm.owned.includes('restaurant')
                 ? ' · Walk to Westont for dinner!'
                 : ' · Sell your haul!'
-              : ' · Sleep in the house when you’re ready.')
+              : farm.house
+                ? ' · Sleep in the house when you’re ready.'
+                : ' · Sleep till dawn when you’re ready.')
         : !farm.house
           ? `Fish for ${DAY_MS / 60000} minutes. Sell fish to buy a house.`
           : farm.laid
@@ -1426,6 +1428,8 @@ export function createFarm(
       // Stepping on a portal takes the cat to the other side, once it has
       // stepped off the one it arrived on.
       const portal = (where === 'centre' || breedingOpen(game())) && onPortal(at, where);
+      // The walk down the path passes the portal without stepping through it.
+      if (portal && held.has('trail')) armed = false;
       if (!route && portal && armed) return teleport(where === 'yard' ? 'centre' : 'yard');
       if (!portal) armed = true;
       if (where === 'yard' && !leaving && atYardExit(at)) {

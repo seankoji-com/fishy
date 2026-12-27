@@ -142,7 +142,7 @@ export function hintFor(state: GameState, now: number, touch = false): Hint {
   if (night) {
     if (state.carrying && last?.kind === 'caught' && now - last.at < CATCH_NOTICE_MS)
       return { id: 'caught', text: last.newBest ? 'New best!' : 'Got one!' };
-    return { id: 'home', text: place === 'stall' ? 'Walk home · press ← again' : NIGHT_HINT };
+    return { id: 'home', text: NIGHT_HINT };
   }
   if (state.carrying) {
     if (place === 'bucket') return { id: 'stow', text: 'Put it in the bucket!' };

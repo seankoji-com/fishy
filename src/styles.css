@@ -882,11 +882,35 @@ button:focus-visible,
   --wash: color-mix(in srgb, var(--yellow) 40%, var(--paper));
 }
 
-/* Nothing to do here: the button names the place to walk to. It is a plain
-   square-cornered sign, and it is never ready. */
-.action[data-mode='go'] {
+/* A walk: the button names the place and an arrow points the way. It is a
+   square-cornered sign, orange like the arrows. */
+.action[data-mode='go'],
+.action[data-mode='home'] {
+  flex-direction: row;
+  gap: 0.35em;
   font-size: clamp(14px, calc(var(--u) * 12), 25px);
   --shape: 6px;
+  --wash: var(--orange);
+}
+
+.action[data-mode='go'][aria-disabled='true'],
+.action[data-mode='home'][aria-disabled='true'] {
+  --wash: transparent;
+}
+
+.action__way {
+  display: flex;
+  flex: none;
+}
+
+.action__way .icon {
+  width: 1.2em;
+  height: 1.2em;
+}
+
+/* The arrow sits on the side it points to. */
+.action__way[data-way='1'] {
+  order: 1;
 }
 
 /* Buy: an orange leaf, round on two corners. */

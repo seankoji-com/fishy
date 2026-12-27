@@ -32,7 +32,7 @@ The dock has three places. The cat fishes from the edge, over the water on the r
    - The **Fish Stall** replaces the market crate. It brings customers more often, and some of them pay 6 coins for 2 minnows. Customers who want one fish still come.
    - The **Longer Rod** opens the deep spot, where the Buttonfish live, and customers start to ask for them. Tap near or deep on the water to choose where the next cast goes. The near spot stays open.
 
-Away from the place it is needed, the main button names that place, such as "Walk to the bucket", and does nothing when pressed. Customers only ask for fish you can catch.
+Away from the place it is needed, the main button names that place, such as "Walk to the bucket", with an arrow pointing the way, and pressing it walks there. Customers only ask for fish you can catch.
 
 A lost cast costs nothing. The bucket and the coins stay as they were, and you can cast again straight away, or after the second it takes the cat to let a tiddler or a snag go.
 
@@ -65,7 +65,7 @@ The tag is added after the page loads, and only on `fishy.seankoji.com`: preview
 
 ## A night at home
 
-Follow the sign at the bottom of the yard to the pier. You have three minutes of daylight. The clock stops at home and while the tab is hidden. After one sale you can end the day early at home. At sunset finish any fight, then stay as long as you like. Press left again at the stall or tap **Walk home**. Bloop puts the catch in the bucket and passes Westont on the way home.
+Follow the sign at the bottom of the yard to the pier. You have three minutes of daylight. The clock stops at home and while the tab is hidden. After one sale you can end the day early at home. At sunset finish any fight, then stay as long as you like. The main button says **Walk home**, and you can also press left again at the stall or tap the sign. Bloop puts the catch in the bucket and passes Westont on the way home.
 
 You start with a cushion and a fishbowl. Tap **Farm** and buy a house for 4 coins to open **Upgrades**. A barn costs 10 coins and starts empty. Buy up to three chickens for 3 coins each. Each chicken lays one egg every one to three days. Tap the button beside the barn to sell one egg for 1 coin. Eggs keep overnight. An apple tree costs 8 coins and grows three apples at dawn. Pick an apple for 1 coin or keep it for dinner once you own Westont.
 

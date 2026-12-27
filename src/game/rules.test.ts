@@ -190,7 +190,7 @@ describe('sunset and the walk home', () => {
       caught: { minnow: 0 },
       farm: { remainingMs: 0 },
     });
-    expect(shownAction(restored, 0)).toEqual({ kind: 'cast', ready: false });
+    expect(shownAction(restored, 1000)).toEqual({ kind: 'home', ready: true });
   });
 
   it('lets the cat walk a minute later and requires a fresh press at the stall', () => {
@@ -198,7 +198,7 @@ describe('sunset and the walk home', () => {
     const atStall = tick(walkStart(held, -1, now), now + 3000);
     expect(atStall.onPier).toBe(true);
     expect(canWalk(atStall, -1, now + 3000)).toBe(true);
-    expect(shownAction(atStall, now + 3000)).toEqual({ kind: 'sell', ready: false });
+    expect(shownAction(atStall, now + 3000)).toEqual({ kind: 'home', ready: true });
     expect(walkStart(atStall, -1, now + 3000, false, false)).toBe(atStall);
     const back = tick(walkStart(atStall, 1, now + 3000), now + 6000);
     expect(back.x).toBe(PLACE_X.edge);

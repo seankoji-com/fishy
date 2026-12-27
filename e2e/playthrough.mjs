@@ -922,7 +922,7 @@ async function firstThreeCoins(page, p, { screenshots }) {
       );
       check(
         seen.mode === 'go' && seen.label === 'Walk to the bucket' && seen.notReady,
-        'with a fish in the paw and nobody waiting the main button names the bucket',
+        'just after a catch the main button names the bucket, and waits a moment',
       );
       const lifted = page.locator('[data-part="held-fish"]');
       const firstY = (await lifted.boundingBox()).y;
@@ -1120,7 +1120,7 @@ async function stallFirst(browser, url, viewport, label, options = {}, input = '
   await p.play(3000);
   await p.up();
   check(
-    (await p.look()).mode === 'sell' && !(await page.locator('#farm').isVisible()),
+    (await p.look()).place === 'stall' && !(await page.locator('#farm').isVisible()),
     'holding left stops at the stall',
   );
   await p.down('#walk-left');
@@ -1596,12 +1596,12 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
   check(seen.top === fightTop, 'the main button did not move during the fight');
   await p.shot('11-catch');
 
-  // A tap on the button that names the stall does nothing: the cat has to walk.
+  // A tap straight after a catch is a late press on the reel: it does not walk.
   await p.tap();
   seen = await p.look();
   check(
     seen.mode === 'go' && seen.place === 'edge' && !seen.walking && seen.line === 'none',
-    'a tap on "Walk to the stall" neither walks nor casts',
+    'a tap straight after a catch neither walks nor casts',
   );
 
   // Carry the fish with the left arrow button.
@@ -1728,8 +1728,8 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
   );
   seen = await p.look();
   check(
-    seen.mode === 'sell' && seen.notReady && seen.waiting === 1,
-    'with an empty bucket Sell is not ready, though a customer is waiting',
+    seen.mode === 'go' && seen.label === 'Walk to the edge' && seen.waiting === 1,
+    'with an empty bucket the button leads back to fishing, though a customer is waiting',
   );
   check(
     seen.hint === 'You can buy something! Pick one.',
@@ -2161,21 +2161,22 @@ async function boundaries(browser, url) {
   await play(510);
   seen = await look();
   check(
-    seen.walking && seen.mode === 'go' && seen.notReady,
-    'fifty ms short of the bucket the button still names it, not ready',
+    seen.walking && seen.mode === 'go' && !seen.notReady,
+    'fifty ms short of the bucket the button still names it',
   );
   await pass(100);
   await tap();
   seen = await look();
   check(
     seen.carrying === 'minnow' && seen.bucket === 'Bucket: 5 minnows',
-    'a tap while the button is still drawn as not ready does nothing, though the cat has arrived',
+    'a tap on the walk sign only walks, though the cat has arrived: it does not stow',
   );
+  await p.walkTo('bucket');
   await draw();
   seen = await look();
   check(
     seen.mode === 'stow' && !seen.notReady && seen.place === 'bucket',
-    'the next frame draws "Put in bucket" as ready',
+    'at the bucket the main button is a ready "Put in bucket"',
   );
   await tap();
   await tap();
@@ -4070,7 +4071,7 @@ async function walkUnderStars(browser, url) {
   await p.until({ line: 'biting' }, 2200);
   await p.play(150);
   await p.tap();
-  await p.until({ mode: 'cast' });
+  await p.until({ mode: 'home' });
   const lost = await p.look();
   check(
     (await saved()).farm.remainingMs === 0 &&
@@ -4085,24 +4086,30 @@ async function walkUnderStars(browser, url) {
     'the night hint returns after the fight result',
   );
   await page.reload();
-  await p.play(100);
+  await p.play(700);
   check(
     (await p.look()).place === 'edge' &&
       (await page.locator('[data-night-sky]').isVisible()) &&
       !(await page.locator('#farm').isVisible()),
     'a night reload with empty paws returns to the pier',
   );
-  await p.tap();
+  const closed = await p.look();
   check(
-    (await p.look()).hint === "It's night. Walk home to rest.",
-    'Cast explains why the pier has closed',
+    closed.mode === 'home' && closed.label === 'Walk home' && !closed.notReady,
+    'after sunset the main button offers the walk home',
   );
+  await p.tap();
+  await p.play(300);
+  check(
+    (await p.look()).walking && (await p.look()).hint === 'Walking home\u2026',
+    'the main button walks home',
+  );
+  await p.down('#walk-right');
+  await p.play(3000);
+  await p.up();
+  check(!(await page.locator('#farm').isVisible()), 'an arrow cancels the walk home');
   await p.walkTo('stall');
-  await p.tap();
-  check(
-    (await p.look()).hint === "It's night. Walk home to rest.",
-    'Sell explains why the pier has closed',
-  );
+  check((await p.look()).mode === 'home', 'at the stall the button still offers the walk home');
   await p.click('#walk-home');
   check(await page.locator('#farm[open]').isVisible(), 'the sign at the stall leaves immediately');
   check(errors.length === 0, 'no errors walking under the stars');
@@ -4976,7 +4983,52 @@ async function breedingCentre(browser, url, viewport) {
     `${name}: taking a parrotfish by keyboard keeps the focus in the panel`,
   );
   await p.click('#market-back');
+
+  // The walk to the pier crosses the portal without stepping through it.
+  await p.click('#home-portal');
+  await p.play(2500);
+  await enterHouse(page, p);
+  await p.click('#back-yard');
+  await p.play(2500);
+  await p.click('#path');
+  await p.play(8000);
+  check(
+    !(await page.locator('#farm').isVisible()),
+    `${name}: the path to the pier passes the portal and reaches the dock`,
+  );
   check(!errors.length, `${name}: no errors at the breeding centre`);
+  await context.close();
+}
+
+/**
+ * A mouse click on the dock hands the keyboard back to the main button, and a
+ * button reached with the keyboard keeps it.
+ */
+async function keysAfterClicks(browser, url) {
+  console.log('\nSpace after a mouse click');
+  const { context, page, errors } = await openHandDriven(browser, url, {
+    viewport: DESKTOP,
+    save: SEASONED,
+  });
+  const p = player(page, 'keys after clicks');
+  await p.play(500);
+  const focused = () => page.evaluate(() => document.activeElement?.id);
+  for (const selector of ['#go-edge', '#spot-near']) {
+    await p.click(selector);
+    check((await focused()) === 'action', `a mouse click on ${selector} leaves Space for Cast`);
+  }
+  await page.keyboard.press('Space');
+  await p.play(100);
+  check((await p.look()).line === 'casting', 'Space casts straight after clicking a spot');
+  await p.play(40000);
+  await page.locator('#spot-near').focus();
+  await page.keyboard.press('Enter');
+  await p.play(100);
+  check(
+    (await focused()) === 'spot-near' && (await p.look()).line !== 'casting',
+    'a spot reached with the keyboard keeps the focus and does not cast',
+  );
+  check(!errors.length, 'no errors handing the keyboard back');
   await context.close();
 }
 
@@ -6153,6 +6205,7 @@ try {
   await deepSea(browser, url);
   await breedingCentre(browser, url, DESKTOP);
   await breedingCentre(browser, url, PHONE_SMALLEST);
+  await keysAfterClicks(browser, url);
   await animalsInTheBarn(browser, url, DESKTOP);
   await animalsInTheBarn(browser, url, PHONE_SMALLEST);
   await expandedFishing(browser, url, DESKTOP);

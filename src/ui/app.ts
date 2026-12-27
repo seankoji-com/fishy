@@ -20,7 +20,9 @@ import {
   basketCount,
   canBuy,
   canWalk,
+  catX,
   owns,
+  PLACE_X,
   shownAction,
   timeLeft,
   type FishId,
@@ -107,6 +109,8 @@ export function actionLabel(shown: ShownAction): string {
       return 'Sell';
     case 'go':
       return `Walk to the ${PLACE_NAME[shown.to ?? 'edge']}`;
+    case 'home':
+      return 'Walk home';
   }
 }
 
@@ -267,6 +271,8 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     true,
   );
   need<HTMLElement>(root, '#walk-right-icon').innerHTML = icon(arrow(), '-13 -13 26 26');
+  const wayLeft = icon(arrow(), '-13 -13 26 26', 'icon', true);
+  const wayRight = icon(arrow(), '-13 -13 26 26');
   need<HTMLElement>(root, '#rotate-icon').innerHTML = icon(turnIcon(), '-50 -36 100 72');
 
   // A phone held upright is asked to turn. The player can put the note away
@@ -327,6 +333,10 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     const reels = presses.begin(source, began);
     pressing.add(source);
     showPressed();
+    // Like a tap on a place, a walk from the button takes over from held arrows.
+    if (began.ready && (began.kind === 'go' || began.kind === 'home')) {
+      if (walkHolds.endWhere(() => true)) showWalkHeld();
+    }
     handlers.action(began);
     // A source that began again on something else has stopped reeling.
     if (wasReeling && !reels && !presses.reeling()) handlers.release();
@@ -602,6 +612,16 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     });
   }
 
+  // A mouse click or a tap leaves the focus on whatever it hit, and Space
+  // would then press that again in place of Cast or Hook. Hand it back. A
+  // button reached with the keyboard keeps it.
+  need<HTMLElement>(root, '.page').addEventListener('click', (event) => {
+    if (event.detail === 0 || !(event.target instanceof Element)) return;
+    const button = event.target.closest('button');
+    if (button && button !== action && !button.closest('dialog'))
+      action.focus({ preventScroll: true });
+  });
+
   function closeConfirm(): void {
     confirm.close();
     reset.focus();
@@ -793,24 +813,27 @@ export function createApp(root: Document, handlers: AppHandlers): App {
           Math.min(100, ((now - charging) * 100) / FAR_CAST_MS) + '%',
         );
       setAttr('action', action, 'data-mode', shown.kind);
-      setText(
-        'action',
-        action,
+      const label =
         fight && (fight.pulling || current.id === 'tight')
           ? fight.holding
             ? 'Let go!'
             : 'Wait…'
           : aim
             ? `${aim} · release`
-            : actionLabel(shown),
-      );
-      setDisabled('action', action, !shown.ready);
-      setAttr(
+            : actionLabel(shown);
+      // A walk also shows which way, for a player who cannot read the words yet.
+      let way: -1 | 1 | 0 = 0;
+      if (shown.kind === 'home') way = -1;
+      else if (shown.kind === 'go' && shown.to) way = PLACE_X[shown.to] < catX(state, now) ? -1 : 1;
+      setHtml(
         'action',
         action,
-        'aria-description',
-        !daylight && (shown.kind === 'cast' || shown.kind === 'sell') ? NIGHT_HINT : '',
+        way
+          ? `<span class="action__way" data-way="${way}">${way < 0 ? wayLeft : wayRight}</span>${label}`
+          : label,
       );
+      setDisabled('action', action, !shown.ready);
+      setAttr('action', action, 'aria-description', shown.kind === 'home' ? NIGHT_HINT : '');
       setAttr('action', action, 'data-held', String(fight?.holding ?? false));
       setAttr('action', action, 'data-pull', String(fight?.pulling ?? false));
 

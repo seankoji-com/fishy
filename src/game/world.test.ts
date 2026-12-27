@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  SIGN_SETTLE_MS,
   CROWD_ROLLS,
   CUSTOMER_GAP_MS,
   CUSTOMER_LOOKS,
@@ -259,7 +260,7 @@ describe('carrying a catch to the bucket', () => {
     const walking = walkTo(state, 'bucket', now);
     expect(walking.carrying).toEqual(state.carrying);
     expect(stow(walking, now + 100)).toBe(walking);
-    expect(shownAction(walking, now + 100)).toEqual({ kind: 'go', ready: false, to: 'bucket' });
+    expect(shownAction(walking, now + 100)).toMatchObject({ kind: 'go', to: 'bucket' });
 
     const atStall = goTo(state, 'stall', now);
     expect(stow(atStall.state, atStall.now)).toBe(atStall.state);
@@ -280,7 +281,7 @@ describe('carrying a catch to the bucket', () => {
     expect(stowed.coins).toBe(0);
     expect(stowed.caught).toEqual(state.caught);
     // With empty paws the bucket has nothing more to offer.
-    expect(shownAction(stowed, now)).toEqual({ kind: 'go', ready: false, to: 'edge' });
+    expect(shownAction(stowed, now)).toEqual({ kind: 'go', ready: true, to: 'edge' });
     expect(stow(stowed, now + 10)).toBe(stowed);
   });
 
@@ -584,7 +585,7 @@ describe('manning the stall', () => {
 
     const walking = walkTo(atEdge, 'stall', 100);
     expect(serve(walking, id, 200)).toBe(walking);
-    expect(shownAction(walking, 200)).toEqual({ kind: 'go', ready: false, to: 'stall' });
+    expect(shownAction(walking, 200)).toEqual({ kind: 'go', ready: true, to: 'stall' });
 
     const there = goTo(atEdge, 'stall', 100);
     expect(serve(there.state, id, there.now).coins).toBe(1);
@@ -725,41 +726,79 @@ describe('manning the stall', () => {
 });
 
 describe('what the main button offers in each place', () => {
-  const GO_EDGE: ShownAction = { kind: 'go', ready: false, to: 'edge' };
+  const GO_EDGE: ShownAction = { kind: 'go', ready: true, to: 'edge' };
 
   it('at the edge with free paws it is Cast', () => {
     expect(shownAction(fresh(), 0)).toEqual({ kind: 'cast', ready: true });
   });
 
-  it('between places it names where the cat is wanted, and is never ready', () => {
+  it('between places it names where the cat is wanted, and a press walks there', () => {
     const between = fresh({ x: 70 });
     expect(shownAction(between, 0)).toEqual(GO_EDGE);
-    expect(press(between, GO_EDGE, 10, low)).toBe(between);
+    const walking = press(between, GO_EDGE, 10, low);
+    expect(walking.walk).toMatchObject({ from: 70, to: PLACE_X.edge });
+    // A second press on the same sign does not start the walk again.
+    expect(press(walking, GO_EDGE, 20, low)).toBe(walking);
+    expect(standingAt(tick(walking, 10_000))).toBe('edge');
 
     const withCustomer = withCustomers(
       fresh({ x: 70, basket: { minnow: 1, buttonfish: 0 } }),
       0,
       'minnow',
     );
-    expect(shownAction(withCustomer, 10)).toEqual({ kind: 'go', ready: false, to: 'stall' });
+    expect(shownAction(withCustomer, 10)).toEqual({ kind: 'go', ready: true, to: 'stall' });
     expect(shownAction({ ...withCustomer, carrying: { fish: 'minnow', sizeCm: 6 } }, 10)).toEqual({
       kind: 'go',
-      ready: false,
+      ready: true,
       to: 'stall',
     });
   });
 
-  it('at the bucket with free paws there is nothing to do', () => {
+  it('at the bucket with free paws the way is back to the edge', () => {
     const atBucket = fresh({ x: PLACE_X.bucket });
     expect(shownAction(atBucket, 0)).toEqual(GO_EDGE);
   });
 
-  it('a press that names a place does not walk there by itself', () => {
+  it('just after a catch a press meant for the reel does not walk away', () => {
     const { state, now } = carryingMinnow();
+    const caughtAt = state.lastOutcome!.at;
     const shown = shownAction(state, now);
-    const after = press(state, shown, now + 10, low);
-    expect(after).toBe(state);
-    expect(after.walk).toBeNull();
+    expect(shown).toEqual({ kind: 'go', ready: false, to: 'bucket' });
+    expect(press(state, shown, now + 10, low).walk).toBeNull();
+    expect(shownAction(state, caughtAt + SIGN_SETTLE_MS - 1).ready).toBe(false);
+
+    const later = shownAction(state, caughtAt + SIGN_SETTLE_MS);
+    expect(later).toEqual({ kind: 'go', ready: true, to: 'bucket' });
+    const walking = press(state, later, caughtAt + SIGN_SETTLE_MS, low);
+    expect(walking.walk?.to).toBe(PLACE_X.bucket);
+    expect(walking.carrying).toEqual(state.carrying);
+  });
+
+  it('at the stall with nothing to sell it walks back to fish', () => {
+    const atStall = fresh({ x: PLACE_X.stall });
+    expect(shownAction(atStall, 0)).toEqual(GO_EDGE);
+    expect(press(atStall, GO_EDGE, 10, low).walk?.to).toBe(PLACE_X.edge);
+    // With a fish in the bucket the stall waits for someone to want it.
+    const stocked = fresh({ x: PLACE_X.stall, basket: { minnow: 1, buttonfish: 0 } });
+    expect(shownAction(stocked, 0)).toEqual({ kind: 'sell', ready: false });
+  });
+
+  it('at sunset a press already on its way does not walk home', () => {
+    const shift = startShift(fresh(), 0);
+    const dusk = shift.dayEndsAt!;
+    expect(shownAction(shift, dusk).ready).toBe(false);
+    expect(shownAction(shift, dusk + SIGN_SETTLE_MS - 1)).toEqual({ kind: 'home', ready: false });
+    expect(shownAction(shift, dusk + SIGN_SETTLE_MS)).toEqual({ kind: 'home', ready: true });
+  });
+
+  it('after sunset it walks home from anywhere on the pier', () => {
+    for (const x of [PLACE_X.stall, PLACE_X.bucket, 70, PLACE_X.edge]) {
+      const dark = fresh({ x });
+      const night = { ...dark, farm: { ...dark.farm, remainingMs: 0 } };
+      const shown = shownAction(night, 0);
+      expect(shown).toEqual({ kind: 'home', ready: true });
+      expect(tick(press(night, shown, 10, low), 10_000).onPier).toBe(false);
+    }
   });
 
   it('a press that began on Cast while the cat stood at the edge does not cast from the dock', () => {
