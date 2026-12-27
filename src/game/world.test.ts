@@ -764,7 +764,9 @@ describe('what the main button offers in each place', () => {
     const caughtAt = state.lastOutcome!.at;
     const shown = shownAction(state, now);
     expect(shown).toEqual({ kind: 'go', ready: false, to: 'bucket' });
-    expect(press(state, shown, now + 10, low).walk).toBeNull();
+    const after = press(state, shown, now + 10, low);
+    expect(after).toBe(state);
+    expect(after.walk).toBeNull();
     expect(shownAction(state, caughtAt + SIGN_SETTLE_MS - 1).ready).toBe(false);
 
     const later = shownAction(state, caughtAt + SIGN_SETTLE_MS);

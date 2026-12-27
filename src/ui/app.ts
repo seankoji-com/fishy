@@ -796,7 +796,14 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       setAttr('hint', hint, 'data-hint', showNotice ? 'notice' : current.id);
 
       // Once the fight is over, a press that is still down has done its work.
-      if (!fight) presses.clear();
+      if (!fight) {
+        presses.clear();
+        // A click that reeled has no release to come: stop counting it as down.
+        if (pressing.delete('click')) {
+          pressedAt = now;
+          showPressed();
+        }
+      }
 
       shown = rested(shownAction(state, now), now, pressedAt, pressing.size > 0);
       longRod = state.hasRod && state.spot !== 'ocean';

@@ -5114,6 +5114,26 @@ async function walkSigns(browser, url) {
     (await atBucket()) && seen.mode === 'go' && !seen.notReady,
     'a click with no press behind it stows, and leaves the sign usable',
   );
+  // Clicks with no press behind them can also reel a fish all the way in.
+  await p.walkTo('edge');
+  await p.rolls(...castDice([]));
+  await p.tap();
+  await p.until({ line: 'biting' });
+  await p.tap();
+  const click = () => page.locator('#action').evaluate((button) => button.click());
+  // Clicks only while there is a fish on: a last click afterwards would hide a stuck one.
+  await p.fight({
+    hold: click,
+    letGo: async () => {
+      if ((await p.look()).mode === 'reel') await click();
+    },
+  });
+  await p.play(700);
+  seen = await p.look();
+  check(
+    seen.mode === 'go' && seen.carrying === 'minnow' && !seen.notReady,
+    'a fish reeled in by clicks with no press leaves the sign usable',
+  );
   check(!errors.length, 'no errors under a busy finger');
   await context.close();
 }
