@@ -1606,7 +1606,6 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
   );
   check(seen.top === fightTop, 'the main button did not move during the fight');
   await p.shot('11-catch');
-  check(await page.locator('[data-layer="landing"]').isVisible(), 'water flies at the catch');
 
   // A tap straight after a catch is a late press on the reel: it does not walk.
   await p.tap();
@@ -1626,7 +1625,6 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
   await p.play(500);
   seen = await p.look();
   check(seen.walking && seen.x < edgeX, 'the left arrow button walks the cat towards the stall');
-  check(await page.locator('[data-layer="landing"]').isHidden(), 'the landing splash ends once');
   cat = await paws(p);
   check(
     seen.pose === 'caught' && cat.raisedArm === 1 && cat.left === 1 && cat.right === 0,
@@ -3656,10 +3654,6 @@ async function surpriseCatches(browser, url, viewport, calm = false) {
       await p.shot('pull');
     },
   });
-  check(
-    (await page.locator('[data-layer="landing"]').isVisible()) === !calm,
-    label + ' the landing spray respects reduced motion',
-  );
   await p.play(250);
   check(
     (await p.look()).carrying === 'seal' &&

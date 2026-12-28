@@ -48,7 +48,6 @@ import {
 import {
   BAIT_SPOT,
   HANDOVER_MS,
-  LIFT_MS,
   STOW_MS,
   catchLabel,
   type CustomerView,
@@ -124,7 +123,6 @@ export const SPOTS: Readonly<Record<SpotId, { x: number; y: number; rx: number; 
 
 /** Where a fish is landed: in the water just off the end of the dock. */
 const LANDING: Point = { x: DECK_END + 10, y: WATER_Y + 16 };
-const SPRAY = '<path d="M-9,-4 l-6,-9 M9,-4 l6,-9 M0,-6 v-10 M-17,0 l-8,-4 M17,0 l8,-4"/>';
 /** How far past its spot a fish is drawn when it is about to get away. */
 const RUN_OUT: Point = { x: 16, y: 6 };
 
@@ -662,7 +660,7 @@ function bobberInWater(view: SceneView): string {
       // Under the water the bobber is only a shape.
       `<g class="bob bob--under">${sketch(bobber(), { filter: '' })}</g>` +
       `<g class="ink" stroke-width="1.8"><path d="M-14,5 q14,7 28,0 M-22,7 q22,12 44,0"/></g>` +
-      `<g class="ink splash" stroke-width="1.8">${SPRAY}</g>` +
+      `<g class="ink splash" stroke-width="1.8"><path d="M-9,-4 l-6,-9 M9,-4 l6,-9 M0,-6 v-10 M-17,0 l-8,-4 M17,0 l8,-4"/></g>` +
       `</g>`
     );
   }
@@ -752,6 +750,8 @@ function effects(view: SceneView): string {
           : [name];
     return (
       bonus +
+      // Water flies where the fish came out.
+      `<g transform="translate(${LANDING.x} ${LANDING.y})"><g class="ink splash splash--once" stroke-width="1.8"><path d="M-9,-4 l-6,-9 M9,-4 l6,-9 M0,-6 v-10 M-17,0 l-8,-4 M17,0 l8,-4"/></g></g>` +
       `<g class="pop">` +
       lines
         .map((line, i) => shout(x, y + (i - lines.length + 1) * 22, line, COLOUR.yellow))
@@ -775,7 +775,7 @@ function fightParts(): string {
     `<g class="wash" transform="translate(3 2)"><circle data-fight="reel-wash" r="4" fill="${COLOUR.yellow}"/></g>` +
     `<g data-fight="water">` +
     `<g class="ink" stroke-width="1.8"><path d="M-13,5 q13,6 26,0"/></g>` +
-    `<g class="ink" data-fight="burst" stroke-width="1.8"><path d="M-20,8 q20,11 40,0"/>${SPRAY}</g>` +
+    `<g class="ink splash" data-fight="burst" stroke-width="1.8"><path d="M-20,8 q20,11 40,0"/><path d="M-9,-4 l-6,-9 M9,-4 l6,-9 M0,-6 v-10 M-17,0 l-8,-4 M17,0 l8,-4"/></g>` +
     `</g>` +
     `<text class="hand hand--halo" data-fight="shout" font-size="${LETTER_SIZE}" text-anchor="middle"></text>`
   );
@@ -889,7 +889,6 @@ export function createScene(svg: SVGSVGElement): Scene {
     `<g data-move="light">${lantern()}</g>` +
     `<g data-layer="tackle"></g>` +
     `<g data-layer="fight" display="none">${fightParts()}</g>` +
-    `<g data-layer="landing" class="ink" stroke-width="1.8" visibility="hidden">${SPRAY}</g>` +
     `<g data-layer="lightning"></g>` +
     `<g data-layer="cast" display="none">${castParts()}</g>` +
     `<g data-layer="bobber"></g>` +
@@ -994,7 +993,6 @@ export function createScene(svg: SVGSVGElement): Scene {
   const approachLayer = layers.get('approach');
   const driftLayer = layers.get('drift');
   const fightLayer = layers.get('fight');
-  const landing = layers.get('landing');
   const castLayer = layers.get('cast');
   const catLayer = layers.get('cat');
   const bucketLayer = layers.get('bucket');
@@ -1130,22 +1128,9 @@ export function createScene(svg: SVGSVGElement): Scene {
     }
     move(catLayer, 'transform', `translate(${x} ${DECK_Y + y})`);
     move(catLayer, 'data-x', String(x));
-    move(landing, 'visibility', view.lift && !calm ? 'visible' : 'hidden');
     if (view.lift && view.held && catLayer) {
       const paw = HELD[view.held];
       const p = calm ? 1 : view.liftProgress;
-      if (!calm) {
-        // The catch time gives each burst a slight tilt, stable across frames.
-        const tilt = 7 * Math.sin((now - p * LIFT_MS) / 100);
-        const spread = view.landingScale * (0.6 + p);
-        const height = view.landingScale * (0.6 + 0.7 * Math.sin(Math.PI * p));
-        move(
-          landing,
-          'transform',
-          `translate(${LANDING.x} ${LANDING.y}) rotate(${tilt}) scale(${spread} ${height})`,
-        );
-        move(landing, 'opacity', String(1 - p * p));
-      }
       const dx = (((LANDING.x - x) * view.facing) / CAT_SCALE - paw.x) * (1 - p);
       const dy =
         ((LANDING.y - DECK_Y - y) / CAT_SCALE - paw.y) * (1 - p) ** 2 - 23 * Math.sin(Math.PI * p);
@@ -1532,11 +1517,6 @@ export function createScene(svg: SVGSVGElement): Scene {
 
     move(parts.water, 'transform', `translate(${x} ${y})`);
     move(parts.burst, 'visibility', fight.pulling ? 'visible' : 'hidden');
-    if (fight.pulling) {
-      const step = Math.floor(now / AMBIENT_MS);
-      const scale = fight.spray * (calm ? 1 : 1 + Math.sin(step * 0.9) * 0.12);
-      move(parts.burst, 'transform', `scale(${scale})`);
-    }
     move(parts.shout, 'visibility', fight.cue ? 'visible' : 'hidden');
     if (parts.shout && parts.shout.textContent !== (fight.cue ?? ''))
       parts.shout.textContent = fight.cue ?? '';

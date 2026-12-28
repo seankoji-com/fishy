@@ -89,7 +89,6 @@ import {
   describeQueue,
   fightView,
   sceneView,
-  splashScale,
   visitorView,
   waterNews,
 } from './view';
@@ -574,7 +573,6 @@ describe('what the scene shows', () => {
     expect(fightView(waiting, 10)).toBeNull();
     expect(fightView(fight, HOOKED)).toEqual({
       cue: null,
-      spray: 0,
       distance: FIGHT_START,
       tension: 0,
       pulling: false,
@@ -597,7 +595,7 @@ describe('what the scene shows', () => {
       expect(fightView(loose, pull.from + 100, calm)?.cue).toBe('Wait…');
       expect(fightView(loose, pull.to, calm)?.cue).toBeNull();
       const tight = { ...held, phase: { ...fightingPhase(held), tension: 0.7 } };
-      expect(fightView(tight, HOOKED, calm)).toMatchObject({ cue: 'Let go!', spray: 0 });
+      expect(fightView(tight, HOOKED, calm)).toMatchObject({ cue: 'Let go!', pulling: false });
       expect(fightView(release(tight, HOOKED), HOOKED, calm)?.cue).toBe('Wait…');
     }
   });
@@ -612,16 +610,6 @@ describe('what the scene shows', () => {
     expect(reelEffect(warning, wait)).toBeNull();
     expect(reelEffect(wait, fightView(loose, pull.to))?.[2]).toBeGreaterThan(1);
     expect(reelEffect(warning, null)).toBeNull();
-  });
-
-  it('scales spray with size and speed and ends the landing burst with the lift', () => {
-    expect(splashScale(32, 8)).toBeGreaterThan(splashScale(5, 8));
-    expect(splashScale(150, 65)).toBeLessThanOrEqual(1.4);
-    const held = holdStart(fight, HOOKED);
-    const loose = release(held, pull.from);
-    expect(fightView(loose, pull.from)!.spray).toBeGreaterThan(fightView(held, pull.from)!.spray);
-    expect(sceneView(landed.state, caughtAt).landingScale).toBeGreaterThan(0);
-    expect(sceneView(landed.state, caughtAt + LIFT_MS).landingScale).toBe(0);
   });
 
   it('reduced motion: the fish and the meter move in steps, they do not glide', () => {

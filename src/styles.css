@@ -388,6 +388,22 @@ body[data-night='true'] :is([data-move='sun'], [data-gulls], [data-move^='cloud'
   }
 }
 
+/* The water where a fish has just come out: one burst, then gone. */
+.splash--once {
+  animation: burst 0.5s ease-out forwards;
+}
+
+@keyframes burst {
+  from {
+    transform: scale(0.5);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+
 /* Things that appear with a pop: an order bubble, a catch, its label. */
 .pop {
   transform-box: fill-box;
@@ -407,7 +423,7 @@ body[data-night='true'] :is([data-move='sun'], [data-gulls], [data-move^='cloud'
   }
 }
 
-/* Water thrown up by a bite or a tiddler. */
+/* Water thrown up by a bite or a pull. */
 .splash {
   transform-box: fill-box;
   transform-origin: 50% 100%;
