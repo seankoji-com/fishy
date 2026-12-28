@@ -604,6 +604,15 @@ describe('what the scene shows', () => {
     }
   });
 
+  it('plays the reel sound instead of the all-clear on an early re-press', () => {
+    const tight = { ...fight, phase: { ...fightingPhase(fight), holding: true, tension: 0.705 } };
+    const loose = release(tight, HOOKED);
+    const wait = fightView(loose, HOOKED + 50);
+    expect(wait?.cue).toBe('Wait…');
+    const pressed = holdStart(loose, HOOKED + 50);
+    expect(reelEffect(wait, fightView(pressed, HOOKED + 50))).toEqual([[196, 262], 0.07]);
+  });
+
   it('sounds the warning and recovery once each and stays quiet when a fight ends', () => {
     const held = holdStart(fight, HOOKED);
     const loose = release(held, pull.from + 100);

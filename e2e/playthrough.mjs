@@ -1568,6 +1568,14 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
       const released = await p.look();
       if (!released.pull) return;
       check(
+        await page.locator('.action__pause').evaluate((bars) => {
+          const icon = bars.getBoundingClientRect();
+          const button = bars.parentElement.getBoundingClientRect();
+          return Math.abs(icon.top + icon.height / 2 - button.top - button.height / 2) < 2;
+        }),
+        'the pause bars sit beside Wait at the middle of the button',
+      );
+      check(
         (await page.locator('[data-fight="shout"]').textContent()) === 'Wait…' &&
           released.label === 'Wait…' &&
           released.alert === 'Pulling! Wait…' &&

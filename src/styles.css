@@ -833,6 +833,7 @@ button:focus-visible,
 
 /* Hold to reel: a mint lozenge with a heavy outline. */
 .action[data-mode='reel'] {
+  flex-direction: row;
   --shape: 34px 14px 34px 14px;
   --wash: var(--mint);
 }

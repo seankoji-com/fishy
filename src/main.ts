@@ -402,8 +402,8 @@ function speak(hint: Hint): void {
       // The miss has been said. A cast straight after it is only a new wait.
       parts.push(hintFor({ ...state, lastOutcome: null }, clock.now(), touch.matches).text);
     } else if ((spoken.id === 'pull' || spoken.id === 'tight') && hint.id === 'fight') {
-      // The pull is over. One word, not the whole lesson again.
-      parts.push('Calm. Reel!');
+      // A player who pressed again during Wait is already reeling.
+      if (state.phase.kind === 'fighting' && !state.phase.holding) parts.push('Calm. Reel!');
     } else if (hint.id === 'carry' && spoken.id === 'caught') {
       // "Take it to the bucket" has been said with the catch.
     } else if (hint.id === 'caught') {
