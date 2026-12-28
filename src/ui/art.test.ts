@@ -11,6 +11,7 @@ import {
   cast,
   holdStart,
   hook,
+  release,
   serve,
   stow,
   tick,
@@ -63,6 +64,7 @@ import {
   fishPoint,
   sceneScale,
 } from './scene';
+import { reelEffect } from './sound';
 import {
   BAIT_SPOT,
   BLINK_EVERY_MS,
@@ -570,6 +572,7 @@ describe('what the scene shows', () => {
     expect(fightView(start, 0)).toBeNull();
     expect(fightView(waiting, 10)).toBeNull();
     expect(fightView(fight, HOOKED)).toEqual({
+      cue: null,
       distance: FIGHT_START,
       tension: 0,
       pulling: false,
@@ -581,6 +584,54 @@ describe('what the scene shows', () => {
     expect(later?.distance).toBeLessThan(FIGHT_START);
     expect(later?.tension).toBeGreaterThan(0);
     expect(fightView(held, pull.from + 10)?.pulling).toBe(true);
+  });
+
+  it('shows exactly when to release, wait and reel again, including in reduced motion', () => {
+    const held = holdStart(fight, HOOKED);
+    const loose = release(held, pull.from + 100);
+    for (const calm of [false, true]) {
+      expect(fightView(held, pull.from - 1, calm)?.cue).toBeNull();
+      expect(fightView(held, pull.from, calm)?.cue).toBe('Let go!');
+      expect(fightView(loose, pull.from + 100, calm)?.cue).toBe('Wait…');
+      expect(fightView(loose, pull.to, calm)?.cue).toBeNull();
+      const tight = { ...held, phase: { ...fightingPhase(held), tension: 0.7 } };
+      expect(fightView(tight, HOOKED, calm)).toMatchObject({ cue: 'Let go!', pulling: false });
+      const easing = release(tight, HOOKED);
+      expect(fightView(easing, HOOKED + 250, calm)?.cue).toBe('Wait…');
+      expect(fightView(easing, HOOKED + 300, calm)?.cue).toBeNull();
+      const early = { ...held, phase: { ...fightingPhase(held), tension: 0.6 } };
+      expect(fightView(release(early, HOOKED), HOOKED, calm)?.cue).toBeNull();
+    }
+  });
+
+  it('plays the reel sound instead of the all-clear on an early re-press', () => {
+    const tight = { ...fight, phase: { ...fightingPhase(fight), holding: true, tension: 0.705 } };
+    const loose = release(tight, HOOKED);
+    const wait = fightView(loose, HOOKED + 50);
+    expect(wait?.cue).toBe('Wait…');
+    const pressed = holdStart(loose, HOOKED + 50);
+    expect(reelEffect(wait, fightView(pressed, HOOKED + 50))).toEqual([[196, 262], 0.07]);
+  });
+
+  it('gives the all-clear to a player who held right through a pull', () => {
+    const held = holdStart(fight, pull.to - 100);
+    const warning = fightView(held, pull.to - 1);
+    const after = fightView(held, pull.to);
+    expect(warning).toMatchObject({ cue: 'Let go!', holding: true });
+    expect(after).toMatchObject({ cue: null, holding: true });
+    expect(reelEffect(warning, after)?.[2]).toBeGreaterThan(1);
+  });
+
+  it('sounds the warning and recovery once each and stays quiet when a fight ends', () => {
+    const held = holdStart(fight, HOOKED);
+    const loose = release(held, pull.from + 100);
+    const warning = fightView(held, pull.from);
+    const wait = fightView(loose, pull.from + 100);
+    expect(reelEffect(fightView(held, pull.from - 1), warning)?.[2]).toBeLessThan(1);
+    expect(reelEffect(warning, fightView(held, pull.from + 50))).toBeNull();
+    expect(reelEffect(warning, wait)).toBeNull();
+    expect(reelEffect(wait, fightView(loose, pull.to))?.[2]).toBeGreaterThan(1);
+    expect(reelEffect(warning, null)).toBeNull();
   });
 
   it('reduced motion: the fish and the meter move in steps, they do not glide', () => {

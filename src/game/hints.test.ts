@@ -67,8 +67,10 @@ describe('hints', () => {
       text: 'Hold to reel. Let go when it pulls!',
     });
     expect(hintFor(fight, biteAt + 200)).toBe(FIRST_FIGHT);
-    expect(hintFor(fight, pull.from)).toEqual({ id: 'pull', text: "It's pulling! Let go!" });
-    expect(hintFor(fight, pull.to - 1)).toBe(PULLING);
+    const held = holdStart(fight, pull.from - 100);
+    expect(hintFor(held, pull.from)).toEqual({ id: 'pull', text: "It's pulling! Let go!" });
+    expect(hintFor(held, pull.to - 1)).toBe(PULLING);
+    expect(hintFor(fight, pull.from)).toEqual({ id: 'pull', text: "It's pulling! Wait…" });
     expect(hintFor(fight, pull.to)).toBe(FIRST_FIGHT);
     const landed = fightWell(fight, biteAt + 100);
     expect(hintFor(landed.state, landed.now).text).toContain('giant candy cane');
@@ -121,7 +123,7 @@ describe('hints', () => {
     const pull = fightingPhase(fight).pulls[0] ?? { from: 0, to: 0 };
     expect(hintFor(fight, biteAt + 150)).toBe(FIGHT_ON);
     expect(FIGHT_ON.text).toBe('Hold to reel!');
-    expect(hintFor(fight, pull.from + 10)).toBe(PULLING);
+    expect(hintFor(holdStart(fight, pull.from), pull.from + 10)).toBe(PULLING);
   });
 
   it('says "New best!" for a fish that beats the record', () => {

@@ -1559,9 +1559,30 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
           (await p.count('[data-part="eyes-shut"]')) === 1,
         'pull: the cat strains, rod arm out, one paw on the chest',
       );
-      await letteringIsReadable(page, 'pulling', ['Pulling!', 'near']);
-      await wordsOnWaterHaveHalo(page, 'pulling', ['Pulling!', 'near']);
+      await letteringIsReadable(page, 'pulling', ['Let go!', 'near']);
+      await wordsOnWaterHaveHalo(page, 'pulling', ['Let go!', 'near']);
       await p.shot('10-fight-pulling');
+    },
+    async letGo() {
+      await p.up();
+      const released = await p.look();
+      if (!released.pull) return;
+      check(
+        await page.locator('.action__pause').evaluate((bars) => {
+          const icon = bars.getBoundingClientRect();
+          const button = bars.parentElement.getBoundingClientRect();
+          return Math.abs(icon.top + icon.height / 2 - button.top - button.height / 2) < 2;
+        }),
+        'the pause bars sit beside Wait at the middle of the button',
+      );
+      check(
+        (await page.locator('[data-fight="shout"]').textContent()) === 'Wait…' &&
+          released.label === 'Wait…' &&
+          released.alert === 'Pulling! Wait…' &&
+          (await page.locator('.action__pause').isVisible()) &&
+          released.hint === "It's pulling! Wait…",
+        'letting go changes the water, button and hint to Wait',
+      );
     },
   });
   seen = await p.look();
@@ -2815,7 +2836,7 @@ async function phoneOnItsSide(browser, url) {
   await p.catchFish({
     keep: true,
     async onPull() {
-      await letteringIsReadable(page, 'phone on its side, pulling', ['Pulling!', 'near'], 14);
+      await letteringIsReadable(page, 'phone on its side, pulling', ['Let go!', 'near'], 14);
       await p.shot('2-fight-pulling');
     },
   });
@@ -3271,6 +3292,7 @@ async function extras(browser, url) {
   );
   check(
     (await animationOf('#action')) === 'none' &&
+      (await calmPage.locator('[data-fight="shout"]').textContent()) === 'Let go!' &&
       (await calmPage.locator('#hint').textContent()) === "It's pulling! Let go!",
     'reduced motion: a pull shows on the button and the hint, and nothing shakes',
   );
@@ -3372,6 +3394,7 @@ async function tightLineAndQueue(browser, url) {
   await p.shot('tight-line');
   check(
     !tight.pull &&
+      (await page.locator('[data-fight="shout"]').textContent()) === 'Let go!' &&
       tight.tension >= 0.7 &&
       tight.alert === 'Line tight! Let go!' &&
       tight.hint === tight.alert,
@@ -3379,8 +3402,38 @@ async function tightLineAndQueue(browser, url) {
   );
   await p.up();
   await p.play(15);
+  check((await p.look()).alert === 'Line tight! Wait…', 'a tight release waits for slack');
+  await p.down();
+  const early = await p.look();
+  check(
+    early.held && early.alert === '' && !early.status.includes('Calm'),
+    'pressing again before the line eases is not told all is calm',
+  );
+  await p.up();
+  await p.play(1100);
   check((await p.look()).alert === '', 'the tension alert clears after easing off');
   check(errors.length === 0, 'no errors during handover or tension warning');
+  await context.close();
+}
+
+async function heldThroughAPull(browser, url) {
+  const { page, context, errors } = await openHandDriven(browser, url, { viewport: TABLET });
+  const p = player(page, 'held through a pull');
+  await p.walkTo('edge');
+  await p.tap();
+  await p.until({ line: 'biting' });
+  await p.tap();
+  await p.play(400);
+  await p.down();
+  await p.until({ pull: true });
+  await p.until({ pull: false });
+  const calm = await p.look();
+  check(
+    calm.held && calm.mode === 'reel' && calm.alert === '' && calm.status.includes('Calm. Reel!'),
+    'a player who holds right through a pull hears that it is over',
+  );
+  await p.up();
+  check(errors.length === 0, 'no errors when holding through a pull');
   await context.close();
 }
 
@@ -6349,6 +6402,7 @@ try {
   await farmAndCasting(browser, url);
   await paidGarden(browser, url);
   await tightLineAndQueue(browser, url);
+  await heldThroughAPull(browser, url);
   // The two purchase routes: by mouse on the desktop, by finger on the tablet.
   await stallFirst(browser, url, DESKTOP, 'desktop', {}, 'mouse');
   await rodFirst(browser, url, DESKTOP, 'desktop', {}, 'mouse');

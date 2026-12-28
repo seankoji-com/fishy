@@ -833,6 +833,7 @@ button:focus-visible,
 
 /* Hold to reel: a mint lozenge with a heavy outline. */
 .action[data-mode='reel'] {
+  flex-direction: row;
   --shape: 34px 14px 34px 14px;
   --wash: var(--mint);
 }
@@ -850,10 +851,21 @@ button:focus-visible,
   transform: translate(1px, 0);
 }
 
-/* The fish is pulling: the button turns pink and shakes. Time to let go. */
-.action[data-mode='reel'][data-pull='true'] {
+/* Keep the warning pink until it is safe. The tug stops as soon as the paw lifts. */
+.action[data-mode='reel'][data-warning='true'] {
   --wash: var(--pink);
+}
+
+.action[data-warning='true'][data-held='true'] {
   animation: tug 0.09s linear infinite alternate;
+}
+
+.action__pause {
+  display: inline-block;
+  width: 0.48em;
+  height: 0.7em;
+  margin-right: 0.35em;
+  border-inline: 0.16em solid var(--ink);
 }
 
 @keyframes tug {

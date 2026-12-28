@@ -8,7 +8,7 @@ import { petNames, DAY_MS, sideDish, crops, capacity } from './game/farm';
 import { CUSTOMER_NAMES } from './ui/art';
 
 import { createGameClock } from './game/clock';
-import { hintFor, NIGHT_HINT, type Hint } from './game/hints';
+import { allClear, hintFor, NIGHT_HINT, type Hint } from './game/hints';
 import {
   PLACE_X,
   takesSide,
@@ -370,7 +370,8 @@ function render(): void {
     news.push(water.text);
   }
   const hint = hintFor(state, now, touch.matches);
-  app.update(state, now, hint, notice?.text ?? null);
+  const fight = app.update(state, now, hint, notice?.text ?? null);
+  sound.reel(fight);
   speak(hint);
 }
 
@@ -378,7 +379,8 @@ function render(): void {
 function urgentNews(hint: Hint): string {
   if (state.phase.kind === 'biting')
     return state.phase.pet ? petNames[state.phase.pet] + '! Hook it!' : 'A bite! Hook it!';
-  if (hint.id === 'pull') return 'Pulling! Let go!';
+  if (hint.id === 'pull' && state.phase.kind === 'fighting')
+    return state.phase.holding ? 'Pulling! Let go!' : 'Pulling! Wait…';
   if (hint.id === 'tight') return hint.text;
   return '';
 }
@@ -401,7 +403,8 @@ function speak(hint: Hint): void {
       parts.push(hintFor({ ...state, lastOutcome: null }, clock.now(), touch.matches).text);
     } else if ((spoken.id === 'pull' || spoken.id === 'tight') && hint.id === 'fight') {
       // The pull is over. One word, not the whole lesson again.
-      parts.push('Calm. Reel!');
+      if (state.phase.kind === 'fighting' && allClear(spoken.text, state.phase.holding))
+        parts.push('Calm. Reel!');
     } else if (hint.id === 'carry' && spoken.id === 'caught') {
       // "Take it to the bucket" has been said with the catch.
     } else if (hint.id === 'caught') {

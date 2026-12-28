@@ -777,7 +777,7 @@ function fightParts(): string {
     `<g class="ink" stroke-width="1.8"><path d="M-13,5 q13,6 26,0"/></g>` +
     `<g class="ink splash" data-fight="burst" stroke-width="1.8"><path d="M-20,8 q20,11 40,0"/><path d="M-9,-4 l-6,-9 M9,-4 l6,-9 M0,-6 v-10 M-17,0 l-8,-4 M17,0 l8,-4"/></g>` +
     `</g>` +
-    `<text class="hand hand--halo" data-fight="shout" font-size="${LETTER_SIZE}" text-anchor="middle">Pulling!</text>`
+    `<text class="hand hand--halo" data-fight="shout" font-size="${LETTER_SIZE}" text-anchor="middle"></text>`
   );
 }
 
@@ -1517,7 +1517,9 @@ export function createScene(svg: SVGSVGElement): Scene {
 
     move(parts.water, 'transform', `translate(${x} ${y})`);
     move(parts.burst, 'visibility', fight.pulling ? 'visible' : 'hidden');
-    move(parts.shout, 'visibility', fight.pulling ? 'visible' : 'hidden');
+    move(parts.shout, 'visibility', fight.cue ? 'visible' : 'hidden');
+    if (parts.shout && parts.shout.textContent !== (fight.cue ?? ''))
+      parts.shout.textContent = fight.cue ?? '';
     // Keep the word on the paper, clear of the cat and the right-hand edge.
     move(parts.shout, 'x', String(Math.min(Math.max(x, DECK_END + 44), SCENE.width - 42)));
     move(parts.shout, 'y', String(y - 24));

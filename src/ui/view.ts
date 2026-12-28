@@ -3,7 +3,7 @@ import type { Pet } from '../game/farm';
  * What the screen should show for a given state and time. Pure, so the
  * pose rules can be tested without a browser.
  */
-import { THING_NAME } from '../game/hints';
+import { THING_NAME, lineTight } from '../game/hints';
 import { reef } from '../game/reef';
 import type {
   Basket,
@@ -215,7 +215,7 @@ export function crowdView(state: GameState, now: number): CustomerView[] {
   return views;
 }
 
-export function sceneView(state: GameState, now: number): SceneView {
+export function sceneView(state: GameState, now: number, fight = fightView(state, now)): SceneView {
   const phase = state.phase;
   const last = state.lastOutcome;
   const idle = phase.kind === 'idle';
@@ -254,7 +254,7 @@ export function sceneView(state: GameState, now: number): SceneView {
     pose = 'alert';
     line = 'biting';
   } else if (phase.kind === 'fighting') {
-    pose = fightAt(phase, now).pulling ? 'strain' : 'fight';
+    pose = fight?.pulling ? 'strain' : 'fight';
     line = 'fighting';
   } else if (carrying) {
     pose = 'caught';
@@ -346,6 +346,7 @@ const CALM_DISTANCE_STEPS = 8;
 
 /** The moving parts of a fight, read once a frame. */
 export interface FightView {
+  readonly cue: 'Let go!' | 'Wait…' | null;
   /** How far out the fish is: `FIGHT_START` at the hook, 0 at the dock. */
   readonly distance: number;
   /** How loaded the line is, 0 to 1. */
@@ -369,7 +370,15 @@ export function fightView(state: GameState, now: number, calm = false): FightVie
   const tension = calm
     ? Math.floor(reading.tension * CALM_TENSION_STEPS) / CALM_TENSION_STEPS
     : reading.tension;
-  return { distance, tension, pulling: reading.pulling, holding: phase.holding };
+  const { holding } = phase;
+  const warning = reading.pulling || lineTight(phase, reading.tension);
+  return {
+    distance,
+    tension,
+    pulling: reading.pulling,
+    holding,
+    cue: warning ? (holding ? 'Let go!' : 'Wait…') : null,
+  };
 }
 
 function smooth(t: number): number {

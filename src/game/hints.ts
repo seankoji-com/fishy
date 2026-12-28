@@ -15,6 +15,7 @@ import {
   standingAt,
   timeLeft,
   visitorAt,
+  type FightingPhase,
   type GameState,
   type MissReason,
   type Outcome,
@@ -51,6 +52,18 @@ export interface Hint {
 export const MISS_NOTICE_MS = 2500;
 /** Give the same warning as the pink zone of the tension meter. */
 export const TENSION_WARNING = 0.7;
+/** After a tight release, give the player slack before asking them to reel again. */
+export function lineTight(phase: FightingPhase, tension: number): boolean {
+  const easing = !phase.holding && phase.tension >= TENSION_WARNING;
+  return tension >= (easing ? 0.35 : TENSION_WARNING);
+}
+/**
+ * Whether the end of a warning is news. Pressing again during "Wait…" clears
+ * the words before the line has eased, so that press is not told all is calm.
+ */
+export function allClear(warning: string, holding: boolean): boolean {
+  return !(holding && warning.endsWith('Wait…'));
+}
 /** How long "Got one!" leads the hint after a catch. */
 export const CATCH_NOTICE_MS = 2600;
 
@@ -102,8 +115,9 @@ export function hintFor(state: GameState, now: number, touch = false): Hint {
 
   if (phase.kind === 'fighting') {
     const fight = fightAt(phase, now);
-    if (fight.pulling) return PULLING;
-    if (fight.tension >= TENSION_WARNING) return { id: 'tight', text: 'Line tight! Let go!' };
+    if (fight.pulling) return phase.holding ? PULLING : { id: 'pull', text: "It's pulling! Wait…" };
+    if (lineTight(phase, fight.tension))
+      return { id: 'tight', text: phase.holding ? 'Line tight! Let go!' : 'Line tight! Wait…' };
     if (phase.pet) return { id: 'fight', text: `${petNames[phase.pet]}! Hold to reel.` };
     return beginner ? FIRST_FIGHT : FIGHT_ON;
   }
