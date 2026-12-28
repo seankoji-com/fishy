@@ -1,3 +1,4 @@
+import { allClear } from '../game/hints';
 import { dipAt, type GameState } from '../game/rules';
 import type { FightView } from './view';
 
@@ -32,8 +33,8 @@ export function reelEffect(
   if (!fight) return null;
   if (fight.cue === 'Let go!' && before?.cue !== fight.cue)
     return [[590 + 220 * fight.tension + (fight.pulling ? 45 : 0)], 0.13, 0.5];
-  // Pressing again during Wait can clear the cue without the line easing.
-  if (!fight.cue && before?.cue && !fight.holding) return [[330 + 40 * fight.tension], 0.08, 1.6];
+  if (!fight.cue && before?.cue && allClear(before.cue, fight.holding))
+    return [[330 + 40 * fight.tension], 0.08, 1.6];
   if (!fight.cue && fight.holding && !before?.holding) return [[196, 262], 0.07];
   return null;
 }

@@ -57,6 +57,13 @@ export function lineTight(phase: FightingPhase, tension: number): boolean {
   const easing = !phase.holding && phase.tension >= TENSION_WARNING;
   return tension >= (easing ? 0.35 : TENSION_WARNING);
 }
+/**
+ * Whether the end of a warning is news. Pressing again during "Wait…" clears
+ * the words before the line has eased, so that press is not told all is calm.
+ */
+export function allClear(warning: string, holding: boolean): boolean {
+  return !(holding && warning.endsWith('Wait…'));
+}
 /** How long "Got one!" leads the hint after a catch. */
 export const CATCH_NOTICE_MS = 2600;
 

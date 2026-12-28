@@ -613,6 +613,15 @@ describe('what the scene shows', () => {
     expect(reelEffect(wait, fightView(pressed, HOOKED + 50))).toEqual([[196, 262], 0.07]);
   });
 
+  it('gives the all-clear to a player who held right through a pull', () => {
+    const held = holdStart(fight, pull.to - 100);
+    const warning = fightView(held, pull.to - 1);
+    const after = fightView(held, pull.to);
+    expect(warning).toMatchObject({ cue: 'Let go!', holding: true });
+    expect(after).toMatchObject({ cue: null, holding: true });
+    expect(reelEffect(warning, after)?.[2]).toBeGreaterThan(1);
+  });
+
   it('sounds the warning and recovery once each and stays quiet when a fight ends', () => {
     const held = holdStart(fight, HOOKED);
     const loose = release(held, pull.from + 100);
