@@ -1570,6 +1570,8 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
       check(
         (await page.locator('[data-fight="shout"]').textContent()) === 'Wait…' &&
           released.label === 'Wait…' &&
+          released.alert === 'Pulling! Wait…' &&
+          (await page.locator('.action__pause').isVisible()) &&
           released.hint === "It's pulling! Wait…",
         'letting go changes the water, button and hint to Wait',
       );
@@ -3392,6 +3394,8 @@ async function tightLineAndQueue(browser, url) {
   );
   await p.up();
   await p.play(15);
+  check((await p.look()).alert === 'Line tight! Wait…', 'a tight release waits for slack');
+  await p.play(1100);
   check((await p.look()).alert === '', 'the tension alert clears after easing off');
   check(errors.length === 0, 'no errors during handover or tension warning');
   await context.close();

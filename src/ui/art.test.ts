@@ -596,7 +596,11 @@ describe('what the scene shows', () => {
       expect(fightView(loose, pull.to, calm)?.cue).toBeNull();
       const tight = { ...held, phase: { ...fightingPhase(held), tension: 0.7 } };
       expect(fightView(tight, HOOKED, calm)).toMatchObject({ cue: 'Let go!', pulling: false });
-      expect(fightView(release(tight, HOOKED), HOOKED, calm)?.cue).toBe('Wait…');
+      const easing = release(tight, HOOKED);
+      expect(fightView(easing, HOOKED + 250, calm)?.cue).toBe('Wait…');
+      expect(fightView(easing, HOOKED + 300, calm)?.cue).toBeNull();
+      const early = { ...held, phase: { ...fightingPhase(held), tension: 0.6 } };
+      expect(fightView(release(early, HOOKED), HOOKED, calm)?.cue).toBeNull();
     }
   });
 

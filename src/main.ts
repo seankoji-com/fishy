@@ -380,7 +380,7 @@ function urgentNews(hint: Hint): string {
   if (state.phase.kind === 'biting')
     return state.phase.pet ? petNames[state.phase.pet] + '! Hook it!' : 'A bite! Hook it!';
   if (hint.id === 'pull' && state.phase.kind === 'fighting')
-    return state.phase.holding ? 'Pulling! Let go!' : 'Wait…';
+    return state.phase.holding ? 'Pulling! Let go!' : 'Pulling! Wait…';
   if (hint.id === 'tight') return hint.text;
   return '';
 }

@@ -838,6 +838,10 @@ export function createApp(root: Document, handlers: AppHandlers): App {
         );
       setAttr('action', action, 'data-mode', shown.kind);
       const label = fight?.cue ?? (aim ? `${aim} · release` : actionLabel(shown));
+      const pause =
+        fight?.cue && !fight.holding
+          ? '<span class="action__pause" aria-hidden="true"></span>'
+          : '';
       // A walk also shows which way, for a player who cannot read the words yet.
       let way: -1 | 1 | 0 = 0;
       if (shown.kind === 'home') way = -1;
@@ -847,7 +851,7 @@ export function createApp(root: Document, handlers: AppHandlers): App {
         action,
         way
           ? `<span class="action__way" data-way="${way}">${way < 0 ? wayLeft : wayRight}</span>${label}`
-          : label,
+          : pause + label,
       );
       setDisabled('action', action, !shown.ready);
       setAttr('action', action, 'aria-description', shown.kind === 'home' ? NIGHT_HINT : '');

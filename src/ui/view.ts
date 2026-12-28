@@ -3,7 +3,7 @@ import type { Pet } from '../game/farm';
  * What the screen should show for a given state and time. Pure, so the
  * pose rules can be tested without a browser.
  */
-import { TENSION_WARNING, THING_NAME } from '../game/hints';
+import { THING_NAME, lineTight } from '../game/hints';
 import { reef } from '../game/reef';
 import type {
   Basket,
@@ -371,7 +371,7 @@ export function fightView(state: GameState, now: number, calm = false): FightVie
     ? Math.floor(reading.tension * CALM_TENSION_STEPS) / CALM_TENSION_STEPS
     : reading.tension;
   const { holding } = phase;
-  const warning = reading.pulling || reading.tension >= TENSION_WARNING;
+  const warning = reading.pulling || lineTight(phase, reading.tension);
   return {
     distance,
     tension,

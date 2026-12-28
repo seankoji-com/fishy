@@ -859,6 +859,14 @@ button:focus-visible,
   animation: tug 0.09s linear infinite alternate;
 }
 
+.action__pause {
+  display: inline-block;
+  width: 0.48em;
+  height: 0.7em;
+  margin-right: 0.35em;
+  border-inline: 0.16em solid var(--ink);
+}
+
 @keyframes tug {
   from {
     translate: -2px 0;
