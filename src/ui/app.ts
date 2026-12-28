@@ -47,6 +47,7 @@ import {
   sceneView,
   visitorView,
   type CustomerView,
+  type FightView,
   type SceneView,
   type VisitorView,
 } from './view';
@@ -78,7 +79,7 @@ export interface AppHandlers {
 
 export interface App {
   /** `notice` is a short message that replaces the hint while it is set. */
-  update(state: GameState, now: number, hint: Hint, notice: string | null): void;
+  update(state: GameState, now: number, hint: Hint, notice: string | null): FightView | null;
   /** End every press and every held arrow, for when the page loses the player. */
   letGo(): void;
   /** Show "+6" by the purse. */
@@ -772,8 +773,8 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       setText('coins-unit', coinsUnit, state.coins === 1 ? 'coin' : 'coins');
 
       const calm = reducedMotion.matches;
-      const view = sceneView(state, now);
       const fight = fightView(state, now, calm);
+      const view = sceneView(state, now, fight);
       const visitor = visitorView(state, now, calm);
       scene.update(view);
       const daylight = timeLeft(state, now);
@@ -836,14 +837,7 @@ export function createApp(root: Document, handlers: AppHandlers): App {
           Math.min(100, ((now - charging) * 100) / FAR_CAST_MS) + '%',
         );
       setAttr('action', action, 'data-mode', shown.kind);
-      const label =
-        fight && (fight.pulling || current.id === 'tight')
-          ? fight.holding
-            ? 'Let go!'
-            : 'Wait…'
-          : aim
-            ? `${aim} · release`
-            : actionLabel(shown);
+      const label = fight?.cue ?? (aim ? `${aim} · release` : actionLabel(shown));
       // A walk also shows which way, for a player who cannot read the words yet.
       let way: -1 | 1 | 0 = 0;
       if (shown.kind === 'home') way = -1;
@@ -859,6 +853,7 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       setAttr('action', action, 'aria-description', shown.kind === 'home' ? NIGHT_HINT : '');
       setAttr('action', action, 'data-held', String(fight?.holding ?? false));
       setAttr('action', action, 'data-pull', String(fight?.pulling ?? false));
+      setAttr('action', action, 'data-warning', String(!!fight?.cue));
 
       // The arrows. The line keeps the cat at the edge while it is out.
       const busy = state.phase.kind !== 'idle';
@@ -944,6 +939,7 @@ export function createApp(root: Document, handlers: AppHandlers): App {
                   : 'Deep spot: Buttonfish',
         );
       }
+      return fight;
     },
 
     letGo() {

@@ -1,4 +1,5 @@
 import { dipAt, type GameState } from '../game/rules';
+import type { FightView } from './view';
 
 // Eight bars in C. Zero leaves a rest for the offbeat chords.
 const melody = [
@@ -22,6 +23,19 @@ const chords = [
   [48, 64, 67],
 ] as const;
 const hz = (key: number) => 440 * 2 ** ((key - 69) / 12);
+
+/** Sound the change once, even when a pull runs straight into a tight line. */
+export function reelEffect(
+  before: FightView | null,
+  fight: FightView | null,
+): [notes: number[], length: number, bend?: number] | null {
+  if (!fight) return null;
+  if (fight.cue === 'Let go!' && before?.cue !== fight.cue)
+    return [[590 + 220 * fight.tension + 60 * fight.spray], 0.13, 0.5];
+  if (!fight.cue && before?.cue) return [[330 + 40 * fight.tension], 0.08, 1.6];
+  if (!fight.cue && fight.holding && !before?.holding) return [[196, 262], 0.07];
+  return null;
+}
 
 export function createSound(effects: HTMLButtonElement, music: HTMLButtonElement) {
   let ctx: AudioContext | undefined;
@@ -110,6 +124,12 @@ export function createSound(effects: HTMLButtonElement, music: HTMLButtonElement
       note('sine', f, at + i * length * 0.6, length, 0.07, f * bend, effects),
     );
   }
+  let previous: FightView | null = null;
+  function reel(fight: FightView | null) {
+    const cue = reelEffect(previous, fight);
+    previous = fight;
+    if (cue) effect(...cue);
+  }
   /** A hen's "bok-bok": two short reedy notes, a little different each time. */
   function cluck() {
     if (!ctx || muted || !active(effects) || ctx.state !== 'running') return;
@@ -171,13 +191,7 @@ export function createSound(effects: HTMLButtonElement, music: HTMLButtonElement
     else if (next.phase.kind !== prev.phase.kind) {
       if (next.phase.kind === 'waiting') effect([392, 262], 0.15, 1.8);
       if (next.phase.kind === 'fighting') effect([659, 988]);
-    } else if (
-      next.phase.kind === 'fighting' &&
-      prev.phase.kind === 'fighting' &&
-      next.phase.holding &&
-      !prev.phase.holding
-    )
-      effect([196, 262], 0.07);
+    }
   }
-  return { frame, change, pause, cluck };
+  return { frame, change, pause, cluck, reel };
 }

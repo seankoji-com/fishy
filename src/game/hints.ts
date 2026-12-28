@@ -102,8 +102,9 @@ export function hintFor(state: GameState, now: number, touch = false): Hint {
 
   if (phase.kind === 'fighting') {
     const fight = fightAt(phase, now);
-    if (fight.pulling) return PULLING;
-    if (fight.tension >= TENSION_WARNING) return { id: 'tight', text: 'Line tight! Let go!' };
+    if (fight.pulling) return phase.holding ? PULLING : { id: 'pull', text: "It's pulling! Wait…" };
+    if (fight.tension >= TENSION_WARNING)
+      return { id: 'tight', text: phase.holding ? 'Line tight! Let go!' : 'Line tight! Wait…' };
     if (phase.pet) return { id: 'fight', text: `${petNames[phase.pet]}! Hold to reel.` };
     return beginner ? FIRST_FIGHT : FIGHT_ON;
   }

@@ -370,7 +370,8 @@ function render(): void {
     news.push(water.text);
   }
   const hint = hintFor(state, now, touch.matches);
-  app.update(state, now, hint, notice?.text ?? null);
+  const fight = app.update(state, now, hint, notice?.text ?? null);
+  sound.reel(fight);
   speak(hint);
 }
 
@@ -378,7 +379,8 @@ function render(): void {
 function urgentNews(hint: Hint): string {
   if (state.phase.kind === 'biting')
     return state.phase.pet ? petNames[state.phase.pet] + '! Hook it!' : 'A bite! Hook it!';
-  if (hint.id === 'pull') return 'Pulling! Let go!';
+  if (hint.id === 'pull' && state.phase.kind === 'fighting')
+    return state.phase.holding ? 'Pulling! Let go!' : 'Wait…';
   if (hint.id === 'tight') return hint.text;
   return '';
 }

@@ -1559,9 +1559,20 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
           (await p.count('[data-part="eyes-shut"]')) === 1,
         'pull: the cat strains, rod arm out, one paw on the chest',
       );
-      await letteringIsReadable(page, 'pulling', ['Pulling!', 'near']);
-      await wordsOnWaterHaveHalo(page, 'pulling', ['Pulling!', 'near']);
+      await letteringIsReadable(page, 'pulling', ['Let go!', 'near']);
+      await wordsOnWaterHaveHalo(page, 'pulling', ['Let go!', 'near']);
       await p.shot('10-fight-pulling');
+    },
+    async letGo() {
+      await p.up();
+      const released = await p.look();
+      if (!released.pull) return;
+      check(
+        (await page.locator('[data-fight="shout"]').textContent()) === 'Wait…' &&
+          released.label === 'Wait…' &&
+          released.hint === "It's pulling! Wait…",
+        'letting go changes the water, button and hint to Wait',
+      );
     },
   });
   seen = await p.look();
@@ -1595,6 +1606,7 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
   );
   check(seen.top === fightTop, 'the main button did not move during the fight');
   await p.shot('11-catch');
+  check(await page.locator('[data-layer="landing"]').isVisible(), 'water flies at the catch');
 
   // A tap straight after a catch is a late press on the reel: it does not walk.
   await p.tap();
@@ -1614,6 +1626,7 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
   await p.play(500);
   seen = await p.look();
   check(seen.walking && seen.x < edgeX, 'the left arrow button walks the cat towards the stall');
+  check(await page.locator('[data-layer="landing"]').isHidden(), 'the landing splash ends once');
   cat = await paws(p);
   check(
     seen.pose === 'caught' && cat.raisedArm === 1 && cat.left === 1 && cat.right === 0,
@@ -2815,7 +2828,7 @@ async function phoneOnItsSide(browser, url) {
   await p.catchFish({
     keep: true,
     async onPull() {
-      await letteringIsReadable(page, 'phone on its side, pulling', ['Pulling!', 'near'], 14);
+      await letteringIsReadable(page, 'phone on its side, pulling', ['Let go!', 'near'], 14);
       await p.shot('2-fight-pulling');
     },
   });
@@ -3271,6 +3284,7 @@ async function extras(browser, url) {
   );
   check(
     (await animationOf('#action')) === 'none' &&
+      (await calmPage.locator('[data-fight="shout"]').textContent()) === 'Let go!' &&
       (await calmPage.locator('#hint').textContent()) === "It's pulling! Let go!",
     'reduced motion: a pull shows on the button and the hint, and nothing shakes',
   );
@@ -3372,6 +3386,7 @@ async function tightLineAndQueue(browser, url) {
   await p.shot('tight-line');
   check(
     !tight.pull &&
+      (await page.locator('[data-fight="shout"]').textContent()) === 'Let go!' &&
       tight.tension >= 0.7 &&
       tight.alert === 'Line tight! Let go!' &&
       tight.hint === tight.alert,
@@ -3641,6 +3656,10 @@ async function surpriseCatches(browser, url, viewport, calm = false) {
       await p.shot('pull');
     },
   });
+  check(
+    (await page.locator('[data-layer="landing"]').isVisible()) === !calm,
+    label + ' the landing spray respects reduced motion',
+  );
   await p.play(250);
   check(
     (await p.look()).carrying === 'seal' &&

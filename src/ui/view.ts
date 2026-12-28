@@ -3,7 +3,7 @@ import type { Pet } from '../game/farm';
  * What the screen should show for a given state and time. Pure, so the
  * pose rules can be tested without a browser.
  */
-import { THING_NAME } from '../game/hints';
+import { TENSION_WARNING, THING_NAME } from '../game/hints';
 import { reef } from '../game/reef';
 import type {
   Basket,
@@ -17,16 +17,20 @@ import type {
 } from '../game/rules';
 import {
   APPROACH_MS,
+  FIGHT,
   FIGHT_START,
+  GENTLE_FIGHT,
   HOOK_SETTLE_MS,
   ORDERS,
   takesSide,
   SIZE_CM,
   SPOT_FISH,
   FISH_IDS,
+  basketCount,
   catX,
   dipAt,
   fightAt,
+  fightTuning,
   standingAt,
   visitorAt,
 } from '../game/rules';
@@ -137,6 +141,7 @@ export interface SceneView {
   /** True while the catch pops up out of the water. */
   readonly lift: boolean;
   readonly liftProgress: number;
+  readonly landingScale: number;
   readonly spot: SpotId;
   readonly hasRod: boolean;
   readonly seaRod: boolean;
@@ -215,7 +220,7 @@ export function crowdView(state: GameState, now: number): CustomerView[] {
   return views;
 }
 
-export function sceneView(state: GameState, now: number): SceneView {
+export function sceneView(state: GameState, now: number, fight = fightView(state, now)): SceneView {
   const phase = state.phase;
   const last = state.lastOutcome;
   const idle = phase.kind === 'idle';
@@ -254,7 +259,7 @@ export function sceneView(state: GameState, now: number): SceneView {
     pose = 'alert';
     line = 'biting';
   } else if (phase.kind === 'fighting') {
-    pose = fightAt(phase, now).pulling ? 'strain' : 'fight';
+    pose = fight?.pulling ? 'strain' : 'fight';
     line = 'fighting';
   } else if (carrying) {
     pose = 'caught';
@@ -287,6 +292,13 @@ export function sceneView(state: GameState, now: number): SceneView {
 
   const [smallest, biggest] = carrying ? SIZE_CM[carrying.fish] : [0, 1];
   const catchShown = fresh !== null && now - fresh.at < CAUGHT_SHOW_MS;
+  const lift = fresh !== null && now - fresh.at < LIFT_MS;
+  // The first fish has already been counted by the time it leaves the water.
+  let landingScale = 0;
+  if (lift) {
+    const tuning = basketCount(state.caught) === 1 ? GENTLE_FIGHT : FIGHT[fresh.fish];
+    landingScale = splashScale(fresh.sizeCm, tuning.reelPerS);
+  }
   return {
     miss:
       last?.kind === 'missed' && idle && since >= 0 && since < 900 && !small && !snagged
@@ -305,7 +317,8 @@ export function sceneView(state: GameState, now: number): SceneView {
     catchShown,
     caneShown: idle && last?.kind === 'caught' && !!last.cane && now - last.at < CAUGHT_SHOW_MS,
     newBest: catchShown && (fresh?.newBest ?? false),
-    lift: fresh !== null && now - fresh.at < LIFT_MS,
+    lift,
+    landingScale,
     liftProgress: fresh ? Math.min(1, (now - fresh.at) / LIFT_MS) : 1,
     spot: state.spot,
     hasRod: state.hasRod,
@@ -344,8 +357,15 @@ const CALM_TENSION_STEPS = 10;
 /** In reduced motion the fish comes in by this many jumps. */
 const CALM_DISTANCE_STEPS = 8;
 
+/** Keep even a seal's spray below the words above it. Speed is in fight units per second. */
+export function splashScale(cm: number, speed: number): number {
+  return Math.min(1.4, 0.55 + Math.sqrt(cm / 150) * 0.55 + speed / 130);
+}
+
 /** The moving parts of a fight, read once a frame. */
 export interface FightView {
+  readonly cue: 'Let go!' | 'Wait…' | null;
+  readonly spray: number;
   /** How far out the fish is: `FIGHT_START` at the hook, 0 at the dock. */
   readonly distance: number;
   /** How loaded the line is, 0 to 1. */
@@ -369,7 +389,18 @@ export function fightView(state: GameState, now: number, calm = false): FightVie
   const tension = calm
     ? Math.floor(reading.tension * CALM_TENSION_STEPS) / CALM_TENSION_STEPS
     : reading.tension;
-  return { distance, tension, pulling: reading.pulling, holding: phase.holding };
+  const { holding } = phase;
+  const warning = reading.pulling || reading.tension >= TENSION_WARNING;
+  const tuning = fightTuning(phase);
+  const speed = holding ? tuning.pullHeldPerS : tuning.pullPerS;
+  return {
+    distance,
+    tension,
+    pulling: reading.pulling,
+    holding,
+    cue: warning ? (holding ? 'Let go!' : 'Wait…') : null,
+    spray: reading.pulling ? splashScale(phase.sizeCm, speed) : 0,
+  };
 }
 
 function smooth(t: number): number {
