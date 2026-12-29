@@ -379,7 +379,7 @@ export const FIGHT: Readonly<Record<FishId, FightTuning>> = {
     style: 'sulker',
     firstPullMs: [1500, 1900],
     pullMs: [850, 1100],
-    pullPerS: 24,
+    pullPerS: 10,
     strainPerS: 0.23,
   },
   parrot: {
@@ -924,7 +924,7 @@ export function fightAt(phase: FightingPhase, now: number): FightReading {
     let distanceRate: number;
     let tensionRate: number;
     if (phase.holding) {
-      const reel = fightRest(phase, time) === 'heavy' ? 16 : tuning.reelPerS;
+      const reel = fightRest(phase, time) === 'heavy' ? 22 : tuning.reelPerS;
       distanceRate = pull ? tuning.pullHeldPerS : -reel;
       tensionRate = pull ? tuning.pullStrainPerS : tuning.strainPerS;
     } else {

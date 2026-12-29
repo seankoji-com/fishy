@@ -134,7 +134,7 @@ export function hintFor(state: GameState, now: number, touch = false): Hint {
       return { id: 'fight', text: "It's tired! Hold to reel." };
     const rest = fightRest(phase, now);
     if (rest === 'heavy') return { id: 'fight', text: 'Heavy! Hold to reel.' };
-    if (rest === 'feint') return { id: 'fight', text: 'Tired? Hold to reel.' };
+    if (rest === 'feint') return { id: 'fight', text: 'Quick! Hold to reel.' };
     if (phase.pet) return { id: 'fight', text: `${petNames[phase.pet]}! Hold to reel.` };
     return beginner ? FIRST_FIGHT : FIGHT_ON;
   }

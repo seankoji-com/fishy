@@ -1289,7 +1289,12 @@ describe('hooking', () => {
     expect(fightRest(phase, from)).toBeNull();
     const held = { ...phase, holding: true };
     const at = fightAt(held, from);
-    expect(at.distance).toBeCloseTo(FIGHT_START - (16 * (from - phase.hookedAt)) / 1000);
+    expect(at.distance).toBeCloseTo(FIGHT_START - (22 * (from - phase.hookedAt)) / 1000);
+    const since = from + 400;
+    const slow = { ...held, since: phase.hookedAt + 400 };
+    const { distance, tension } = fightAt(slow, since);
+    const released = { ...phase, since, distance, tension };
+    expect(fightAt(released, to + 400).distance).toBeLessThan(FIGHT_START - 10);
     expect(fightAt(held, to).end?.kind).toBe('snapped');
     const tired = { ...phase, since: to, holding: true };
     expect(fightAt(tired, to + 500).distance).toBeCloseTo(FIGHT_START - FIGHT.angler.reelPerS / 2);
