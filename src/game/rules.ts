@@ -281,7 +281,7 @@ export const FIGHT_ESCAPE = 140;
 export const PULLS_ROLLED = 16;
 
 export interface FightTuning {
-  readonly style?: 'runner' | 'leaper';
+  readonly style?: 'runner' | 'leaper' | 'sulker' | 'trickster';
   /** Distance reeled in per second while the button is held and the fish is calm. */
   readonly reelPerS: number;
   /** Distance the fish swims back out per second while the button is up. */
@@ -374,6 +374,22 @@ export const FIGHT: Readonly<Record<FishId, FightTuning>> = {
   barracuda: runner(BASE_FIGHT.buttonfish),
   flying: leaper(BASE_FIGHT.minnow),
   eel: leaper(BASE_FIGHT.buttonfish),
+  angler: {
+    ...BASE_FIGHT.buttonfish,
+    style: 'sulker',
+    firstPullMs: [1500, 1900],
+    pullMs: [850, 1100],
+    pullPerS: 24,
+    strainPerS: 0.23,
+  },
+  parrot: {
+    ...BASE_FIGHT.minnow,
+    style: 'trickster',
+    firstPullMs: [700, 900],
+    pullMs: [620, 720],
+    calmMs: [650, 850],
+    strainPerS: 0.2,
+  },
   seal: SEAL_FIGHT,
 };
 
@@ -799,7 +815,8 @@ export function rollPulls(rng: Rng, tuning: FightTuning, hookedAt: number): Pull
   for (let i = 0; i < PULLS_ROLLED; i += 1) {
     const to = at + rollSpan(rng, tuning.pullMs);
     pulls.push({ from: at, to });
-    if (tuning.style === 'runner') break;
+    if (tuning.style === 'runner' || tuning.style === 'sulker') break;
+    if (tuning.style === 'trickster' && pulls.length === 2) break;
     at = to + rollSpan(rng, tuning.calmMs);
   }
   return pulls;
@@ -841,6 +858,16 @@ function miss(state: GameState, at: number, why: MissReason, thing?: ThingId): G
 
 export function fightTuning(phase: FightingPhase): FightTuning {
   return phase.gentle ? GENTLE_FIGHT : FIGHT[phase.fish];
+}
+
+/** The angler digs in until it bolts. The parrot rolls over between its two tugs. */
+export function fightRest(phase: FightingPhase, now: number) {
+  const { style } = fightTuning(phase);
+  const [first, second] = phase.pulls;
+  if (style === 'sulker' && first && now < first.from) return 'heavy';
+  if (style === 'trickster' && first && second && now >= first.to && now < second.from)
+    return 'feint';
+  return null;
 }
 
 /** A turn or a dive precedes the strain. Negative progress is the wind-up. */
@@ -897,7 +924,8 @@ export function fightAt(phase: FightingPhase, now: number): FightReading {
     let distanceRate: number;
     let tensionRate: number;
     if (phase.holding) {
-      distanceRate = pull ? tuning.pullHeldPerS : -tuning.reelPerS;
+      const reel = fightRest(phase, time) === 'heavy' ? 16 : tuning.reelPerS;
+      distanceRate = pull ? tuning.pullHeldPerS : -reel;
       tensionRate = pull ? tuning.pullStrainPerS : tuning.strainPerS;
     } else {
       distanceRate = pull ? tuning.pullPerS : tuning.driftPerS;

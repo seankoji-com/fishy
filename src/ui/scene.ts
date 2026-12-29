@@ -1500,9 +1500,12 @@ export function createScene(svg: SVGSVGElement): Scene {
     // The fish thrashes when it pulls and sways when it does not.
     const at = fishPoint(view.spot, fight.distance);
     lastFish = at;
-    const sway = calm ? 0 : fight.pulling ? Math.sin(now / 45) * 3 : Math.sin(now / 170) * 1.2;
+    const sway =
+      calm || fight.rest ? 0 : fight.pulling ? Math.sin(now / 45) * 3 : Math.sin(now / 170) * 1.2;
     const run = fight.move?.style === 'runner';
     const jump = fight.move?.style === 'leaper';
+    const bolt = fight.move?.style === 'sulker';
+    const feint = fight.rest === 'feint';
     const progress = fight.move?.progress ?? 0;
     const winding = progress < 0;
     const wind = winding ? (calm ? 1 : 1 + progress) : 0;
@@ -1511,16 +1514,27 @@ export function createScene(svg: SVGSVGElement): Scene {
     // A fish jumping near the pier arcs out past the planks.
     const lift = 70 * arc;
     const clearance = Math.max(0, DECK_END + 26 - at.x - sway);
-    const x = half(at.x + sway + lunge + clearance * Math.min(1, lift / 34));
+    const burst = bolt && fight.pulling && !calm ? Math.sin(Math.PI * progress) : 0;
+    const x = half(at.x + sway + lunge + 22 * burst + clearance * Math.min(1, lift / 34));
+    // The angler hangs nose down, then darts up and away from the planks.
+    const depth =
+      fight.rest === 'heavy' ? 16 : bolt && !calm ? 16 * (1 - progress) - 22 * burst : 0;
     const y = half(
       at.y +
+        depth +
         (jump && !calm ? 10 * wind - lift : calm || !fight.pulling ? 0 : Math.cos(now / 38) * 1.5),
     );
 
     // A held line is tight. A loose one sags. A pull makes a tight line shake.
     const tip = rod.tip;
     const shake = !calm && fight.pulling && fight.holding ? Math.sin(now / 24) * 3.5 : 0;
-    const sag = winding ? (run ? -12 : 22) * wind : run || fight.holding ? shake : 12;
+    const sag = winding
+      ? (run || bolt ? -12 : 22) * wind
+      : feint
+        ? 30
+        : run || fight.holding
+          ? shake
+          : 12;
     const middle = { x: half((tip.x + x) / 2 - sag * 0.4), y: half((tip.y + y) / 2 + sag) };
     move(
       parts.line,
@@ -1545,7 +1559,10 @@ export function createScene(svg: SVGSVGElement): Scene {
     // pulls, and comes round to the dock when it is being reeled in.
     const size = view.target === 'buttonfish' ? 0.55 : 0.95;
     const facing = fight.pulling || winding ? 1 : -1;
-    const angle = jump ? (winding ? 45 * wind : calm ? -45 : 110 * (progress - 0.5)) : 0;
+    let angle = 0;
+    if (jump) angle = winding ? 45 * wind : calm ? -45 : 110 * (progress - 0.5);
+    if (fight.rest === 'heavy') angle = winding ? -45 * wind : -65;
+    if (feint) angle = winding ? -35 * wind : 155;
     move(approachLayer, 'visibility', 'visible');
     move(
       approachLayer,

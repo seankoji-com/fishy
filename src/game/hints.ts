@@ -12,6 +12,7 @@ import {
   inScuba,
   fightAt,
   fightTuning,
+  fightRest,
   servable,
   standingAt,
   timeLeft,
@@ -118,7 +119,12 @@ export function hintFor(state: GameState, now: number, touch = false): Hint {
     const fight = fightAt(phase, now);
     const { style } = fightTuning(phase);
     if (style && fight.pulling) {
-      const action = style === 'runner' ? 'Running' : 'Jumping';
+      const action = {
+        runner: 'Running',
+        leaper: 'Jumping',
+        sulker: 'It bolted',
+        trickster: now >= (phase.pulls[1]?.from ?? Infinity) ? 'Again' : 'Tug',
+      }[style];
       return { id: 'pull', text: `${action}! ${phase.holding ? 'Let go!' : 'Wait…'}` };
     }
     if (fight.pulling) return phase.holding ? PULLING : { id: 'pull', text: "It's pulling! Wait…" };
@@ -126,6 +132,9 @@ export function hintFor(state: GameState, now: number, touch = false): Hint {
       return { id: 'tight', text: phase.holding ? 'Line tight! Let go!' : 'Line tight! Wait…' };
     if (style === 'runner' && phase.pulls.every((p) => now >= p.to))
       return { id: 'fight', text: "It's tired! Hold to reel." };
+    const rest = fightRest(phase, now);
+    if (rest === 'heavy') return { id: 'fight', text: 'Heavy! Hold to reel.' };
+    if (rest === 'feint') return { id: 'fight', text: 'Tired? Hold to reel.' };
     if (phase.pet) return { id: 'fight', text: `${petNames[phase.pet]}! Hold to reel.` };
     return beginner ? FIRST_FIGHT : FIGHT_ON;
   }

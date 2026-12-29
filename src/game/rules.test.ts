@@ -71,6 +71,7 @@ import {
   dipAt,
   fightAt,
   fightMove,
+  fightRest,
   holdEnd,
   holdStart,
   hook,
@@ -1276,6 +1277,39 @@ describe('hooking', () => {
       expect(fightAt(released, first.to + 400).distance).toBeLessThan(FIGHT_START);
     }
     expect(fightAt({ ...phase, holding: true }, first.to + 3000).end?.kind).toBe('snapped');
+  });
+
+  it('the angler is dead weight only before its one burst, even over a late frame', () => {
+    const phase = fighting(hooked(deep({ hasStall: true }), rolls(0, 0, 0, 0.95, 0, 0.5)));
+    expect(phase.fish).toBe('angler');
+    expect(phase.pulls).toHaveLength(1);
+    const { from, to } = phase.pulls[0]!;
+    expect(fightRest(phase, from - 1)).toBe('heavy');
+    expect(fightMove(phase, from - 150)?.style).toBe('sulker');
+    expect(fightRest(phase, from)).toBeNull();
+    const held = { ...phase, holding: true };
+    const at = fightAt(held, from);
+    expect(at.distance).toBeCloseTo(FIGHT_START - (16 * (from - phase.hookedAt)) / 1000);
+    expect(fightAt(held, to).end?.kind).toBe('snapped');
+    const tired = { ...phase, since: to, holding: true };
+    expect(fightAt(tired, to + 500).distance).toBeCloseTo(FIGHT_START - FIGHT.angler.reelPerS / 2);
+  });
+
+  it('the parrot rests between two real pulls, with a warning before the second', () => {
+    const phase = fighting(
+      hooked(seasoned({ hasRod: true, hasStall: true }), rolls(0, 0, 0, 0.95, 0, 0.5)),
+    );
+    expect(phase.fish).toBe('parrot');
+    expect(phase.pulls).toHaveLength(2);
+    const first = phase.pulls[0]!,
+      second = phase.pulls[1]!;
+    expect(fightRest(phase, first.to)).toBe('feint');
+    expect(fightAt(phase, second.from - 1).pulling).toBe(false);
+    expect(fightMove(phase, second.from - 150)).toEqual({ style: 'trickster', progress: -0.5 });
+    expect(fightRest(phase, second.from)).toBeNull();
+    expect(fightAt(phase, second.from).pulling).toBe(true);
+    expect(fightRest(phase, second.to)).toBeNull();
+    expect(fightAt({ ...phase, holding: true }, second.to).end?.kind).toBe('snapped');
   });
 
   it('rolls the size and the pulls at the hook', () => {
