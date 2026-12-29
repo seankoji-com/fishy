@@ -13,7 +13,6 @@ import {
   DOCK_LENGTH,
   FIGHT_ESCAPE,
   FIGHT_START,
-  FOLLOW_MS,
   ORDERS,
   PLACE_X,
 } from '../game/rules';
@@ -884,8 +883,12 @@ export function createScene(svg: SVGSVGElement): Scene {
     `<g class="shadow shadow--line" data-layer="approach" visibility="hidden"></g>` +
     `<g data-layer="spots"></g>` +
     `<g data-layer="follower" display="none">` +
-    text(510, 244, '', { halo: true }) +
-    `<g class="shadow shadow--line" data-following filter="url(#wob-m)">${fishShadow('minnow')}</g></g>` +
+    text(395, 286, 'More fish!', { halo: true }) +
+    `<g class="shadow shadow--line" filter="url(#wob-m)">
+      <g data-following>${fishShadow('minnow')}</g>
+      <g data-following>${fishShadow('buttonfish')}</g>
+      <g data-following>${fishShadow('minnow')}</g>
+    </g></g>` +
     `<g data-layer="escape" visibility="hidden"></g>` +
     `<g data-layer="drift" visibility="hidden"></g>` +
     sketch(deck(), { filter: 'wob-wide' }) +
@@ -997,8 +1000,7 @@ export function createScene(svg: SVGSVGElement): Scene {
 
   const approachLayer = layers.get('approach');
   const follower = layers.get('follower');
-  const invitation = follower?.querySelector('text');
-  const following = follower?.querySelector('[data-following]');
+  const following = follower?.querySelectorAll('[data-following]');
   const driftLayer = layers.get('drift');
   const fightLayer = layers.get('fight');
   const castLayer = layers.get('cast');
@@ -1672,13 +1674,14 @@ export function createScene(svg: SVGSVGElement): Scene {
       const { now, calm } = motion;
       move(follower, 'display', view.follower === null ? 'none' : 'inline');
       if (view.follower !== null) {
-        const seconds = Math.ceil(Math.min(FOLLOW_MS - (now - view.follower), view.dayLeft) / 1000);
-        const message = `Sure bite! ${seconds}s`;
-        if (invitation && invitation.textContent !== message) invitation.textContent = message;
         const elapsed = Math.floor((now - view.follower) / AMBIENT_MS) * AMBIENT_MS;
-        const swimIn = calm ? 0 : Math.max(0, 1 - elapsed / 1100);
-        const x = half(510 + 170 * swimIn ** 2 + (calm ? 0 : Math.sin(elapsed / 680) * 7));
-        move(following, 'transform', `translate(${x} 272) scale(-1.45 1.45)`);
+        following?.forEach((fish, i) => {
+          const swimIn = calm ? 0 : Math.max(0, 1 - elapsed / (1000 + i * 220));
+          const sway = calm ? 0 : Math.sin(elapsed / 590 + i);
+          const x = half(430 - i * 31 - 140 * swimIn ** 2 + 6 * sway);
+          const y = half(302 + i * 14 + 3 * sway);
+          move(fish, 'transform', `translate(${x} ${y}) scale(${i === 1 ? 0.56 : 1.1})`);
+        });
       }
       if (view.royal !== null) {
         const p = view.royal;

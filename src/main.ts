@@ -277,7 +277,7 @@ function report(previous: GameState, next: GameState): void {
       );
     if (outcome.cane) news.push('You also landed a giant candy cane!');
     if (followerAt(next, clock.now()) !== null)
-      news.push('A fish followed! Cast again here for a sure bite.');
+      news.push('More fish followed! Watch for a bite on your next cast.');
   }
   if (next.phase.kind === 'fighting' && previous.phase.kind !== 'fighting')
     news.push(next.phase.pet ? petNames[next.phase.pet] + ' hooked!' : 'Hooked!');
