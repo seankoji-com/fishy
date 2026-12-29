@@ -70,6 +70,7 @@ import {
   castLevel,
   dipAt,
   fightAt,
+  fightMove,
   holdEnd,
   holdStart,
   hook,
@@ -1244,6 +1245,27 @@ describe('hooking', () => {
   it('a second strike during the fight does nothing', () => {
     const fight = hook(waiting, biteAt + 10, low);
     expect(hook(fight, biteAt + 20, low)).toBe(fight);
+  });
+
+  it.each([
+    ['near', 0.6, 'mousefish', 'runner'],
+    ['deep', 0.8, 'barracuda', 'runner'],
+    ['near', 0.8, 'flying', 'leaper'],
+    ['deep', 0.6, 'eel', 'leaper'],
+  ] as const)('%s %s signals the pull before the line loads', (spot, share, fish, style) => {
+    const phase = fighting(
+      hooked(seasoned({ hasRod: true, hasStall: true, spot }), rolls(0, 0, 0, share, 0, 0.5)),
+    );
+    expect(phase.fish).toBe(fish);
+    const first = phase.pulls[0]!;
+    expect(fightMove(phase, first.from - 301)).toBeNull();
+    expect(fightMove(phase, first.from - 150)).toEqual({ style, progress: -0.5 });
+    expect(fightAt(phase, first.from - 1).pulling).toBe(false);
+    expect(fightMove(phase, first.from)).toEqual({ style, progress: 0 });
+    expect(fightAt(phase, first.from).pulling).toBe(true);
+    expect(fightMove(phase, first.to)).toBeNull();
+    expect(phase.pulls).toHaveLength(style === 'runner' ? 1 : PULLS_ROLLED);
+    expect(fightAt({ ...phase, holding: true }, first.to + 3000).end?.kind).toBe('snapped');
   });
 
   it('rolls the size and the pulls at the hook', () => {

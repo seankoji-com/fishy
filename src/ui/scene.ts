@@ -1499,13 +1499,27 @@ export function createScene(svg: SVGSVGElement): Scene {
     const at = fishPoint(view.spot, fight.distance);
     lastFish = at;
     const sway = calm ? 0 : fight.pulling ? Math.sin(now / 45) * 3 : Math.sin(now / 170) * 1.2;
-    const x = half(at.x + sway);
-    const y = half(at.y + (calm || !fight.pulling ? 0 : Math.cos(now / 38) * 1.5));
+    const run = fight.move?.style === 'runner';
+    const jump = fight.move?.style === 'leaper';
+    const progress = fight.move?.progress ?? 0;
+    const winding = progress < 0;
+    const wind = winding ? (calm ? 1 : 1 + progress) : 0;
+    const arc = jump && fight.pulling && !calm ? 4 * progress * (1 - progress) : 0;
+    const lunge = run && !calm ? (winding ? -6 * wind : 16 * Math.sin(Math.PI * progress)) : 0;
+    const x = half(at.x + sway + lunge);
+    const y = half(
+      at.y +
+        (jump && !calm
+          ? 10 * wind - 70 * arc
+          : calm || !fight.pulling
+            ? 0
+            : Math.cos(now / 38) * 1.5),
+    );
 
     // A held line is tight. A loose one sags. A pull makes a tight line shake.
     const tip = rod.tip;
     const shake = !calm && fight.pulling && fight.holding ? Math.sin(now / 24) * 3.5 : 0;
-    const sag = fight.holding ? shake : 12;
+    const sag = winding ? (run ? -12 : 22) * wind : run || fight.holding ? shake : 12;
     const middle = { x: half((tip.x + x) / 2 - sag * 0.4), y: half((tip.y + y) / 2 + sag) };
     move(
       parts.line,
@@ -1515,7 +1529,7 @@ export function createScene(svg: SVGSVGElement): Scene {
         : `M${tip.x},${tip.y} Q${middle.x},${middle.y} ${x},${y - 2}`,
     );
 
-    move(parts.water, 'transform', `translate(${x} ${y})`);
+    move(parts.water, 'transform', `translate(${x} ${jump ? at.y : y})`);
     move(parts.burst, 'visibility', fight.pulling ? 'visible' : 'hidden');
     move(parts.shout, 'visibility', fight.cue ? 'visible' : 'hidden');
     if (parts.shout && parts.shout.textContent !== (fight.cue ?? ''))
@@ -1527,12 +1541,13 @@ export function createScene(svg: SVGSVGElement): Scene {
     // The fish itself, seen through the water: it faces out to sea when it
     // pulls, and comes round to the dock when it is being reeled in.
     const size = view.target === 'buttonfish' ? 0.55 : 0.95;
-    const facing = fight.pulling ? 1 : -1;
+    const facing = fight.pulling || winding ? 1 : -1;
+    const angle = jump ? (winding ? 45 * wind : calm ? -45 : 110 * (progress - 0.5)) : 0;
     move(approachLayer, 'visibility', 'visible');
     move(
       approachLayer,
       'transform',
-      `translate(${x + facing * 4} ${y + 9}) scale(${facing * size} ${size})`,
+      `translate(${x + facing * 4} ${y + 9}) rotate(${tenth(angle)}) scale(${facing * size} ${size})`,
     );
   }
 
@@ -1655,11 +1670,17 @@ export function createScene(svg: SVGSVGElement): Scene {
       if (view.line === 'returning' && view.miss)
         frameCast(view, calm ? 0 : 1 - (now - view.miss.at) / 600);
 
+      const airborne = motion.fight?.move?.style === 'leaper' && motion.fight.pulling && !calm;
+      move(approachLayer, 'class', airborne ? '' : 'shadow shadow--line');
       if (motion.fight) {
         move(approachLayer, 'opacity', '1');
         lastPet = view.fightingPet;
-        draw('approach', lastPet ?? view.target, () =>
-          lastPet ? petArt(lastPet, true) : fishShadow(view.target),
+        draw('approach', airborne ? 'jump:' + view.target : (lastPet ?? view.target), () =>
+          airborne
+            ? sketch(fish(view.target), { filter: 'wob-m' })
+            : lastPet
+              ? petArt(lastPet, true)
+              : fishShadow(view.target),
         );
         move(driftLayer, 'visibility', 'hidden');
         frameFight(view, motion.fight, now, calm);

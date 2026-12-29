@@ -281,6 +281,7 @@ export const FIGHT_ESCAPE = 140;
 export const PULLS_ROLLED = 16;
 
 export interface FightTuning {
+  readonly style?: 'runner' | 'leaper';
   /** Distance reeled in per second while the button is held and the fish is calm. */
   readonly reelPerS: number;
   /** Distance the fish swims back out per second while the button is up. */
@@ -345,7 +346,36 @@ const SEAL_FIGHT: FightTuning = {
   calmMs: [900, 1600],
 };
 
-export const FIGHT = { ...bySpot(BASE_FIGHT.minnow, BASE_FIGHT.buttonfish), seal: SEAL_FIGHT };
+function runner(base: FightTuning): FightTuning {
+  return {
+    ...base,
+    style: 'runner',
+    firstPullMs: [700, 950],
+    pullMs: [1450, 1700],
+    pullPerS: 22,
+    strainPerS: 0.25,
+  };
+}
+
+function leaper(base: FightTuning): FightTuning {
+  return {
+    ...base,
+    style: 'leaper',
+    firstPullMs: [700, 950],
+    pullMs: [630, 740],
+    calmMs: [940, 1100],
+    strainPerS: 0.32,
+  };
+}
+
+export const FIGHT: Readonly<Record<FishId, FightTuning>> = {
+  ...bySpot(BASE_FIGHT.minnow, BASE_FIGHT.buttonfish),
+  mousefish: runner(BASE_FIGHT.minnow),
+  barracuda: runner(BASE_FIGHT.buttonfish),
+  flying: leaper(BASE_FIGHT.minnow),
+  eel: leaper(BASE_FIGHT.buttonfish),
+  seal: SEAL_FIGHT,
+};
 
 /** The fight until the first catch: late, weak pulls a slow hand can ride out. */
 export const GENTLE_FIGHT: FightTuning = {
@@ -769,6 +799,7 @@ export function rollPulls(rng: Rng, tuning: FightTuning, hookedAt: number): Pull
   for (let i = 0; i < PULLS_ROLLED; i += 1) {
     const to = at + rollSpan(rng, tuning.pullMs);
     pulls.push({ from: at, to });
+    if (tuning.style === 'runner') break;
     at = to + rollSpan(rng, tuning.calmMs);
   }
   return pulls;
@@ -810,6 +841,18 @@ function miss(state: GameState, at: number, why: MissReason, thing?: ThingId): G
 
 export function fightTuning(phase: FightingPhase): FightTuning {
   return phase.gentle ? GENTLE_FIGHT : FIGHT[phase.fish];
+}
+
+/** A turn or a dive precedes the strain. Negative progress is the wind-up. */
+export function fightMove(phase: FightingPhase, now: number) {
+  const { style } = fightTuning(phase);
+  if (!style) return null;
+  const pull = phase.pulls.find((p) => now < p.to);
+  if (!pull) return null;
+  const lead = 300;
+  if (now < pull.from - lead) return null;
+  const progress = (now - pull.from) / (now < pull.from ? lead : pull.to - pull.from);
+  return { style, progress };
 }
 
 export type FightEnd = 'caught' | 'snapped' | 'escaped';

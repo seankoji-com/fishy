@@ -11,6 +11,7 @@ import {
   catchesAt,
   inScuba,
   fightAt,
+  fightTuning,
   servable,
   standingAt,
   timeLeft,
@@ -115,9 +116,16 @@ export function hintFor(state: GameState, now: number, touch = false): Hint {
 
   if (phase.kind === 'fighting') {
     const fight = fightAt(phase, now);
+    const { style } = fightTuning(phase);
+    if (style && fight.pulling) {
+      const action = style === 'runner' ? 'Running' : 'Jumping';
+      return { id: 'pull', text: `${action}! ${phase.holding ? 'Let go!' : 'Wait…'}` };
+    }
     if (fight.pulling) return phase.holding ? PULLING : { id: 'pull', text: "It's pulling! Wait…" };
     if (lineTight(phase, fight.tension))
       return { id: 'tight', text: phase.holding ? 'Line tight! Let go!' : 'Line tight! Wait…' };
+    if (style === 'runner' && phase.pulls.every((p) => now >= p.to))
+      return { id: 'fight', text: "It's tired! Hold to reel." };
     if (phase.pet) return { id: 'fight', text: `${petNames[phase.pet]}! Hold to reel.` };
     return beginner ? FIRST_FIGHT : FIGHT_ON;
   }

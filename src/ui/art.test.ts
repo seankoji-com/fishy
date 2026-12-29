@@ -572,6 +572,7 @@ describe('what the scene shows', () => {
     expect(fightView(start, 0)).toBeNull();
     expect(fightView(waiting, 10)).toBeNull();
     expect(fightView(fight, HOOKED)).toEqual({
+      move: null,
       cue: null,
       distance: FIGHT_START,
       tension: 0,
