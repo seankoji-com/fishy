@@ -946,11 +946,14 @@ export function createScene(svg: SVGSVGElement): Scene {
 
   const escape = layers.get('escape')!;
   let splashAt: Point = SPOTS.near;
-  let lastFish: Point | null = null;
+  let lastFish: (Point & { fish: FishId }) | null = null;
+  let escapedFish: FishId = 'minnow';
   let lastLift = 0;
   let escapeLift = 0;
   let lastPet: Pet | null = null;
   let departing: SVGElement | null = null;
+  let airborneFish: SVGElement | null = null;
+  let swimmingFish: SVGElement | null = null;
   let ripple: SVGElement | null = null;
   // Preserve the fish's last position, including a snap close to the dock.
   function frameMiss(view: SceneView, now: number, calm: boolean) {
@@ -960,30 +963,41 @@ export function createScene(svg: SVGSVGElement): Scene {
     if (
       draw('escape', String(miss.at), () => {
         splashAt = lastFish ?? SPOTS[view.spot];
+        escapedFish = lastFish?.fish ?? view.target;
         escapeLift = lastFish ? lastLift : 0;
         const swimmer =
           lastFish && miss.why !== 'nothing'
             ? lastPet
               ? petArt(lastPet, true)
-              : fishShadow(view.target)
+              : fishShadow(escapedFish)
             : '';
-        return `<g data-skip class="shadow shadow--line">${swimmer}</g>
+        const jumper =
+          escapeLift > 0
+            ? `<g data-airborne>${sketch(fish(escapedFish), { filter: 'wob-m' })}</g>`
+            : '';
+        return `<g data-skip>${jumper}<g data-swimming class="shadow shadow--line">${swimmer}</g></g>
         <g class="ink" data-ripple stroke-width="1.8"><ellipse rx="19" ry="6" stroke="#fff"/>
         <path d="M-15 2q17 6 31 -1M-9 -4l-7 -9M0 -7l2 -13M10 -4l8 -9"/>
         <circle r="2" cx="-21" cy="-17" class="p"/><circle r="1.8" cx="20" cy="-18" class="p"/></g>`;
       })
     ) {
       departing = escape.querySelector('[data-skip]');
+      airborneFish = escape.querySelector('[data-airborne]');
+      swimmingFish = escape.querySelector('[data-swimming]');
       ripple = escape.querySelector('[data-ripple]');
       move(escape, 'transform', `translate(${splashAt.x} ${splashAt.y})`);
     }
     const p = (now - miss.at) / 900;
     const leap = calm || escapeLift > 0 ? 0 : Math.sin(Math.PI * p);
-    const size = FISH_SIZE[view.target] * (1 - 0.35 * p);
+    const y = 7 - 31 * leap + 18 * p * p - escapeLift * (1 - p);
+    const aboveWater = escapeLift > 0 && splashAt.y + y < WATER_Y;
+    move(airborneFish, 'display', aboveWater ? 'inline' : 'none');
+    move(swimmingFish, 'display', aboveWater ? 'none' : 'inline');
+    const size = FISH_SIZE[escapedFish] * (1 - 0.35 * p);
     move(
       departing,
       'transform',
-      `translate(${calm ? 0 : 90 * p} ${7 - 31 * leap + 18 * p * p - escapeLift * (1 - p)}) rotate(${calm ? 0 : p * 74 - 38}) scale(${size})`,
+      `translate(${calm ? 0 : 90 * p} ${y}) rotate(${calm ? 0 : p * 74 - 38}) scale(${size})`,
     );
     move(ripple, 'transform', `scale(${calm ? 1 : 0.55 + p * 1.7} ${calm ? 1 : 0.5 + leap})`);
     move(escape, 'opacity', String(Math.min(1, 2 * (1 - p))));
@@ -1464,7 +1478,8 @@ export function createScene(svg: SVGSVGElement): Scene {
     const spot = SPOTS[view.spot];
     const x = spot.x + visitor.x * (spot.rx + 4) + (visitor.pet ? 9 : 0);
     if (swims) move(approachLayer, 'opacity', String(visitor.visibility ?? 1));
-    if (visitor.kind === 'fish') lastFish = { x, y: spot.y + visitor.y * (spot.ry + 6) };
+    if (visitor.kind === 'fish')
+      lastFish = { x, y: spot.y + visitor.y * (spot.ry + 6), fish: view.target };
     if (visitor.kind === 'fish' || visitor.kind === 'tiddler') {
       const shape = visitor.kind === 'tiddler' ? 'minnow' : view.target;
       lastPet = visitor.pet ?? null;
@@ -1570,7 +1585,7 @@ export function createScene(svg: SVGSVGElement): Scene {
     const size = view.target === 'buttonfish' ? 0.55 : 0.95;
     const facing = fight.pulling || (winding && !feint && fight.rest !== 'heavy') ? 1 : -1;
     lastLift = lift;
-    lastFish = { x: x + facing * 4, y: y + 2 + lift };
+    lastFish = { x: x + facing * 4, y: y + 2 + lift, fish: view.target };
     let angle = 0;
     if (jump) angle = winding ? 45 * wind : calm ? -45 : 110 * (progress - 0.5);
     if (fight.rest === 'heavy') angle = -65 + 20 * wind;
@@ -1678,7 +1693,7 @@ export function createScene(svg: SVGSVGElement): Scene {
       const arrived = view.x > PLACE_X.bucket - 10 ? view.follower : null;
       move(follower, 'display', arrived === null ? 'none' : 'inline');
       if (arrived !== null) {
-        const remaining = Math.max(0, (arrived + FOLLOW_MS - now) / 400);
+        const remaining = Math.max(0, Math.min(motion.daylight, arrived + FOLLOW_MS - now) / 400);
         const leaving = 1 + (view.x - PLACE_X.bucket) / 10;
         move(follower, 'opacity', String(Math.min(1 - (motion.cast ?? 0), remaining, leaving)));
         const elapsed = Math.floor((now - arrived) / AMBIENT_MS) * AMBIENT_MS;
