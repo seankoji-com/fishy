@@ -1673,13 +1673,14 @@ export function createScene(svg: SVGSVGElement): Scene {
       const arrived = view.x >= PLACE_X.bucket ? view.follower : null;
       move(follower, 'display', arrived === null ? 'none' : 'inline');
       if (arrived !== null) {
+        move(follower, 'opacity', String(1 - (motion.cast ?? 0)));
         const elapsed = Math.floor((now - arrived) / AMBIENT_MS) * AMBIENT_MS;
         const spot = SPOTS[view.spot];
         following?.forEach((fish, i) => {
           const swimIn = calm ? 0 : Math.max(0, 1 - elapsed / (900 + i * 220));
           const sway = calm ? 0 : Math.sin(elapsed / 590 + i);
           const side = i === 0 ? -1 : 1;
-          const x = half(spot.x + side * (26 + 3 * sway + (i === 0 ? 48 : 14) * swimIn ** 2));
+          const x = half(spot.x + side * (26 + 3 * sway + (i === 0 ? 8 : 14) * swimIn ** 2));
           const y = half(Math.max(278, spot.y) - (i === 0 ? 1 : 11) + 2 * sway);
           const size = i === 0 ? 1 : 0.44;
           move(fish, 'transform', `translate(${x} ${y}) scale(${-side * size} ${size})`);

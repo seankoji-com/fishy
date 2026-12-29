@@ -3825,7 +3825,15 @@ async function expandedFishing(browser, url, viewport, calm = false) {
     await p.walkTo('edge');
     await p.click('#spot-' + spot);
     await p.rolls(0, 0, 0, 0.5, share, 0, 0.5);
-    await p.catchFish({ keep: true });
+    const marker = page.locator('#meter-marker');
+    const resting = await marker.innerHTML();
+    await p.catchFish({
+      keep: true,
+      onBite: async () =>
+        check((await marker.innerHTML()) === resting, id + ' stays off the meter until hooked'),
+      onHooked: async () =>
+        check((await marker.innerHTML()) !== resting, id + ' appears on the meter after hooking'),
+    });
     await p.play(240);
     check(
       (await p.look()).carrying === id &&

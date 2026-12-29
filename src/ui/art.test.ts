@@ -29,6 +29,7 @@ import {
   half,
   low,
   seasoned,
+  stowCatch,
   withCustomers,
 } from '../game/test-helpers';
 import { actionLabel } from './app';
@@ -420,6 +421,16 @@ describe('what the scene shows', () => {
   const pull = fightingPhase(fight).pulls[0] ?? { from: 0, to: 0 };
   const landed = fightWell(fight, HOOKED);
   const caughtAt = landed.state.lastOutcome?.at ?? 0;
+
+  it('keeps the following shadows only through the flight of the next cast', () => {
+    const { state, now } = stowCatch(landed.state, landed.now);
+    const next = cast(state, now, half);
+    expect(sceneView(waiting, 0).follower).toBeNull();
+    expect(sceneView(next, now + 200).follower).toBe(caughtAt);
+    expect(castProgress(next, now + 200)).toBe(0.5);
+    expect(castProgress(next, now, true)).toBe(1);
+    expect(sceneView(next, now + HOOK_SETTLE_MS).follower).toBeNull();
+  });
 
   it('picks the pose from the state', () => {
     expect(sceneView(start, 0)).toMatchObject({ pose: 'stand', line: 'none' });

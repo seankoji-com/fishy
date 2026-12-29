@@ -308,7 +308,10 @@ export function sceneView(state: GameState, now: number, fight = fightView(state
         ? (now - last.at) / 2900
         : null,
     catchShown,
-    follower: followerAt(state, now),
+    follower:
+      phase.kind === 'waiting' && line === 'casting'
+        ? (phase.followedAt ?? null)
+        : followerAt(state, now),
     caneShown: idle && last?.kind === 'caught' && !!last.cane && now - last.at < CAUGHT_SHOW_MS,
     newBest: catchShown && (fresh?.newBest ?? false),
     lift: fresh !== null && now - fresh.at < LIFT_MS,

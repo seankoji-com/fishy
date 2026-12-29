@@ -453,6 +453,8 @@ export interface Visitor {
 }
 
 export interface WaitingPhase {
+  /** When the following shadows arrived, for their exit as the bobber flies. */
+  readonly followedAt?: number;
   readonly cane?: boolean;
   readonly pet?: Pet;
   readonly kind: 'waiting';
@@ -1201,7 +1203,8 @@ export function cast(state: GameState, now: number, rng: Rng): GameState {
   if (!canCast(current, now)) return current;
   const fish = SPOT_FISH[current.spot];
   const level = castLevel(current);
-  const rolled = rollCast(rng, fish, level, followerAt(current, now) !== null);
+  const followedAt = followerAt(current, now);
+  const rolled = rollCast(rng, fish, level, followedAt !== null);
   const biteAt = now + rolled.biteAfter;
   const pet =
     current.spot !== 'ocean' &&
@@ -1224,6 +1227,7 @@ export function cast(state: GameState, now: number, rng: Rng): GameState {
     ...current,
     phase: {
       kind: 'waiting',
+      ...(followedAt === null ? {} : { followedAt }),
       ...(cane ? { cane } : {}),
       ...(pet ? { pet } : {}),
       castAt: now,
