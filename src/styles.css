@@ -657,10 +657,11 @@ body[data-night='true'] :is([data-move='sun'], [data-gulls], [data-move^='cloud'
 .meter__zone::before {
   content: '';
   position: absolute;
-  inset: 0;
+  /* Colour only the last stretch of travel, leaving the word on paper. */
+  inset: 0 calc(20px + var(--label-space)) 0 0;
   z-index: -1;
   background: var(--pink);
-  border-radius: 0 16px 14px 0;
+  border-radius: 0 4px 6px 0;
   transform: translate(3px, 2px);
 }
 

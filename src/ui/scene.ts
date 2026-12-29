@@ -1508,14 +1508,13 @@ export function createScene(svg: SVGSVGElement): Scene {
     const wind = winding ? (calm ? 1 : 1 + progress) : 0;
     const arc = jump && fight.pulling && !calm ? 4 * progress * (1 - progress) : 0;
     const lunge = run && !calm ? (winding ? -6 * wind : 22 * Math.sin(Math.PI * progress)) : 0;
-    const x = half(at.x + sway + lunge);
+    // A fish jumping near the pier arcs out past the planks.
+    const lift = 70 * arc;
+    const clearance = Math.max(0, DECK_END + 26 - at.x - sway);
+    const x = half(at.x + sway + lunge + clearance * Math.min(1, lift / 34));
     const y = half(
       at.y +
-        (jump && !calm
-          ? 10 * wind - 70 * arc
-          : calm || !fight.pulling
-            ? 0
-            : Math.cos(now / 38) * 1.5),
+        (jump && !calm ? 10 * wind - lift : calm || !fight.pulling ? 0 : Math.cos(now / 38) * 1.5),
     );
 
     // A held line is tight. A loose one sags. A pull makes a tight line shake.
@@ -1533,7 +1532,8 @@ export function createScene(svg: SVGSVGElement): Scene {
 
     move(parts.water, 'transform', `translate(${x} ${jump ? at.y : y})`);
     move(parts.wake, 'visibility', run && fight.pulling ? 'visible' : 'hidden');
-    move(parts.burst, 'visibility', !run && fight.pulling ? 'visible' : 'hidden');
+    const clearOfWater = !jump || calm || lift > 39;
+    move(parts.burst, 'visibility', !run && fight.pulling && clearOfWater ? 'visible' : 'hidden');
     move(parts.shout, 'visibility', fight.cue ? 'visible' : 'hidden');
     if (parts.shout && parts.shout.textContent !== (fight.cue ?? ''))
       parts.shout.textContent = fight.cue ?? '';
