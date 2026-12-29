@@ -13,6 +13,7 @@ import {
   DOCK_LENGTH,
   FIGHT_ESCAPE,
   FIGHT_START,
+  FOLLOW_MS,
   ORDERS,
   PLACE_X,
 } from '../game/rules';
@@ -946,6 +947,8 @@ export function createScene(svg: SVGSVGElement): Scene {
   const escape = layers.get('escape')!;
   let splashAt: Point = SPOTS.near;
   let lastFish: Point | null = null;
+  let lastLift = 0;
+  let escapeLift = 0;
   let lastPet: Pet | null = null;
   let departing: SVGElement | null = null;
   let ripple: SVGElement | null = null;
@@ -957,6 +960,7 @@ export function createScene(svg: SVGSVGElement): Scene {
     if (
       draw('escape', String(miss.at), () => {
         splashAt = lastFish ?? SPOTS[view.spot];
+        escapeLift = lastFish ? lastLift : 0;
         const swimmer =
           lastFish && miss.why !== 'nothing'
             ? lastPet
@@ -974,12 +978,12 @@ export function createScene(svg: SVGSVGElement): Scene {
       move(escape, 'transform', `translate(${splashAt.x} ${splashAt.y})`);
     }
     const p = (now - miss.at) / 900;
-    const leap = calm ? 0 : Math.sin(Math.PI * p);
+    const leap = calm || escapeLift > 0 ? 0 : Math.sin(Math.PI * p);
     const size = FISH_SIZE[view.target] * (1 - 0.35 * p);
     move(
       departing,
       'transform',
-      `translate(${calm ? 0 : 90 * p} ${7 - 31 * leap + 18 * p * p}) rotate(${calm ? 0 : p * 74 - 38}) scale(${size})`,
+      `translate(${calm ? 0 : 90 * p} ${7 - 31 * leap + 18 * p * p - escapeLift * (1 - p)}) rotate(${calm ? 0 : p * 74 - 38}) scale(${size})`,
     );
     move(ripple, 'transform', `scale(${calm ? 1 : 0.55 + p * 1.7} ${calm ? 1 : 0.5 + leap})`);
     move(escape, 'opacity', String(Math.min(1, 2 * (1 - p))));
@@ -1506,7 +1510,6 @@ export function createScene(svg: SVGSVGElement): Scene {
 
     // The fish thrashes when it pulls and sways when it does not.
     const at = fishPoint(view.spot, fight.distance);
-    lastFish = at;
     const sway =
       calm || fight.rest ? 0 : fight.pulling ? Math.sin(now / 45) * 3 : Math.sin(now / 170) * 1.2;
     const run = fight.move?.style === 'runner';
@@ -1565,11 +1568,13 @@ export function createScene(svg: SVGSVGElement): Scene {
     // The fish itself, seen through the water: it faces out to sea when it
     // pulls, and comes round to the dock when it is being reeled in.
     const size = view.target === 'buttonfish' ? 0.55 : 0.95;
-    const facing = fight.pulling || winding ? 1 : -1;
+    const facing = fight.pulling || (winding && !feint && fight.rest !== 'heavy') ? 1 : -1;
+    lastLift = lift;
+    lastFish = { x: x + facing * 4, y: y + 2 + lift };
     let angle = 0;
     if (jump) angle = winding ? 45 * wind : calm ? -45 : 110 * (progress - 0.5);
-    if (fight.rest === 'heavy') angle = winding ? -45 * wind : -65;
-    if (feint) angle = winding ? -35 * wind : 155;
+    if (fight.rest === 'heavy') angle = -65 + 20 * wind;
+    if (feint) angle = 155 + 170 * wind;
     move(approachLayer, 'visibility', 'visible');
     move(
       approachLayer,
@@ -1670,10 +1675,12 @@ export function createScene(svg: SVGSVGElement): Scene {
 
     frame(view, motion) {
       const { now, calm } = motion;
-      const arrived = view.x >= PLACE_X.bucket ? view.follower : null;
+      const arrived = view.x > PLACE_X.bucket - 10 ? view.follower : null;
       move(follower, 'display', arrived === null ? 'none' : 'inline');
       if (arrived !== null) {
-        move(follower, 'opacity', String(1 - (motion.cast ?? 0)));
+        const remaining = Math.max(0, (arrived + FOLLOW_MS - now) / 400);
+        const leaving = 1 + (view.x - PLACE_X.bucket) / 10;
+        move(follower, 'opacity', String(Math.min(1 - (motion.cast ?? 0), remaining, leaving)));
         const elapsed = Math.floor((now - arrived) / AMBIENT_MS) * AMBIENT_MS;
         const spot = SPOTS[view.spot];
         following?.forEach((fish, i) => {
@@ -1698,6 +1705,7 @@ export function createScene(svg: SVGSVGElement): Scene {
         move(queen, 'opacity', String(Math.min(1, (1 - p) * 6)));
       }
       frameMiss(view, now, calm);
+      if (!motion.fight) lastLift = 0;
       if (!motion.fight && motion.visitor?.kind !== 'fish') lastFish = null;
       swim(now, calm);
       move(weather.light, 'transform', view.hasStall ? 'translate(142 150)' : 'translate(142 126)');

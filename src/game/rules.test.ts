@@ -1305,6 +1305,41 @@ describe('hooking', () => {
     expect(fightAt({ ...phase, holding: true }, first.to + 3000).end?.kind).toBe('snapped');
   });
 
+  it.each(['mousefish', 'barracuda', 'flying', 'eel', 'parrot', 'angler'] as const)(
+    'a late release still gives a fair chance against %s',
+    (fish) => {
+      const dice = seeded(7);
+      const hands = seeded(11);
+      const reaction = () => 600 + hands() * 100;
+      const start = fighting(hooked(seasoned()));
+      let landed = 0;
+      for (let cast = 0; cast < 1000; cast++) {
+        const pulls = rollPulls(dice, FIGHT[fish], 0);
+        let phase: FightingPhase = { ...start, fish, pulls, hookedAt: 0, since: 0 };
+        const changes = [
+          reaction(),
+          ...pulls.flatMap((p) => [p.from + reaction(), p.to + reaction()]),
+        ];
+        for (const time of [...changes, changes[changes.length - 1]! + 10000]) {
+          const since = Math.ceil(time / 10) * 10;
+          const reading = fightAt(phase, since);
+          if (reading.end) {
+            if (reading.end.kind === 'caught') landed++;
+            break;
+          }
+          phase = {
+            ...phase,
+            since,
+            holding: !phase.holding,
+            distance: reading.distance,
+            tension: reading.tension,
+          };
+        }
+      }
+      expect(landed).toBeGreaterThanOrEqual(600);
+    },
+  );
+
   it('the angler is dead weight only before its one burst, even over a late frame', () => {
     const phase = fighting(hooked(deep({ hasStall: true }), rolls(0, 0, 0, 0.95, 0, 0.5)));
     expect(phase.fish).toBe('angler');

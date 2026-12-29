@@ -280,6 +280,8 @@ export const FIGHT_START = 100;
 export const FIGHT_ESCAPE = 140;
 /** Pulls rolled for one fight. After the last one the fish is tired. */
 export const PULLS_ROLLED = 16;
+export const WIND_UP_MS = 300;
+export const HEAVY_REEL_PER_S = 22;
 
 export interface FightTuning {
   readonly style?: 'runner' | 'leaper' | 'sulker' | 'trickster';
@@ -362,6 +364,8 @@ function leaper(base: FightTuning): FightTuning {
   return {
     ...base,
     style: 'leaper',
+    // Both jumps give the same time to let go before the line snaps.
+    pullStrainPerS: 1.03,
     firstPullMs: [700, 950],
     pullMs: [630, 740],
     calmMs: [1150, 1300],
@@ -880,12 +884,11 @@ export function fightMove(phase: FightingPhase, now: number) {
   if (!style) return null;
   const pull = phase.pulls.find((p) => now < p.to);
   if (!pull) return null;
-  const lead = 300;
-  if (now < pull.from - lead) return null;
+  if (now < pull.from - WIND_UP_MS) return null;
   // Don't warn of a jump when the current reel will land the fish first.
   if (now < pull.from && phase.holding && fightAt(phase, pull.from).end?.kind === 'caught')
     return null;
-  const progress = (now - pull.from) / (now < pull.from ? lead : pull.to - pull.from);
+  const progress = (now - pull.from) / (now < pull.from ? WIND_UP_MS : pull.to - pull.from);
   return { style, progress };
 }
 
@@ -928,7 +931,7 @@ export function fightAt(phase: FightingPhase, now: number): FightReading {
     let distanceRate: number;
     let tensionRate: number;
     if (phase.holding) {
-      const reel = fightRest(phase, time) === 'heavy' ? 22 : tuning.reelPerS;
+      const reel = fightRest(phase, time) === 'heavy' ? HEAVY_REEL_PER_S : tuning.reelPerS;
       distanceRate = pull ? tuning.pullHeldPerS : -reel;
       tensionRate = pull ? tuning.pullStrainPerS : tuning.strainPerS;
     } else {
