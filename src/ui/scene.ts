@@ -883,11 +883,9 @@ export function createScene(svg: SVGSVGElement): Scene {
     `<g class="shadow shadow--line" data-layer="approach" visibility="hidden"></g>` +
     `<g data-layer="spots"></g>` +
     `<g data-layer="follower" display="none">` +
-    text(395, 286, 'More fish!', { halo: true }) +
     `<g class="shadow shadow--line" filter="url(#wob-m)">
       <g data-following>${fishShadow('minnow')}</g>
       <g data-following>${fishShadow('buttonfish')}</g>
-      <g data-following>${fishShadow('minnow')}</g>
     </g></g>` +
     `<g data-layer="escape" visibility="hidden"></g>` +
     `<g data-layer="drift" visibility="hidden"></g>` +
@@ -1672,15 +1670,19 @@ export function createScene(svg: SVGSVGElement): Scene {
 
     frame(view, motion) {
       const { now, calm } = motion;
-      move(follower, 'display', view.follower === null ? 'none' : 'inline');
-      if (view.follower !== null) {
-        const elapsed = Math.floor((now - view.follower) / AMBIENT_MS) * AMBIENT_MS;
+      const arrived = view.x >= PLACE_X.bucket ? view.follower : null;
+      move(follower, 'display', arrived === null ? 'none' : 'inline');
+      if (arrived !== null) {
+        const elapsed = Math.floor((now - arrived) / AMBIENT_MS) * AMBIENT_MS;
+        const spot = SPOTS[view.spot];
         following?.forEach((fish, i) => {
-          const swimIn = calm ? 0 : Math.max(0, 1 - elapsed / (1000 + i * 220));
+          const swimIn = calm ? 0 : Math.max(0, 1 - elapsed / (900 + i * 220));
           const sway = calm ? 0 : Math.sin(elapsed / 590 + i);
-          const x = half(430 - i * 31 - 140 * swimIn ** 2 + 6 * sway);
-          const y = half(302 + i * 14 + 3 * sway);
-          move(fish, 'transform', `translate(${x} ${y}) scale(${i === 1 ? 0.56 : 1.1})`);
+          const side = i === 0 ? -1 : 1;
+          const x = half(spot.x + side * (26 + 3 * sway + (i === 0 ? 48 : 14) * swimIn ** 2));
+          const y = half(Math.max(278, spot.y) - (i === 0 ? 1 : 11) + 2 * sway);
+          const size = i === 0 ? 1 : 0.44;
+          move(fish, 'transform', `translate(${x} ${y}) scale(${-side * size} ${size})`);
         });
       }
       if (view.royal !== null) {

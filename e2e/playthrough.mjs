@@ -3833,12 +3833,12 @@ async function expandedFishing(browser, url, viewport, calm = false) {
       id + ' is held up after landing',
     );
     if (id === 'mousefish' || id === 'barracuda') {
-      const offer = page.locator('[data-layer="follower"] text');
+      const offer = page.locator('[data-layer="follower"]');
       check(
         (await offer.isVisible()) &&
-          (await offer.textContent()) === 'More fish!' &&
-          (await p.count('[data-following]')) === 3,
-        label + ' shows a school after landing',
+          (await offer.textContent()).trim() === '' &&
+          (await p.count('[data-following]')) === 2,
+        label + ' shows two following shadows without another instruction',
       );
       await checkCatchLabel(
         id,
