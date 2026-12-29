@@ -17,6 +17,7 @@ import {
   purchaseCost,
   FISH_IDS,
   SCHOOLS,
+  SPOT_FISH,
   basketCount,
   canBuy,
   canWalk,
@@ -907,7 +908,7 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       setAttr('meter', meter, 'data-line', view.line);
       setAttr('meter', meter, 'data-level', tension >= TENSION_WARNING ? 'high' : 'low');
       setAttr('meter', meter, 'data-pull', String(fight?.pulling ?? false));
-      setHtml('marker', marker, fishIcon(view.target, 'icon'));
+      setHtml('marker', marker, fishIcon(fight ? view.target : SPOT_FISH[state.spot], 'icon'));
       const progress = String(Math.round(tension * 1000) / 1000);
       if (changed('meter@progress', progress)) {
         marker.style.setProperty('--progress', progress);

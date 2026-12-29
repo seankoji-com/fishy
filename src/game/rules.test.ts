@@ -70,6 +70,9 @@ import {
   castLevel,
   dipAt,
   fightAt,
+  fightMove,
+  fightRest,
+  followerAt,
   holdEnd,
   holdStart,
   hook,
@@ -1008,6 +1011,31 @@ describe('the wait', () => {
     expect(tick(biting, wait.biteEndsAt).phase.kind).toBe('idle');
   });
 
+  it('the follower gives the next cast a bite without changing a tiddler or spending the catch', () => {
+    const landed = fightWell(hooked(seasoned()), BITE + 100);
+    const { state, now } = stowCatch(landed.state, landed.now);
+    expect(followerAt(state, now)).toBe(landed.state.lastOutcome?.at);
+    const at = state.lastOutcome?.at ?? -1;
+    expect(followerAt(state, at + 19_999)).toBe(at);
+    expect(followerAt(state, at + 20_000)).toBeNull();
+    const dice = () => castDice('minnow', [['tiddler', 0.9]], false);
+    const ordinary = cast({ ...state, lastOutcome: null }, now, dice());
+    const next = cast(state, now, dice());
+    if (next.phase.kind !== 'waiting' || ordinary.phase.kind !== 'waiting')
+      throw new Error('expected casts');
+    expect(ordinary.phase.bites).toBe(false);
+    expect(next.phase.bites).toBe(true);
+    expect(next.phase.visitors).toEqual(ordinary.phase.visitors.slice(0, 1));
+    expect(followerAt(next, now)).toBeNull();
+    expect(next.basket).toEqual(state.basket);
+    expect(tick(next, next.phase.biteAt).phase.kind).toBe('biting');
+    const missed = tick(next, next.phase.biteEndsAt);
+    expect(cast(missed, next.phase.biteEndsAt, dice()).phase).toMatchObject({ bites: false });
+    expect(followerAt({ ...state, dayEndsAt: now }, now)).toBeNull();
+    const home = walkHome({ ...state, onPier: true, x: PLACE_X.stall }, now);
+    expect(followerAt(home, now)).toBeNull();
+  });
+
   it('on some casts no fish bites, and the cast runs out', () => {
     const waiting = cast(seasoned(), 0, castDice('minnow', [['thing']], false));
     const wait = waiting.phase;
@@ -1244,6 +1272,110 @@ describe('hooking', () => {
   it('a second strike during the fight does nothing', () => {
     const fight = hook(waiting, biteAt + 10, low);
     expect(hook(fight, biteAt + 20, low)).toBe(fight);
+  });
+
+  it.each([
+    ['near', 0.6, 'mousefish', 'runner'],
+    ['deep', 0.8, 'barracuda', 'runner'],
+    ['near', 0.8, 'flying', 'leaper'],
+    ['deep', 0.6, 'eel', 'leaper'],
+  ] as const)('%s %s signals the pull before the line loads', (spot, share, fish, style) => {
+    const phase = fighting(
+      hooked(seasoned({ hasRod: true, hasStall: true, spot }), rolls(0, 0, 0, share, 0, 0.5)),
+    );
+    expect(phase.fish).toBe(fish);
+    const first = phase.pulls[0]!;
+    expect(fightMove(phase, first.from - 301)).toBeNull();
+    expect(fightMove(phase, first.from - 150)).toEqual({ style, progress: -0.5 });
+    expect(fightAt(phase, first.from - 1).pulling).toBe(false);
+    expect(fightMove(phase, first.from)).toEqual({ style, progress: 0 });
+    expect(fightAt(phase, first.from).pulling).toBe(true);
+    expect(fightMove(phase, first.to)).toBeNull();
+    expect(phase.pulls).toHaveLength(style === 'runner' ? 1 : PULLS_ROLLED);
+    const close = { ...phase, holding: true, since: first.from - 300, distance: 10 };
+    expect(fightMove(close, close.since)).toBeNull();
+    expect(fightAt(close, first.from).end?.kind).toBe('caught');
+    if (style === 'runner') {
+      const start = { ...phase, since: phase.hookedAt + 400, holding: true };
+      const since = first.from + 400;
+      const { distance, tension } = fightAt(start, since);
+      const released = { ...phase, since, distance, tension };
+      expect(fightAt(released, first.to + 400).distance).toBeLessThan(FIGHT_START);
+    }
+    expect(fightAt({ ...phase, holding: true }, first.to + 3000).end?.kind).toBe('snapped');
+  });
+
+  it.each(['mousefish', 'barracuda', 'flying', 'eel', 'parrot', 'angler'] as const)(
+    'a late release still gives a fair chance against %s',
+    (fish) => {
+      const dice = seeded(7);
+      const hands = seeded(11);
+      const reaction = () => 600 + hands() * 100;
+      const start = fighting(hooked(seasoned()));
+      let landed = 0;
+      for (let cast = 0; cast < 1000; cast++) {
+        const pulls = rollPulls(dice, FIGHT[fish], 0);
+        let phase: FightingPhase = { ...start, fish, pulls, hookedAt: 0, since: 0 };
+        const changes = [
+          reaction(),
+          ...pulls.flatMap((p) => [p.from + reaction(), p.to + reaction()]),
+        ];
+        for (const time of [...changes, changes[changes.length - 1]! + 10000]) {
+          const since = Math.ceil(time / 10) * 10;
+          const reading = fightAt(phase, since);
+          if (reading.end) {
+            if (reading.end.kind === 'caught') landed++;
+            break;
+          }
+          phase = {
+            ...phase,
+            since,
+            holding: !phase.holding,
+            distance: reading.distance,
+            tension: reading.tension,
+          };
+        }
+      }
+      expect(landed).toBeGreaterThanOrEqual(600);
+    },
+  );
+
+  it('the angler is dead weight only before its one burst, even over a late frame', () => {
+    const phase = fighting(hooked(deep({ hasStall: true }), rolls(0, 0, 0, 0.95, 0, 0.5)));
+    expect(phase.fish).toBe('angler');
+    expect(phase.pulls).toHaveLength(1);
+    const { from, to } = phase.pulls[0]!;
+    expect(fightRest(phase, from - 1)).toBe('heavy');
+    expect(fightMove(phase, from - 150)?.style).toBe('sulker');
+    expect(fightRest(phase, from)).toBeNull();
+    const held = { ...phase, holding: true };
+    const at = fightAt(held, from);
+    expect(at.distance).toBeCloseTo(FIGHT_START - (22 * (from - phase.hookedAt)) / 1000);
+    const since = from + 400;
+    const slow = { ...held, since: phase.hookedAt + 400 };
+    const { distance, tension } = fightAt(slow, since);
+    const released = { ...phase, since, distance, tension };
+    expect(fightAt(released, to + 400).distance).toBeLessThan(FIGHT_START - 10);
+    expect(fightAt(held, to).end?.kind).toBe('snapped');
+    const tired = { ...phase, since: to, holding: true };
+    expect(fightAt(tired, to + 500).distance).toBeCloseTo(FIGHT_START - FIGHT.angler.reelPerS / 2);
+  });
+
+  it('the parrot rests between two real pulls, with a warning before the second', () => {
+    const phase = fighting(
+      hooked(seasoned({ hasRod: true, hasStall: true }), rolls(0, 0, 0, 0.95, 0, 0.5)),
+    );
+    expect(phase.fish).toBe('parrot');
+    expect(phase.pulls).toHaveLength(2);
+    const first = phase.pulls[0]!,
+      second = phase.pulls[1]!;
+    expect(fightRest(phase, first.to)).toBe('feint');
+    expect(fightAt(phase, second.from - 1).pulling).toBe(false);
+    expect(fightMove(phase, second.from - 150)).toEqual({ style: 'trickster', progress: -0.5 });
+    expect(fightRest(phase, second.from)).toBeNull();
+    expect(fightAt(phase, second.from).pulling).toBe(true);
+    expect(fightRest(phase, second.to)).toBeNull();
+    expect(fightAt({ ...phase, holding: true }, second.to).end?.kind).toBe('snapped');
   });
 
   it('rolls the size and the pulls at the hook', () => {

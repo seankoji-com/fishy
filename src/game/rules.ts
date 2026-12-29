@@ -238,6 +238,7 @@ export const TIDDLER_UNDER_MS = 500;
 export const FISH_SNIFF_CHANCE = 0.5;
 /** How many casts end with no bite at all. Not all fish bite. */
 export const NO_BITE_CHANCE = 0.06;
+export const FOLLOW_MS = 20_000;
 export const CANE_CHANCE = 0.02;
 /** Share of non-pet bites at regular spots after the introductory catches. */
 export const SEAL_CHANCE = 0.03;
@@ -279,8 +280,11 @@ export const FIGHT_START = 100;
 export const FIGHT_ESCAPE = 140;
 /** Pulls rolled for one fight. After the last one the fish is tired. */
 export const PULLS_ROLLED = 16;
+export const WIND_UP_MS = 300;
+export const HEAVY_REEL_PER_S = 22;
 
 export interface FightTuning {
+  readonly style?: 'runner' | 'leaper' | 'sulker' | 'trickster';
   /** Distance reeled in per second while the button is held and the fish is calm. */
   readonly reelPerS: number;
   /** Distance the fish swims back out per second while the button is up. */
@@ -345,7 +349,54 @@ const SEAL_FIGHT: FightTuning = {
   calmMs: [900, 1600],
 };
 
-export const FIGHT = { ...bySpot(BASE_FIGHT.minnow, BASE_FIGHT.buttonfish), seal: SEAL_FIGHT };
+function runner(base: FightTuning): FightTuning {
+  return {
+    ...base,
+    style: 'runner',
+    firstPullMs: [1150, 1350],
+    pullMs: [1450, 1700],
+    pullPerS: 10,
+    strainPerS: 0.25,
+  };
+}
+
+function leaper(base: FightTuning): FightTuning {
+  return {
+    ...base,
+    style: 'leaper',
+    // Both jumps give the same time to let go before the line snaps.
+    pullStrainPerS: 1.03,
+    firstPullMs: [700, 950],
+    pullMs: [630, 740],
+    calmMs: [1150, 1300],
+    strainPerS: 0.32,
+  };
+}
+
+export const FIGHT: Readonly<Record<FishId, FightTuning>> = {
+  ...bySpot(BASE_FIGHT.minnow, BASE_FIGHT.buttonfish),
+  mousefish: runner(BASE_FIGHT.minnow),
+  barracuda: runner(BASE_FIGHT.buttonfish),
+  flying: leaper(BASE_FIGHT.minnow),
+  eel: leaper(BASE_FIGHT.buttonfish),
+  angler: {
+    ...BASE_FIGHT.buttonfish,
+    style: 'sulker',
+    firstPullMs: [1500, 1900],
+    pullMs: [850, 1100],
+    pullPerS: 10,
+    strainPerS: 0.23,
+  },
+  parrot: {
+    ...BASE_FIGHT.minnow,
+    style: 'trickster',
+    firstPullMs: [700, 900],
+    pullMs: [620, 720],
+    calmMs: [650, 850],
+    strainPerS: 0.2,
+  },
+  seal: SEAL_FIGHT,
+};
 
 /** The fight until the first catch: late, weak pulls a slow hand can ride out. */
 export const GENTLE_FIGHT: FightTuning = {
@@ -406,6 +457,8 @@ export interface Visitor {
 }
 
 export interface WaitingPhase {
+  /** When the following shadows arrived, for their exit as the bobber flies. */
+  readonly followedAt?: number;
   readonly cane?: boolean;
   readonly pet?: Pet;
   readonly kind: 'waiting';
@@ -728,7 +781,7 @@ function visitor(
  * visitor takes the same four rolls (what it is, which one, how long it
  * stays and the gap after it), so a test can line the dice up.
  */
-export function rollCast(rng: Rng, fish: FishId, level: CastLevel): CastRoll {
+export function rollCast(rng: Rng, fish: FishId, level: CastLevel, followed = false): CastRoll {
   const most = level === 'first' ? 0 : level === 'early' ? EARLY_MAX_VISITORS : MAX_VISITORS[fish];
   const count = Math.min(Math.floor(roll(rng) * (most + 1)), most);
   const visitors: Visitor[] = [];
@@ -740,7 +793,8 @@ export function rollCast(rng: Rng, fish: FishId, level: CastLevel): CastRoll {
     visitors.push(visitor(kind, variety, at, lasts, level));
     at += lasts + rollSpan(rng, BETWEEN_VISITS_MS);
   }
-  const bites = level !== 'full' || roll(rng) < 1 - NO_BITE_CHANCE;
+  // Keep the bite roll in its usual place even when a follower guarantees it.
+  const bites = level !== 'full' || roll(rng) < 1 - NO_BITE_CHANCE || followed;
   if (!bites) {
     // The last fish looks, and leaves. The cast runs out when it has gone.
     const lasts = VISIT_MS.fish[0];
@@ -769,6 +823,8 @@ export function rollPulls(rng: Rng, tuning: FightTuning, hookedAt: number): Pull
   for (let i = 0; i < PULLS_ROLLED; i += 1) {
     const to = at + rollSpan(rng, tuning.pullMs);
     pulls.push({ from: at, to });
+    if (tuning.style === 'runner' || tuning.style === 'sulker') break;
+    if (tuning.style === 'trickster' && pulls.length === 2) break;
     at = to + rollSpan(rng, tuning.calmMs);
   }
   return pulls;
@@ -812,6 +868,30 @@ export function fightTuning(phase: FightingPhase): FightTuning {
   return phase.gentle ? GENTLE_FIGHT : FIGHT[phase.fish];
 }
 
+/** The angler digs in until it bolts. The parrot rolls over between its two tugs. */
+export function fightRest(phase: FightingPhase, now: number) {
+  const { style } = fightTuning(phase);
+  const [first, second] = phase.pulls;
+  if (style === 'sulker' && first && now < first.from) return 'heavy';
+  if (style === 'trickster' && first && second && now >= first.to && now < second.from)
+    return 'feint';
+  return null;
+}
+
+/** A turn or a dive precedes the strain. Negative progress is the wind-up. */
+export function fightMove(phase: FightingPhase, now: number) {
+  const { style } = fightTuning(phase);
+  if (!style) return null;
+  const pull = phase.pulls.find((p) => now < p.to);
+  if (!pull) return null;
+  if (now < pull.from - WIND_UP_MS) return null;
+  // Don't warn of a jump when the current reel will land the fish first.
+  if (now < pull.from && phase.holding && fightAt(phase, pull.from).end?.kind === 'caught')
+    return null;
+  const progress = (now - pull.from) / (now < pull.from ? WIND_UP_MS : pull.to - pull.from);
+  return { style, progress };
+}
+
 export type FightEnd = 'caught' | 'snapped' | 'escaped';
 
 export interface FightReading {
@@ -851,7 +931,8 @@ export function fightAt(phase: FightingPhase, now: number): FightReading {
     let distanceRate: number;
     let tensionRate: number;
     if (phase.holding) {
-      distanceRate = pull ? tuning.pullHeldPerS : -tuning.reelPerS;
+      const reel = fightRest(phase, time) === 'heavy' ? HEAVY_REEL_PER_S : tuning.reelPerS;
+      distanceRate = pull ? tuning.pullHeldPerS : -reel;
       tensionRate = pull ? tuning.pullStrainPerS : tuning.strainPerS;
     } else {
       distanceRate = pull ? tuning.pullPerS : tuning.driftPerS;
@@ -1108,13 +1189,25 @@ export function visitingPet(state: GameState, fish: FishId, share: number): Pet 
   return guest && !state.farm.pets.includes(guest) ? guest : null;
 }
 
+/** A shadow waits briefly for one more cast on this visit. */
+export function followerAt(state: GameState, now: number): number | null {
+  const last = state.lastOutcome;
+  return state.phase.kind === 'idle' &&
+    last?.kind === 'caught' &&
+    now - last.at < FOLLOW_MS &&
+    timeLeft(state, now) > 0
+    ? last.at
+    : null;
+}
+
 /** Cast at the selected spot, from the edge of the dock. */
 export function cast(state: GameState, now: number, rng: Rng): GameState {
   const current = tick(state, now);
   if (!canCast(current, now)) return current;
   const fish = SPOT_FISH[current.spot];
   const level = castLevel(current);
-  const rolled = rollCast(rng, fish, level);
+  const followedAt = followerAt(current, now);
+  const rolled = rollCast(rng, fish, level, followedAt !== null);
   const biteAt = now + rolled.biteAfter;
   const pet =
     current.spot !== 'ocean' &&
@@ -1137,6 +1230,7 @@ export function cast(state: GameState, now: number, rng: Rng): GameState {
     ...current,
     phase: {
       kind: 'waiting',
+      ...(followedAt === null ? {} : { followedAt }),
       ...(cane ? { cane } : {}),
       ...(pet ? { pet } : {}),
       castAt: now,
@@ -1396,6 +1490,7 @@ function leavePier(state: GameState, at: number): GameState {
     basket: state.carrying ? addFish(state.basket, state.carrying.fish, 1) : state.basket,
     farm: { ...(remainingMs ? state.farm : unpack(state.farm)), remainingMs },
     westont: remainingMs ? null : 'path',
+    lastOutcome: null,
     dayEndsAt: null,
     onPier: false,
   };

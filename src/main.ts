@@ -29,6 +29,8 @@ import {
   standingAt,
   startShift,
   timeLeft,
+  followerAt,
+  FOLLOW_MS,
   tick,
   setRunning,
   cancelDeparture,
@@ -275,6 +277,10 @@ function report(previous: GameState, next: GameState): void {
         `You caught ${outcome.fish === 'angler' ? 'an' : 'a'} ${FISH_NAME[outcome.fish]}, ${outcome.sizeCm} centimetres.${best}`,
       );
     if (outcome.cane) news.push('You also landed a giant candy cane!');
+    if (followerAt(next, clock.now()) !== null)
+      news.push(
+        `More fish followed! Cast again in the next ${FOLLOW_MS / 1000} seconds for a bite. The fish leave at sunset.`,
+      );
   }
   if (next.phase.kind === 'fighting' && previous.phase.kind !== 'fighting')
     news.push(next.phase.pet ? petNames[next.phase.pet] + ' hooked!' : 'Hooked!');

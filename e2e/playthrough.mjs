@@ -3416,6 +3416,36 @@ async function tightLineAndQueue(browser, url) {
   await context.close();
 }
 
+async function snappedJump(browser, url) {
+  const { page, context, errors } = await openHandDriven(browser, url, {
+    viewport: TABLET,
+    save: { ...SEASONED, hasRod: true, hasStall: true },
+  });
+  const p = player(page, 'snapped jump');
+  await p.walkTo('edge');
+  await p.click('#spot-near');
+  await p.rolls(0, 0, 0, 0.8, 0, 0.5);
+  await p.castForBite();
+  await p.rolls(0.5, 0, 0, 0, 0.5);
+  await p.tap();
+  // Start reeling late in the first jump so the line breaks at the peak of the next.
+  await p.play(1070);
+  await p.down();
+  await p.until({ line: 'snapped' });
+  await p.up();
+  check(
+    await page.locator('[data-airborne] [data-fish="flying"]').isVisible(),
+    'the snapped Flying Fish stays in colour above water',
+  );
+  await p.play(700);
+  check(
+    await page.locator('[data-swimming] [data-shadow="flying"]').isVisible(),
+    'the same Flying Fish becomes a shadow underwater',
+  );
+  check(!errors.length, 'no errors on an airborne snap');
+  await context.close();
+}
+
 async function heldThroughAPull(browser, url) {
   const { page, context, errors } = await openHandDriven(browser, url, { viewport: TABLET });
   const p = player(page, 'held through a pull');
@@ -3825,7 +3855,15 @@ async function expandedFishing(browser, url, viewport, calm = false) {
     await p.walkTo('edge');
     await p.click('#spot-' + spot);
     await p.rolls(0, 0, 0, 0.5, share, 0, 0.5);
-    await p.catchFish({ keep: true });
+    const marker = page.locator('#meter-marker');
+    const resting = await marker.innerHTML();
+    await p.catchFish({
+      keep: true,
+      onBite: async () =>
+        check((await marker.innerHTML()) === resting, id + ' stays off the meter until hooked'),
+      onHooked: async () =>
+        check((await marker.innerHTML()) !== resting, id + ' appears on the meter after hooking'),
+    });
     await p.play(240);
     check(
       (await p.look()).carrying === id &&
@@ -3833,6 +3871,17 @@ async function expandedFishing(browser, url, viewport, calm = false) {
       id + ' is held up after landing',
     );
     if (id === 'mousefish' || id === 'barracuda') {
+      const offer = page.locator('[data-layer="follower"]');
+      check(
+        (await p.look()).status.includes('in the next 20 seconds'),
+        label + ' reads out the recast window',
+      );
+      check(
+        (await offer.isVisible()) &&
+          (await offer.textContent()).trim() === '' &&
+          (await p.count('[data-following]')) === 2,
+        label + ' shows two following shadows without another instruction',
+      );
       await checkCatchLabel(
         id,
         id === 'mousefish' ? ['Sharp-nose', 'Mousefish'] : ['Striped', 'Barracuda'],
@@ -6403,6 +6452,7 @@ try {
   await paidGarden(browser, url);
   await tightLineAndQueue(browser, url);
   await heldThroughAPull(browser, url);
+  await snappedJump(browser, url);
   // The two purchase routes: by mouse on the desktop, by finger on the tablet.
   await stallFirst(browser, url, DESKTOP, 'desktop', {}, 'mouse');
   await rodFirst(browser, url, DESKTOP, 'desktop', {}, 'mouse');
