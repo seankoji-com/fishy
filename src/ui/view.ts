@@ -28,6 +28,7 @@ import {
   dipAt,
   fightAt,
   fightMove,
+  fightTuning,
   standingAt,
   visitorAt,
 } from '../game/rules';
@@ -347,6 +348,7 @@ const CALM_DISTANCE_STEPS = 8;
 
 /** The moving parts of a fight, read once a frame. */
 export interface FightView {
+  readonly styled: boolean;
   readonly move: ReturnType<typeof fightMove>;
   readonly cue: 'Let go!' | 'Wait…' | null;
   /** How far out the fish is: `FIGHT_START` at the hook, 0 at the dock. */
@@ -376,6 +378,7 @@ export function fightView(state: GameState, now: number, calm = false): FightVie
   const warning = reading.pulling || lineTight(phase, reading.tension);
   return {
     move: fightMove(phase, now),
+    styled: !!fightTuning(phase).style,
     distance,
     tension,
     pulling: reading.pulling,

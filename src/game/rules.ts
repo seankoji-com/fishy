@@ -350,9 +350,9 @@ function runner(base: FightTuning): FightTuning {
   return {
     ...base,
     style: 'runner',
-    firstPullMs: [700, 950],
+    firstPullMs: [1150, 1350],
     pullMs: [1450, 1700],
-    pullPerS: 22,
+    pullPerS: 10,
     strainPerS: 0.25,
   };
 }
@@ -363,7 +363,7 @@ function leaper(base: FightTuning): FightTuning {
     style: 'leaper',
     firstPullMs: [700, 950],
     pullMs: [630, 740],
-    calmMs: [940, 1100],
+    calmMs: [1150, 1300],
     strainPerS: 0.32,
   };
 }
@@ -851,6 +851,9 @@ export function fightMove(phase: FightingPhase, now: number) {
   if (!pull) return null;
   const lead = 300;
   if (now < pull.from - lead) return null;
+  // Don't warn of a jump when the current reel will land the fish first.
+  if (now < pull.from && phase.holding && fightAt(phase, pull.from).end?.kind === 'caught')
+    return null;
   const progress = (now - pull.from) / (now < pull.from ? lead : pull.to - pull.from);
   return { style, progress };
 }

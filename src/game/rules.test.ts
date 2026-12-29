@@ -1265,6 +1265,16 @@ describe('hooking', () => {
     expect(fightAt(phase, first.from).pulling).toBe(true);
     expect(fightMove(phase, first.to)).toBeNull();
     expect(phase.pulls).toHaveLength(style === 'runner' ? 1 : PULLS_ROLLED);
+    const close = { ...phase, holding: true, since: first.from - 300, distance: 10 };
+    expect(fightMove(close, close.since)).toBeNull();
+    expect(fightAt(close, first.from).end?.kind).toBe('caught');
+    if (style === 'runner') {
+      const start = { ...phase, since: phase.hookedAt + 400, holding: true };
+      const since = first.from + 400;
+      const { distance, tension } = fightAt(start, since);
+      const released = { ...phase, since, distance, tension };
+      expect(fightAt(released, first.to + 400).distance).toBeLessThan(FIGHT_START);
+    }
     expect(fightAt({ ...phase, holding: true }, first.to + 3000).end?.kind).toBe('snapped');
   });
 

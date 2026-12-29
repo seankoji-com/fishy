@@ -774,6 +774,7 @@ function fightParts(): string {
     `</g>` +
     `<g class="wash" transform="translate(3 2)"><circle data-fight="reel-wash" r="4" fill="${COLOUR.yellow}"/></g>` +
     `<g data-fight="water">` +
+    `<path class="ink" data-fight="wake" stroke-width="1.8" d="M-46,0 Q-33,5 -16,4 M-38,12 Q-28,10 -18,11 M-45,19 Q-29,19 -13,16"/>` +
     `<g class="ink" stroke-width="1.8"><path d="M-13,5 q13,6 26,0"/></g>` +
     `<g class="ink splash" data-fight="burst" stroke-width="1.8"><path d="M-20,8 q20,11 40,0"/><path d="M-9,-4 l-6,-9 M9,-4 l6,-9 M0,-6 v-10 M-17,0 l-8,-4 M17,0 l8,-4"/></g>` +
     `</g>` +
@@ -1006,6 +1007,7 @@ export function createScene(svg: SVGSVGElement): Scene {
     line: part('line'),
     water: part('water'),
     burst: part('burst'),
+    wake: part('wake'),
     shout: part('shout'),
     castLine: castLayer?.querySelector('[data-cast="line"]') ?? null,
     castBobber: castLayer?.querySelector('[data-cast="bobber"]') ?? null,
@@ -1505,7 +1507,7 @@ export function createScene(svg: SVGSVGElement): Scene {
     const winding = progress < 0;
     const wind = winding ? (calm ? 1 : 1 + progress) : 0;
     const arc = jump && fight.pulling && !calm ? 4 * progress * (1 - progress) : 0;
-    const lunge = run && !calm ? (winding ? -6 * wind : 16 * Math.sin(Math.PI * progress)) : 0;
+    const lunge = run && !calm ? (winding ? -6 * wind : 22 * Math.sin(Math.PI * progress)) : 0;
     const x = half(at.x + sway + lunge);
     const y = half(
       at.y +
@@ -1530,7 +1532,8 @@ export function createScene(svg: SVGSVGElement): Scene {
     );
 
     move(parts.water, 'transform', `translate(${x} ${jump ? at.y : y})`);
-    move(parts.burst, 'visibility', fight.pulling ? 'visible' : 'hidden');
+    move(parts.wake, 'visibility', run && fight.pulling ? 'visible' : 'hidden');
+    move(parts.burst, 'visibility', !run && fight.pulling ? 'visible' : 'hidden');
     move(parts.shout, 'visibility', fight.cue ? 'visible' : 'hidden');
     if (parts.shout && parts.shout.textContent !== (fight.cue ?? ''))
       parts.shout.textContent = fight.cue ?? '';
@@ -1671,6 +1674,7 @@ export function createScene(svg: SVGSVGElement): Scene {
         frameCast(view, calm ? 0 : 1 - (now - view.miss.at) / 600);
 
       const airborne = motion.fight?.move?.style === 'leaper' && motion.fight.pulling && !calm;
+      move(layers.get('spots'), 'visibility', motion.fight?.styled ? 'hidden' : 'visible');
       move(approachLayer, 'class', airborne ? '' : 'shadow shadow--line');
       if (motion.fight) {
         move(approachLayer, 'opacity', '1');

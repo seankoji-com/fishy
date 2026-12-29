@@ -573,7 +573,9 @@ body[data-night='true'] :is([data-move='sun'], [data-gulls], [data-move^='cloud'
 .meter {
   position: relative;
   flex: none;
-  width: clamp(110px, calc(var(--u) * 105), 320px);
+  width: clamp(150px, calc(var(--u) * 125), 330px);
+  --label-space: clamp(42px, calc(var(--u) * 26), 54px);
+  --travel: calc(100% - 40px - var(--label-space));
   height: clamp(26px, calc(var(--u) * 19), 40px);
   margin-bottom: clamp(4px, calc(var(--u) * 6), 14px);
   isolation: isolate;
@@ -599,7 +601,7 @@ body[data-night='true'] :is([data-move='sun'], [data-gulls], [data-move^='cloud'
   bottom: 0;
   left: 0;
   z-index: -1;
-  width: calc(20px + var(--progress) * (100% - 40px));
+  width: calc(20px + var(--progress) * var(--travel));
   background: var(--mint);
   border-radius: 14px 0 0 14px;
   transform: translate(3px, 2px);
@@ -642,11 +644,12 @@ body[data-night='true'] :is([data-move='sun'], [data-gulls], [data-move^='cloud'
   top: 0;
   bottom: 0;
   right: 0;
-  /* Wide enough for the word on the smallest meter. */
-  width: max(30%, 3.4em);
+  /* The marker centre reaches the dashed line at 70% tension. */
+  width: calc(20px + var(--label-space) + 0.3 * var(--travel));
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-end;
+  padding-right: 5px;
   font-size: clamp(14px, calc(var(--u) * 10), 20px);
   border-left: 2px dashed var(--ink);
 }
@@ -665,7 +668,7 @@ body[data-night='true'] :is([data-move='sun'], [data-gulls], [data-move^='cloud'
   --progress: 0;
   position: absolute;
   top: 50%;
-  left: calc(var(--progress) * (100% - 40px));
+  left: calc(var(--progress) * var(--travel));
   width: 40px;
   height: 24px;
   transform: translateY(-50%);
