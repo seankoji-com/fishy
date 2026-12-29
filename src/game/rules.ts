@@ -238,6 +238,7 @@ export const TIDDLER_UNDER_MS = 500;
 export const FISH_SNIFF_CHANCE = 0.5;
 /** How many casts end with no bite at all. Not all fish bite. */
 export const NO_BITE_CHANCE = 0.06;
+export const FOLLOW_MS = 20_000;
 export const CANE_CHANCE = 0.02;
 /** Share of non-pet bites at regular spots after the introductory catches. */
 export const SEAL_CHANCE = 0.03;
@@ -774,7 +775,7 @@ function visitor(
  * visitor takes the same four rolls (what it is, which one, how long it
  * stays and the gap after it), so a test can line the dice up.
  */
-export function rollCast(rng: Rng, fish: FishId, level: CastLevel): CastRoll {
+export function rollCast(rng: Rng, fish: FishId, level: CastLevel, followed = false): CastRoll {
   const most = level === 'first' ? 0 : level === 'early' ? EARLY_MAX_VISITORS : MAX_VISITORS[fish];
   const count = Math.min(Math.floor(roll(rng) * (most + 1)), most);
   const visitors: Visitor[] = [];
@@ -786,7 +787,8 @@ export function rollCast(rng: Rng, fish: FishId, level: CastLevel): CastRoll {
     visitors.push(visitor(kind, variety, at, lasts, level));
     at += lasts + rollSpan(rng, BETWEEN_VISITS_MS);
   }
-  const bites = level !== 'full' || roll(rng) < 1 - NO_BITE_CHANCE;
+  // Keep the bite roll in its usual place even when a follower guarantees it.
+  const bites = level !== 'full' || roll(rng) < 1 - NO_BITE_CHANCE || followed;
   if (!bites) {
     // The last fish looks, and leaves. The cast runs out when it has gone.
     const lasts = VISIT_MS.fish[0];
@@ -1182,13 +1184,24 @@ export function visitingPet(state: GameState, fish: FishId, share: number): Pet 
   return guest && !state.farm.pets.includes(guest) ? guest : null;
 }
 
+/** A shadow waits briefly for one more cast on this visit. */
+export function followerAt(state: GameState, now: number): number | null {
+  const last = state.lastOutcome;
+  return state.phase.kind === 'idle' &&
+    last?.kind === 'caught' &&
+    now - last.at < FOLLOW_MS &&
+    timeLeft(state, now) > 0
+    ? last.at
+    : null;
+}
+
 /** Cast at the selected spot, from the edge of the dock. */
 export function cast(state: GameState, now: number, rng: Rng): GameState {
   const current = tick(state, now);
   if (!canCast(current, now)) return current;
   const fish = SPOT_FISH[current.spot];
   const level = castLevel(current);
-  const rolled = rollCast(rng, fish, level);
+  const rolled = rollCast(rng, fish, level, followerAt(current, now) !== null);
   const biteAt = now + rolled.biteAfter;
   const pet =
     current.spot !== 'ocean' &&
@@ -1470,6 +1483,7 @@ function leavePier(state: GameState, at: number): GameState {
     basket: state.carrying ? addFish(state.basket, state.carrying.fish, 1) : state.basket,
     farm: { ...(remainingMs ? state.farm : unpack(state.farm)), remainingMs },
     westont: remainingMs ? null : 'path',
+    lastOutcome: null,
     dayEndsAt: null,
     onPier: false,
   };

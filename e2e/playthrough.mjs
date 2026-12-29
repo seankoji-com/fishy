@@ -3833,6 +3833,11 @@ async function expandedFishing(browser, url, viewport, calm = false) {
       id + ' is held up after landing',
     );
     if (id === 'mousefish' || id === 'barracuda') {
+      const offer = page.locator('[data-layer="follower"] text');
+      check(
+        (await offer.isVisible()) && /^Sure bite! (19|20)s$/.test(await offer.textContent()),
+        label + ' shows the remaining time for a sure bite after landing',
+      );
       await checkCatchLabel(
         id,
         id === 'mousefish' ? ['Sharp-nose', 'Mousefish'] : ['Striped', 'Barracuda'],

@@ -30,6 +30,8 @@ import {
   fightMove,
   fightTuning,
   fightRest,
+  followerAt,
+  timeLeft,
   standingAt,
   visitorAt,
 } from '../game/rules';
@@ -130,6 +132,8 @@ export interface SceneView {
   readonly heldSize: number;
   /** True for the moment the size of a new catch is lettered by the cat. */
   readonly catchShown: boolean;
+  readonly follower: number | null;
+  readonly dayLeft: number;
   readonly caneShown: boolean;
   /** Queen arrival progress, or null outside the animation. */
   readonly royal: number | null;
@@ -306,6 +310,8 @@ export function sceneView(state: GameState, now: number, fight = fightView(state
         ? (now - last.at) / 2900
         : null,
     catchShown,
+    follower: followerAt(state, now),
+    dayLeft: timeLeft(state, now),
     caneShown: idle && last?.kind === 'caught' && !!last.cane && now - last.at < CAUGHT_SHOW_MS,
     newBest: catchShown && (fresh?.newBest ?? false),
     lift: fresh !== null && now - fresh.at < LIFT_MS,

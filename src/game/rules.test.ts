@@ -72,6 +72,7 @@ import {
   fightAt,
   fightMove,
   fightRest,
+  followerAt,
   holdEnd,
   holdStart,
   hook,
@@ -1008,6 +1009,31 @@ describe('the wait', () => {
     expect(visitorAt(biting.phase, wait.biteAt)).toBeNull();
     expect(tick(biting, wait.biteEndsAt - 1)).toBe(biting);
     expect(tick(biting, wait.biteEndsAt).phase.kind).toBe('idle');
+  });
+
+  it('the follower gives the next cast a bite without changing a tiddler or spending the catch', () => {
+    const landed = fightWell(hooked(seasoned()), BITE + 100);
+    const { state, now } = stowCatch(landed.state, landed.now);
+    expect(followerAt(state, now)).toBe(landed.state.lastOutcome?.at);
+    const at = state.lastOutcome?.at ?? -1;
+    expect(followerAt(state, at + 19_999)).toBe(at);
+    expect(followerAt(state, at + 20_000)).toBeNull();
+    const dice = () => castDice('minnow', [['tiddler', 0.9]], false);
+    const ordinary = cast({ ...state, lastOutcome: null }, now, dice());
+    const next = cast(state, now, dice());
+    if (next.phase.kind !== 'waiting' || ordinary.phase.kind !== 'waiting')
+      throw new Error('expected casts');
+    expect(ordinary.phase.bites).toBe(false);
+    expect(next.phase.bites).toBe(true);
+    expect(next.phase.visitors).toEqual(ordinary.phase.visitors.slice(0, 1));
+    expect(followerAt(next, now)).toBeNull();
+    expect(next.basket).toEqual(state.basket);
+    expect(tick(next, next.phase.biteAt).phase.kind).toBe('biting');
+    const missed = tick(next, next.phase.biteEndsAt);
+    expect(cast(missed, next.phase.biteEndsAt, dice()).phase).toMatchObject({ bites: false });
+    expect(followerAt({ ...state, dayEndsAt: now }, now)).toBeNull();
+    const home = walkHome({ ...state, onPier: true, x: PLACE_X.stall }, now);
+    expect(followerAt(home, now)).toBeNull();
   });
 
   it('on some casts no fish bites, and the cast runs out', () => {
