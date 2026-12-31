@@ -9,6 +9,8 @@
     "node": "^22.13.0 || ^24.0.0 || >=26.0.0"
   },
   "scripts": {
+    "lint:fast": "eslint . --cache --cache-strategy content --cache-location node_modules/.cache/eslint",
+    "test:related": "vitest related --run",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
