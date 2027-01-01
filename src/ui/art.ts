@@ -166,6 +166,9 @@ export const ROD_GRIP = { x: 44, y: -62 } as const;
 /** Where a caught fish is held, in the cat's own coordinates. */
 const SMALL_HOLD = { x: 43, y: -120, scale: 1 };
 export const HELD: Readonly<Record<FishId, { x: number; y: number; scale: number }>> = {
+  teal: { x: 42, y: -116, scale: 1 },
+  royal: { x: 48, y: -125, scale: 1 },
+  smiley: { x: 48, y: -130, scale: 1 },
   seal: { x: 44, y: -115, scale: 1 },
   mousefish: SMALL_HOLD,
   flying: SMALL_HOLD,
@@ -331,6 +334,27 @@ export function minnow(): Drawing {
 
 // Each outline doubles as the shadow. Keep the nose, wings and jaws legible without colour.
 const CATCHES = {
+  teal: {
+    shape: 'M-13 -6L-24 -12L-25 12L-13 6Q-14 15 0 13Q8 12 10 7L24 0Q18 -7 9 -9Q-16 -22 -13 -6Z',
+    colour: '#36b4b8',
+    detail: 'M-13 -6Q-3 -10 10 -8M-13 6Q-1 11 10 7M-15 0Q-4 -6 9 0Q-4 6 -15 0M15 4Q19 5 19 1',
+    eye: [15, -3],
+  },
+  royal: {
+    shape:
+      'M-13 -8Q-24 -11 -31 -20L-25 0Q-33 8 -32 20Q-20 10 -10 8Q-6 17 12 17L18 8Q31 7 31 -5L32 -14L28 -11L25 -17L22 -12L19 -18L15 -9L11 -9Q2 -17 -12 -16L-6 -8Z',
+    colour: '#e3b0e3',
+    detail: 'M15 -9L31 -5M-6 -8L11 -9M-10 8H18M23 4C9 6 9 -5 16 -3Q20 -1 16 1',
+    eye: [25, -1],
+  },
+  smiley: {
+    shape:
+      'M12 -10C7 -24 -16 -20 -8 -10Q-18 -6 -28 -13C-41 -20 -37 -4 -27 0C-43 1 -43 17 -28 12Q-15 8 -9 10C-24 28 6 20 12 12Q30 14 31 1Q31 -12 12 -10Z',
+    colour: '#24212b',
+    detail: 'M13 2Q19 12 26 2',
+    eye: [15, -3],
+    secondEye: [24, -3],
+  },
   seal: {
     shape:
       'M-18 -4Q-26 -17 -30 -11Q-32 -7 -26 -2Q-35 1 -29 5Q-25 7 -20 4C-11 17 8 16 18 10Q24 6 23 0Q31 -3 27 -7L24 -8Q21 -20 10 -18Q2 -17 1 -9Q-11 -11 -18 -4Z',
@@ -424,6 +448,11 @@ export function fish(id: FishId): Drawing {
   if (id === 'buttonfish') return buttonfish();
   if (id === 'minnow') return minnow();
   const art = CATCHES[id];
+  if (id === 'smiley')
+    return {
+      ink: `<path data-fish="smiley" fill="#211f26" d="${art.shape}"/><path stroke="white" stroke-width="3" d="M15 -3v.2M24 -3v.2${art.detail}"/>`,
+      wash: '',
+    };
   const outline = 'outlineWidth' in art ? ` stroke-width="${art.outlineWidth}"` : '';
   const eye = ([x, y]: readonly [number, number]) =>
     `<circle class="k" cx="${x}" cy="${y}" r="1.6"/>`;

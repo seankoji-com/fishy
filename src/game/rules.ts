@@ -60,14 +60,17 @@ export const FISH_PRICE = {
   catty: 10,
   chomper: 12,
   seal: 20,
+  teal: 2,
+  royal: 25,
+  smiley: 25,
 } as const;
 export type FishId = keyof typeof FISH_PRICE;
 export const FISH_IDS = Object.keys(FISH_PRICE) as FishId[];
 type OriginalFish = 'minnow' | 'buttonfish';
 export const SCHOOLS = {
   ocean: ['jelly', 'catty', 'squid', 'chomper'],
-  near: ['minnow', 'mousefish', 'flying', 'parrot'],
-  deep: ['buttonfish', 'eel', 'barracuda', 'angler'],
+  near: ['minnow', 'mousefish', 'flying', 'parrot', 'teal'],
+  deep: ['buttonfish', 'eel', 'barracuda', 'angler', 'royal', 'smiley'],
 } as const;
 export function isFish(id: unknown): id is FishId {
   return typeof id === 'string' && Object.hasOwn(FISH_PRICE, id);
@@ -396,6 +399,9 @@ export const FIGHT: Readonly<Record<FishId, FightTuning>> = {
     strainPerS: 0.2,
   },
   seal: SEAL_FIGHT,
+  royal: SEAL_FIGHT,
+  smiley: SEAL_FIGHT,
+  teal: BASE_FIGHT.minnow,
 };
 
 /** The fight until the first catch: late, weak pulls a slow hand can ride out. */
@@ -428,6 +434,9 @@ export const SIZE_CM: Readonly<Record<FishId | 'whiskerfin', readonly [min: numb
     catty: [35, 80],
     chomper: [55, 110],
     seal: [75, 150],
+    teal: [10, 22],
+    royal: [45, 95],
+    smiley: [110, 180],
     whiskerfin: [35, 50],
   };
 
@@ -446,6 +455,7 @@ export type Dip = 'bump' | 'nibble' | 'under';
 
 /** Something that comes to the circle round the bobber, in game time. */
 export interface Visitor {
+  readonly prawn?: boolean;
   readonly kind: VisitorKind;
   /** For a thing: which one. Null for a fish. */
   readonly thing: ThingId | null;
@@ -534,6 +544,7 @@ export type Outcome =
       readonly kind: 'missed';
       readonly at: number;
       readonly why: MissReason;
+      readonly prawn?: boolean;
       /** For a snag: what came up on the hook. */
       readonly thing?: ThingId;
     };
@@ -758,6 +769,7 @@ function visitor(
     const dipAt = from + Math.round(lasts * TIDDLER_DIP_AT);
     return {
       kind,
+      ...(variety < 0.3 ? { prawn: true } : {}),
       thing: null,
       from,
       to,
@@ -856,7 +868,14 @@ function miss(state: GameState, at: number, why: MissReason, thing?: ThingId): G
   return {
     ...state,
     phase: { kind: 'idle' },
-    lastOutcome: thing ? { kind: 'missed', at, why, thing } : { kind: 'missed', at, why },
+    lastOutcome: thing
+      ? { kind: 'missed', at, why, thing }
+      : {
+          kind: 'missed',
+          at,
+          why,
+          ...(why === 'small' && visitorAt(state.phase, at)?.prawn ? { prawn: true } : {}),
+        },
   };
 }
 
@@ -1142,7 +1161,7 @@ export function catchesAt(state: GameState, spot: SpotId) {
 }
 
 /**
- * Conditional on a sellable bite, each spot's four fish have these shares:
+ * Base shares at the near and deep spots before splitting the common share:
  * the common one first, then two uncommon and one rare. The lightning rod
  * gives each of the uncommon and rare fish `LIGHTNING_BOOST` more.
  */
@@ -1161,6 +1180,9 @@ export function biteFish(spot: SpotId, share: number, lightning = false): FishId
         : percent < 85 - boost
           ? 'squid'
           : 'chomper';
+  // Share the common fish's range, even with the lightning rod.
+  if (spot === 'near' && percent >= 12 && percent < 22) return 'teal';
+  if (spot === 'deep' && percent >= 12 && percent < 16) return percent < 14 ? 'royal' : 'smiley';
   let edge = 0;
   for (let i = 0; i < BITE_SHARES.length - 1; i += 1) {
     edge += Math.round((BITE_SHARES[i] ?? 0) * 100) + (i ? boost : -3 * boost);

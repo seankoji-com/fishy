@@ -16,20 +16,22 @@ import {
   sprint,
   swimMs,
   type Dive,
-  type Ingredient,
+  urchinReward,
 } from '../game/dive';
 import type { GameState } from '../game/rules';
 import { cat, sketch } from './art';
 import { petArt } from './homestead';
 
+import { prawn } from './hannah';
 const drawings = {
+  urchin:
+    '<path fill="#804f97" d="M-14 -5L-22 -13L-9 -10L-11 -19L-4 -13L0 -20L4 -11L12 -18L11 -8L19 -12L15 -3L23 0L14 4L19 12L10 10L9 18L3 12L-3 19L-6 12L-15 16L-13 8L-22 6L-14 2L-23 -3Z"/><path stroke="#cc98de" d="M-9 -4L-4 -1M0 -8L1 -4M9 -3L5 2M-6 6L0 4"/>',
   kelp: '<path fill="#8beaa4" d="M0 16Q-25 -6 -14 -11L-3 4Q-9 -23 1 -19Q7 -17 3 5Q19 -19 16 -5L4 16Z"/>',
   scallop:
     '<path fill="#ff9fb8" d="M-7 14Q-25 -4 -15 -9Q-12 -15 -7 -13Q0 -23 7 -13Q14 -15 16 -9Q24 -4 7 14Z"/><path d="M-11 -7L-3 9M0 -11V9M11 -7L3 9"/>',
-  prawn:
-    '<path fill="#ffae61" d="M-18 -5Q-5 -24 13 -10Q27 5 3 12L-6 17L-5 6L4 7Q14 0 -2 0Z"/><path d="M1 -13L-2 0M11 -10L6 0M17 0L10 2M-13 -8Q-22 -17 -22 -3"/><circle class="k" cx="-9" cy="-7" r="1.5"/>',
+  prawn: sketch(prawn, { filter: '' }),
 };
-function food(item: Ingredient) {
+function food(item: keyof typeof drawings) {
   return `<svg viewBox="-26 -22 52 44" aria-hidden="true"><g class="ink" stroke-width="2.2">${drawings[item]}</g></svg>`;
 }
 
@@ -60,7 +62,11 @@ function water() {
  <path d="M-26 -24a3 3 0 1 0 .1 0m5 -11a2 2 0 1 0 .1 0" stroke="#fff" stroke-width="1.5"/></g>`,
    )
    .join('')}
-  <g data-guide>${petArt('whiskerfin')}</g>
+  <g transform="translate(535 305) rotate(19)" stroke-width="3">
+<path d="M0 -29V5M-23 -8Q0 22 23 -8" stroke-width="7"/><path fill="#393042" d="M-28 -17L-13 -9L-26 -3ZM29 -17L15 -9L26 -3Z"/><path stroke="#55bca5" d="M-24 -10l4 2M19 -8l5 -3"/>
+${Array.from({ length: 6 }, (_, i) => `<ellipse cx="${i * i * 0.6}" cy="${-32 - 7 * i}" rx="4" ry="6"/>`).join('')}</g>
+<g data-shoal transform="translate(108 186)">${[0, 1, 2, 3, 4].map((i) => `<g transform="translate(${-i * 12} ${[0, -12, 10, -5, 14][i]}) scale(.42)">${drawings.prawn}</g>`).join('')}</g>
+<g data-guide>${petArt('whiskerfin')}</g>
   <path data-route stroke-dasharray="3 7"/>
   <g data-diver>
   ${sketch(cat('stand'), { at: 'translate(0 25) scale(.39)', scale: 0.39, stroke: 1.6, filter: '' })}
@@ -102,7 +108,7 @@ export function createTrip(
       <h2>Reef dive · Day ${state.farm.day}</h2>
       <p>${state.farm.owned.includes('restaurant') ? `Tonight’s special · ${dish.name} (+${dishPrice(state.farm.day, dish)} coins)` : 'Sell each catch for 1 coin at night.'}</p>
       <div class="supplies">${state.farm.owned.includes('restaurant') ? dish.needs.map((item) => food(item) + item).join(' + ') : 'Buy a restaurant to cook for tips.'}</div>
-      <p>One dive a day. Hold the arrows to swim. Press Space or tap Net to scoop it up. Sprint doubles your speed for 2s or the return trip. Run out of air and lose everything!</p>
+      <p>One dive a day. Arrows to swim, Space or Net to scoop. Sprint doubles speed for 2s or the trip back. Bring an urchin back for 2 coins. No air? Lose everything!</p>
       <p>${state.hasRod ? 'Longer Rod · extra air' : 'Longer Rod adds 6s'} · ${state.hasStall ? 'Stall · two sprints' : 'Stall adds a sprint'}</p>
       <button id="cancel-trip">Back</button> <button id="start-trip">Dive · ${ready.until / 1000}s · ${ready.capacity} slots</button>
     </section></div>`;
@@ -245,15 +251,19 @@ export function createTrip(
     if (result) {
       const state = read();
       const haul = cargo(dive);
+      const reward = urchinReward(dive);
       commit(saveDive(state, dive));
       dive = null;
       close(
         (result === 'safe' ? 'Back aboard! ' : 'Rescued! You dropped everything. ') +
+          (reward ? 'Sea urchin +2 coins! ' : '') +
           (haul.length
             ? (state.farm.owned.includes('restaurant') ? 'Dinner · ' : 'Haul · ') +
               haul.join(', ') +
               (state.farm.sales ? '. End the day to cash in.' : '. Go fishing until night.')
-            : 'Try again tomorrow.'),
+            : reward
+              ? ''
+              : 'Try again tomorrow.'),
       );
       return;
     }
@@ -304,6 +314,11 @@ export function createTrip(
     find('[data-guide]').setAttribute(
       'transform',
       `translate(${425 + (calm ? 0 : Math.sin(now / 1500) * 35)} 201) scale(.85)`,
+    );
+    const shoalTime = calm ? 0 : Math.floor(now / 100) / 10;
+    find('[data-shoal]').setAttribute(
+      'transform',
+      `translate(${-14 + ((shoalTime * 29 + 122) % 730)} ${182 + 16 * Math.sin(shoalTime * 1.5)})`,
     );
     const low = air - back < 3500;
     if (find('#air').dataset.low !== String(low)) find('#air').dataset.low = String(low);

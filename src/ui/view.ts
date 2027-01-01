@@ -1,4 +1,4 @@
-import type { Pet } from '../game/farm';
+import { rainy, type Pet } from '../game/farm';
 /**
  * What the screen should show for a given state and time. Pure, so the
  * pose rules can be tested without a browser.
@@ -89,6 +89,7 @@ export type LineState =
 
 /** Something in the circle round the bobber, as the scene draws it. */
 export interface VisitorView {
+  readonly prawn?: boolean;
   readonly visibility?: number;
   readonly pet?: Pet;
   /** A proper fish, a tiddler, or one of the things that are not fish. */
@@ -142,6 +143,7 @@ export interface SceneView {
   /** True while the catch pops up out of the water. */
   readonly lift: boolean;
   readonly liftProgress: number;
+  readonly raining: boolean;
   readonly spot: SpotId;
   readonly hasRod: boolean;
   readonly seaRod: boolean;
@@ -157,7 +159,11 @@ export interface SceneView {
   /** What hangs from the rod while the line is `snagged`. */
   readonly snag: ThingId | null;
   /** What is going back in the water right now, and when it left the rod. */
-  readonly thrownBack: { readonly what: 'tiddler' | ThingId; readonly at: number } | null;
+  readonly thrownBack: {
+    readonly prawn?: boolean;
+    readonly what: 'tiddler' | ThingId;
+    readonly at: number;
+  } | null;
   /** The fish on the line, or the one that lives at the selected spot. */
   readonly target: FishId;
   /** Where the cat is along the dock, and which way it faces. */
@@ -316,6 +322,7 @@ export function sceneView(state: GameState, now: number, fight = fightView(state
     newBest: catchShown && (fresh?.newBest ?? false),
     lift: fresh !== null && now - fresh.at < LIFT_MS,
     liftProgress: fresh ? Math.min(1, (now - fresh.at) / LIFT_MS) : 1,
+    raining: rainy(state.farm.day) && state.farm.remainingMs > 0,
     spot: state.spot,
     hasRod: state.hasRod,
     seaRod: state.seaRod,
@@ -332,7 +339,11 @@ export function sceneView(state: GameState, now: number, fight = fightView(state
         ? null
         : tossed
           ? { what: snagged?.thing ?? 'leaf', at: last.at + SNAG_HANG_MS }
-          : { what: 'tiddler', at: last.at },
+          : {
+              what: 'tiddler',
+              at: last.at,
+              ...(last.kind === 'missed' && last.prawn ? { prawn: true } : {}),
+            },
     target: phase.kind === 'idle' ? SPOT_FISH[state.spot] : phase.fish,
     x: catX(state, now),
     facing: state.facing,
@@ -506,10 +517,12 @@ export function visitorView(state: GameState, now: number, calm = false): Visito
     return { kind: here.thing ?? 'leaf', ...visitorSpot(here, share), facing: 1 };
   }
   const kind = here.kind;
+  const species = here.prawn ? { prawn: true } : {};
   if (calm) {
     const atBait = here.dip !== null && now >= here.dip.from && now < here.dip.to;
     return {
       kind,
+      ...species,
       ...(atBait ? BAIT_SPOT[kind] : kind === 'fish' ? ORBIT : HANG_BACK),
       facing: -1,
     };
@@ -518,7 +531,7 @@ export function visitorView(state: GameState, now: number, calm = false): Visito
   const next = visitorSpot(here, Math.min(share + 0.01, 1));
   // It points the way it swims, and towards the bait while it stays put.
   const facing = next.x > at.x + 0.0001 ? 1 : -1;
-  return { kind, ...at, facing, visibility: Math.min(1, share * 7, (1 - share) * 7) };
+  return { kind, ...species, ...at, facing, visibility: Math.min(1, share * 7, (1 - share) * 7) };
 }
 
 /**
@@ -537,6 +550,7 @@ export function waterNews(state: GameState, now: number): { key: string; text: s
     return { key, text: here.thing === 'crab' ? 'A crab pokes up.' : `A ${name} drifts in.` };
   }
   if (here.kind === 'fish') return { key, text: 'A fish is circling.' };
+  if (here.prawn) return { key, text: 'A tiny prawn nibbles. Too small to keep.' };
   const tugging = here.dip?.how === 'under' && now >= here.dip.from;
   return tugging
     ? { key: `${key}:under`, text: 'A tiny fish tugs the bobber under. Leave it.' }
@@ -546,6 +560,9 @@ export function waterNews(state: GameState, now: number): { key: string; text: s
 export const FISH_NAME: Readonly<Record<FishId, string>> = {
   minnow: 'minnow',
   buttonfish: 'Buttonfish',
+  teal: 'Ripplefin',
+  royal: 'Legendary Crownfish',
+  smiley: 'Legendary Smiley',
   seal: 'chunky-rabid seal',
   mousefish: 'Sharp-nose Mousefish',
   flying: 'Flying Fish',

@@ -10,6 +10,7 @@ export const sites = [
   { x: 555, y: 225, item: 'scallop' },
   { x: 85, y: 290, item: 'prawn' },
   { x: 385, y: 300, item: 'prawn' },
+  { x: 244, y: 308, item: 'urchin' },
 ] as const;
 type Point = typeof buoy;
 export interface Dive {
@@ -39,7 +40,7 @@ export function startDive(state: GameState, now: number): Dive | null {
     boostUntil: now,
     swim: null,
     until: now + (state.hasRod ? 23000 : 17000),
-    capacity: sites.length,
+    capacity: 6,
     sprints: state.hasStall ? 2 : 1,
     picked: [],
     result: null,
@@ -151,13 +152,21 @@ export function sprint(dive: Dive, now: number): Dive {
 }
 
 export function cargo(d: Dive) {
-  return d.picked.map((i) => sites[i]!.item);
+  return d.picked.map((i) => sites[i]!.item).filter((item) => item !== 'urchin');
 }
 
+export function urchinReward(dive: Dive) {
+  return dive.result === 'safe' && dive.picked.some((i) => sites[i]?.item === 'urchin') ? 2 : 0;
+}
 // A reload at sea counts as a rescue. Only a safe return banks the full haul.
 export function saveDive(state: GameState, dive: Dive): GameState {
   const haul = dive.result === 'safe' ? cargo(dive) : [];
-  return { ...state, farm: { ...state.farm, haul } };
+  const bonus = urchinReward(dive);
+  return {
+    ...state,
+    coins: state.coins + bonus,
+    farm: { ...state.farm, earnings: state.farm.earnings + bonus, haul },
+  };
 }
 
 export function validHaul(value: unknown): value is Ingredient[] | null {

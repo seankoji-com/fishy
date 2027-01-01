@@ -1,10 +1,15 @@
 import { reef } from './reef';
 import { describe, it, expect } from 'vitest';
 import { initialState, serve, PLACE_X, buyHouse, improve, tend } from './rules';
-import { newFarm, sleep, serveDish, validFarm, upgrade } from './farm';
+import { nightsToHarvest, newFarm, sleep, serveDish, validFarm, upgrade } from './farm';
 import { toSave, fromSave } from './save';
 
 describe('Farm days', () => {
+  it('counts rainy nights in the harvest forecast', () => {
+    expect(nightsToHarvest(1, 5)).toBe(4);
+    expect(nightsToHarvest(3, 2)).toBe(1);
+    expect(nightsToHarvest(3, 0)).toBe(0);
+  });
   it('keeps a seed in its bed until it grows, and requires a sale to sleep', () => {
     const house = buyHouse({ ...initialState(), coins: 100 });
     const garden = improve(

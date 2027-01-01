@@ -1,5 +1,7 @@
 import { aisle, follow } from '../game/aisles';
 import {
+  nightsToHarvest,
+  rainy,
   petNames,
   crops,
   capacity,
@@ -446,7 +448,9 @@ export function createFarm(
     const open = breedingOpen(game());
     if (pooSlots.length !== farm.poo)
       pooSlots = Array.from({ length: farm.poo }, (_, index) => index);
+    const wet = rainy(farm.day);
     const scene = [
+      wet,
       where,
       open,
       farm.boxes.length,
@@ -511,7 +515,8 @@ export function createFarm(
     button('sleep').setAttribute('aria-disabled', String(!night && !farm.sales));
     {
       // One button picks the seed: each press moves on to the next crop.
-      const { name, cost, nights, yield: count } = crops[seed];
+      const { name, cost, yield: count } = crops[seed];
+      const nights = nightsToHarvest(farm.day, crops[seed].nights);
       button('seed').dataset.seed = seed;
       button('seed').setAttribute(
         'aria-label',
@@ -523,20 +528,24 @@ export function createFarm(
     beds.replaceChildren(
       ...farm.plots.map((plot, index) => {
         const bed = document.createElement('button');
+        const nights = nightsToHarvest(farm.day, plot?.nights ?? 0);
         const label = plot
           ? plot.nights
-            ? `${plot.nights} night${plot.nights === 1 ? '' : 's'}`
+            ? `${nights} night${nights === 1 ? '' : 's'}`
             : 'Pick!'
           : 'Plant';
         bed.type = 'button';
         bed.dataset.ready = String(plot?.nights === 0);
-        bed.innerHTML = plantArt(plot) + '<span>' + label + '</span>';
+        bed.innerHTML = plantArt(plot, wet && !!plot?.nights) + '<span>' + label + '</span>';
         const task = !plot
           ? `Plant a ${seed}`
           : plot.nights
             ? `${plot.crop} ready in ${label}`
             : `Pick the ${plot.crop}`;
-        bed.setAttribute('aria-label', `Bed ${index + 1}. ${task}.`);
+        bed.setAttribute(
+          'aria-label',
+          `Bed ${index + 1}. ${task}.${wet && plot?.nights ? ' Rain adds an extra night of growth.' : ''}`,
+        );
         bed.setAttribute(
           'aria-disabled',
           String(Boolean(plot?.nights) || (!plot && game().coins < crops[seed].cost)),
@@ -727,7 +736,7 @@ export function createFarm(
     const plot = farm.plots[bed];
     draw(
       plot?.nights
-        ? `Scooped onto bed ${bed + 1}! Your ${plot.crop} grows a night sooner.`
+        ? `Scooped onto bed ${bed + 1}! Your ${plot.crop} got a boost.`
         : `Scooped onto bed ${bed + 1}! Your ${plot?.crop} is ready to pick.`,
     );
   }
@@ -952,12 +961,13 @@ export function createFarm(
   function tendBed(index: number) {
     const plot = read().plots[index];
     if (plot === undefined) return;
-    const label = plot?.nights ? `${plot.nights} night${plot.nights === 1 ? '' : 's'}` : '';
+    const nights = nightsToHarvest(read().day, plot?.nights ?? 0);
+    const label = nights ? `${nights} night${nights === 1 ? '' : 's'}` : '';
     const before = game();
     const next = tend(before, index, seed);
     if (next === before) {
       news.textContent = plot
-        ? `Still growing! Sleep ${label} to pick this ${plot.crop}.`
+        ? `${rainy(read().day) ? 'Rain helps it grow!' : 'Still growing!'} Sleep ${label} to pick this ${plot.crop}.`
         : `You need ${crops[seed].cost} coin${crops[seed].cost === 1 ? '' : 's'} for this seed.`;
       return;
     }

@@ -11,6 +11,21 @@ export const petNames = {
   whiskerfin: 'Whiskerfin',
 } as const;
 export type Pet = keyof typeof petNames;
+export function rainy(day: number) {
+  return day % 3 === 0;
+}
+function dailyGrowth(day: number) {
+  return rainy(day) ? 2 : 1;
+}
+
+export function nightsToHarvest(day: number, growth: number) {
+  let nights = 0;
+  while (growth > 0) {
+    growth -= dailyGrowth(day + nights);
+    nights++;
+  }
+  return nights;
+}
 export const DAY_MS = 180_000;
 export const ROW_SIZE = 4;
 export const MAX_CHICKENS = 3;
@@ -286,7 +301,9 @@ export function sleep(farm: Farm, random: () => number): Farm {
     earnings: 0,
     haul: null,
     sales: 0,
-    plots: farm.plots.map((p) => p && { ...p, nights: Math.max(0, p.nights - 1) }),
+    plots: farm.plots.map(
+      (p) => p && { ...p, nights: Math.max(0, p.nights - dailyGrowth(farm.day)) },
+    ),
     boxes: farm.boxes.map(breedNight),
     poo: pooAtDawn(farm),
   };
