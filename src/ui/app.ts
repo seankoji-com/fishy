@@ -127,6 +127,7 @@ function whereabouts(view: SceneView): string {
 function describeVisitor(visitor: VisitorView | null): string {
   if (!visitor) return '';
   if (visitor.kind === 'fish') return ' A fish is near the bobber.';
+  if (visitor.prawn) return ' A tiny prawn is near the bobber.';
   if (visitor.kind === 'tiddler') return ' A tiny fish is near the bobber.';
   return ` A ${THING_NAME[visitor.kind]} is near the bobber. It is not a fish.`;
 }
@@ -148,6 +149,7 @@ function describeScene(view: SceneView, visitor: VisitorView | null): string {
     case 'snagged':
       return `The cat has hooked a ${THING_NAME[view.snag ?? 'leaf']}, not a fish.`;
     case 'released':
+      if (view.thrownBack?.prawn) return 'The cat lets a tiny prawn go.';
       return view.thrownBack?.what === 'tiddler'
         ? 'The cat lets a tiny fish go.'
         : 'The cat throws it back.';
@@ -175,6 +177,8 @@ const ITEM_NAME: Readonly<Record<PurchaseId, string>> = {
 };
 
 const FISH_VIEWBOX: Partial<Record<FishId, string>> = {
+  smiley: '-42 -25 80 52',
+  royal: '-37 -24 76 50',
   minnow: '-29 -12 51 24',
   buttonfish: '-47 -30 92 73',
 };

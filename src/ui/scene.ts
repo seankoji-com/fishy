@@ -8,6 +8,7 @@
  * move a dozen times a second, like drawings flipped by hand; a frame in
  * between writes nothing.
  */
+import { shower, prawn, curl } from './hannah';
 import {
   basketCount,
   DOCK_LENGTH,
@@ -790,6 +791,9 @@ function fightParts(): string {
 export const FISH_SIZE: Readonly<Record<FishId, number>> = {
   minnow: 0.9,
   buttonfish: 0.5,
+  teal: 0.76,
+  royal: 0.85,
+  smiley: 0.96,
   seal: 0.82,
   mousefish: 0.9,
   flying: 0.9,
@@ -874,6 +878,9 @@ export function createScene(svg: SVGSVGElement): Scene {
         `<g data-move="cloud${index}" transform="translate(${each.x} ${each.y})">${sketch(cloud(), { at: `scale(${each.scale})`, scale: each.scale, filter: 'wob-m' })}</g>`,
     ).join('') +
     sun() +
+    '<g data-move="shower" display="none">' +
+    shower +
+    '</g>' +
     nightSky() +
     horizon() +
     sketch(posts(), { filter: 'wob-wide' }) +
@@ -1011,6 +1018,7 @@ export function createScene(svg: SVGSVGElement): Scene {
     light: moving('light'),
     sun: moving('sun'),
     rays: moving('rays'),
+    shower: moving('shower'),
     clouds: CLOUDS.map((_, index) => moving(`cloud${index}`)),
   };
 
@@ -1392,7 +1400,7 @@ export function createScene(svg: SVGSVGElement): Scene {
         const spot = SPOTS[view.spot];
         news.push(() =>
           fly(
-            what === 'tiddler' ? minnow() : thing(what),
+            what === 'tiddler' ? (view.thrownBack?.prawn ? prawn : minnow()) : thing(what),
             what === 'tiddler' ? 0.42 : 0.9,
             { x: tip.x, y: tip.y + HANG },
             { x: spot.x, y: spot.y - 4 },
@@ -1483,8 +1491,8 @@ export function createScene(svg: SVGSVGElement): Scene {
     if (visitor.kind === 'fish' || visitor.kind === 'tiddler') {
       const shape = visitor.kind === 'tiddler' ? 'minnow' : view.target;
       lastPet = visitor.pet ?? null;
-      draw('approach', lastPet ?? shape, () =>
-        lastPet ? petArt(lastPet, true) : fishShadow(shape),
+      draw('approach', visitor.prawn ? 'prawn' : (lastPet ?? shape), () =>
+        visitor.prawn ? `<path d="${curl}"/>` : lastPet ? petArt(lastPet, true) : fishShadow(shape),
       );
       const size = visitor.kind === 'tiddler' ? TIDDLER_SIZE : FISH_SIZE[view.target];
       // A tiddler at the bait shivers.
@@ -1690,6 +1698,13 @@ export function createScene(svg: SVGSVGElement): Scene {
 
     frame(view, motion) {
       const { now, calm } = motion;
+      move(weather.shower, 'display', view.raining ? 'inline' : 'none');
+      if (view.raining)
+        move(
+          weather.shower,
+          'transform',
+          `translate(${583 + (calm ? 0 : Math.round(9 * Math.sin((Math.floor(now / AMBIENT_MS) * AMBIENT_MS) / 4400)))} 117) scale(.8)`,
+        );
       const arrived = view.x > PLACE_X.bucket - 10 ? view.follower : null;
       move(follower, 'display', arrived === null ? 'none' : 'inline');
       if (arrived !== null) {

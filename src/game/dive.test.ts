@@ -35,6 +35,17 @@ it('unlocks one trip per day and adds air and a sprint with dock upgrades', () =
   expect(startDive({ ...spent, farm: sleep(spent.farm, () => 0) }, 0)).toEqual(beginning);
 });
 
+it('pays for the sea urchin only on safe return and keeps it out of dinner', () => {
+  const net = scoop(swimTo(beginning, 6, 0), 5000);
+  expect(net.picked).toEqual([6]);
+  const reload = fromSave(toSave(saveDive(home, net)))!;
+  expect(reload.coins).toBe(home.coins);
+  expect(startDive(reload, 0)).toBeNull();
+  expect(saveDive(home, diveAt(net, 18000)).coins).toBe(home.coins);
+  const safe = saveDive(home, diveAt(swimTo(net, 'boat', 5000), 18000));
+  expect(safe.farm.haul).toEqual([]);
+  expect(fromSave(toSave(safe))?.coins).toBe(home.coins + 2);
+});
 it('reaches the boat on the last breath even on a late frame, otherwise loses everything', () => {
   const leg = swimTo(beginning, 0, 0);
   expect(scoop(leg, 500).picked).toEqual([]);

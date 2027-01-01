@@ -1,7 +1,8 @@
+import { drop, shower } from './hannah';
 import { cat, sketch, CAT_SCALE, COLOUR, LETTER_SIZE } from './art';
 import { rainbowArt } from './barn-art';
 import { ANIMAL_IDS } from '../game/barn';
-import { capacity, ROW_SIZE, type Crop, type Farm, type Plot, type Pet } from '../game/farm';
+import { rainy, capacity, ROW_SIZE, type Crop, type Farm, type Plot, type Pet } from '../game/farm';
 
 function paint(d: string, colour: string) {
   return sketch(
@@ -232,7 +233,7 @@ export function landscape(farm: Farm, night: boolean) {
   return `<g fill="none" class="ink" stroke-width="2.2">
    ${night ? `<g stroke="#fff8c3" data-stars>${stars}</g>` : ''}
    <g data-sky>
-   ${night ? paint('M306 54C259 65 291 106 317 87Q283 82 306 54Z', COLOUR.yellow) : paint('M283 72a18 18 0 1 0 36 0a18 18 0 1 0 -36 0', COLOUR.yellow)}
+   ${!night && rainy(farm.day) ? `<g transform="translate(343 78) scale(.74)">${shower}</g>` : night ? paint('M306 54C259 65 291 106 317 87Q283 82 306 54Z', COLOUR.yellow) : paint('M283 72a18 18 0 1 0 36 0a18 18 0 1 0 -36 0', COLOUR.yellow)}
    </g>
    <path d="M-500 166Q-30 147 21 120T139 133T303 139T437 119T622 140T1150 149V450H-500Z" fill="${night ? '#acb7cf' : '#bddfcd'}"/>
    <path d="M-500 209Q-20 172 188 183T600 171L1150 190V455H-500Z" fill="${night ? '#b7d5c8' : '#dcf5c7'}"/>
@@ -317,14 +318,14 @@ function ripe(crop: Crop, leaves: string) {
   }
 }
 
-export function plantArt(plot: Plot) {
+export function plantArt(plot: Plot, watered = false) {
   const leaves = paint('M0 1Q-27 -6 -18 -16Q-8 -19 0 1Q12 -21 22 -12Q24 -2 0 1Z', COLOUR.minnow);
   const crop = !plot
     ? '<path d="M-7 0h14M0 -7V7"/>'
     : plot.nights
       ? `<path d="M0 9v-12"/>${leaves}`
       : ripe(plot.crop, leaves);
-  return `<svg aria-hidden="true" viewBox="-34 -31 68 56"><g class="ink" stroke-width="2.2"><ellipse cy="5" rx="30" ry="16" fill="#c5875f"/>${crop}</g></svg>`;
+  return `<svg aria-hidden="true" viewBox="-34 -31 68 56"><g class="ink" stroke-width="2.2"><ellipse cy="5" rx="30" ry="16" fill="#c5875f"/>${crop}${watered ? `<g transform="translate(26 -18) scale(1.25)">${drop}</g>` : ''}</g></svg>`;
 }
 
 /** The cat in the yard, standing or walking, at a point with its feet on the grass. */

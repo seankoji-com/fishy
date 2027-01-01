@@ -374,7 +374,7 @@ describe('Timed days and home upgrades', () => {
     expect(sold.coins).toBe(5);
     expect(sold.farm).toMatchObject({ carrots: 0, melons: 0, harvested: 2, earnings: 3 });
   });
-  it('grows capsicums in 2 nights, cucumbers in 3 and a bunch of 6 bananas in 5', () => {
+  it('rain on day three ripens the banana bunch one night early', () => {
     expect(CROPS).toEqual(['carrot', 'capsicum', 'melon', 'cucumber', 'banana']);
     expect([crops.capsicum.nights, crops.cucumber.nights, crops.banana.nights]).toEqual([2, 3, 5]);
     expect(crops.banana.yield).toBe(6);
@@ -392,7 +392,7 @@ describe('Timed days and home upgrades', () => {
       false,
       [true, false, false],
       [true, true, false],
-      [true, true, false],
+      [true, true, true],
       [true, true, true],
     ]);
     // Without a restaurant each picking sells at once: a bunch of bananas for 12 coins.
@@ -691,6 +691,9 @@ describe('prices', () => {
       catty: 10,
       chomper: 12,
       seal: 20,
+      teal: 2,
+      royal: 25,
+      smiley: 25,
     });
     expect(purchaseCost(initialState())).toBe(3);
     expect(purchaseCost({ ...initialState(), hasRod: true })).toBe(6);
@@ -1164,6 +1167,15 @@ describe('hooking', () => {
     expect(after.lastOutcome).toMatchObject({ why: 'spooked' });
   });
 
+  it('lets a nibbling prawn go without adding a catch', () => {
+    const waiting = cast(seasoned(), 0, castDice('minnow', [['tiddler', 0.1]]));
+    if (waiting.phase.kind !== 'waiting') throw Error('expected a cast');
+    const visitor = waiting.phase.visitors[0]!;
+    expect(visitor).toMatchObject({ prawn: true, dip: { how: 'nibble' } });
+    const after = hook(waiting, visitor.dip!.from, low);
+    expect(after.lastOutcome).toMatchObject({ why: 'small', prawn: true });
+    expect(after.caught).toEqual(waiting.caught);
+  });
   it('a tiddler that pulls the bobber right under is still too small', () => {
     const tugged = cast(seasoned(), 0, castDice('minnow', [['tiddler', 0.9]]));
     const dip = waitOf(seasoned(), castDice('minnow', [['tiddler', 0.9]])).visitors[0]?.dip;
@@ -1446,6 +1458,9 @@ describe('fish sizes and pulls', () => {
       catty: 1900,
       chomper: 1900,
       seal: 2200,
+      teal: 2200,
+      royal: 1900,
+      smiley: 1900,
     });
     expect(BEGINNER_HOOK_WINDOW_MS).toBe(3000);
     // A minnow leaves plenty.
@@ -2262,12 +2277,15 @@ describe('fish after both dock upgrades', () => {
   const start = seasoned({ hasStall: true, hasRod: true, dockSpend: 9 });
   it('the lightning rod costs 100 coins and adds 10% to each uncommon and rare fish', () => {
     const share = (lightning: boolean) => {
-      const counts = { minnow: 0, mousefish: 0, flying: 0, parrot: 0 } as Record<string, number>;
+      const counts = { minnow: 0, mousefish: 0, flying: 0, parrot: 0, teal: 0 } as Record<
+        string,
+        number
+      >;
       for (let i = 0; i < 1000; i++) counts[biteFish('near', (i + 0.5) / 1000, lightning)]! += 1;
       return Object.values(counts).map((n) => n / 1000);
     };
-    expect(share(false)).toEqual([0.55, 0.2, 0.15, 0.1]);
-    expect(share(true)).toEqual([0.25, 0.3, 0.25, 0.2]);
+    expect(share(false)).toEqual([0.45, 0.2, 0.15, 0.1, 0.1]);
+    expect(share(true)).toEqual([0.15, 0.3, 0.25, 0.2, 0.1]);
     const home = buyHouse({ ...start, coins: 104 });
     expect(improve({ ...home, coins: 99 }, 'lightning').farm.owned).not.toContain('lightning');
     const charged = improve(home, 'lightning');
@@ -2296,6 +2314,9 @@ describe('fish after both dock upgrades', () => {
   });
   it('keeps a new catch, resells it from the bucket after reload and records its own best', () => {
     for (const [spot, share, id, price] of [
+      ['near', 0.18, 'teal', 2],
+      ['deep', 0.13, 'royal', 25],
+      ['deep', 0.15, 'smiley', 25],
       ['near', 0.55, 'mousefish', 2],
       ['near', 0.75, 'flying', 3],
       ['near', 0.9, 'parrot', 4],

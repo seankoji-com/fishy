@@ -1371,7 +1371,8 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
   check(!(await p.look()).notReady, 'and Cast is ready again a second after the snag');
 
   // Cast 2. A tiddler darts in and nibbles. The player strikes: too small.
-  await p.rolls(...castDice([['tiddler', 0]]));
+  const prawn = input === 'touch';
+  await p.rolls(...castDice([['tiddler', prawn ? 0.1 : 0.4]]));
   await p.tap();
   const toNibble = await p.until({ line: 'nibble' });
   check(toNibble === 1980, 'a tiddler nibbles 480 ms after it comes into the circle');
@@ -1394,7 +1395,10 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
     seen.label === 'Hook!' && seen.hint === 'Watch the water…' && seen.alert === '',
     'a nibble changes neither the button nor the hint, and is no alert',
   );
-  check(seen.status.includes('A tiny fish nibbles.'), 'the tiddler is read out');
+  check(
+    seen.status.includes(prawn ? 'A tiny prawn nibbles.' : 'A tiny fish nibbles.'),
+    prawn ? 'the prawn is read out' : 'the tiddler is read out',
+  );
   check(
     (await p.count('[data-layer="cat"] [data-part="paw-right"]')) === 0 && seen.pose === 'fish',
     'the cat does not react to a nibble',
@@ -3757,6 +3761,59 @@ async function surpriseCatches(browser, url, viewport, calm = false) {
   await context.close();
 }
 
+async function rainyFishing(browser, url) {
+  for (const [spot, id, share] of [
+    ['near', 'teal', 0.18],
+    ['deep', 'royal', 0.13],
+    ['deep', 'smiley', 0.15],
+  ]) {
+    const { page, context, errors } = await openHandDriven(browser, url, {
+      viewport: PHONE_SMALLEST,
+      home: true,
+      save: {
+        ...SEASONED,
+        v: 6,
+        hasRod: true,
+        hasStall: true,
+        caught: { minnow: 5, buttonfish: 2 },
+        farm: {
+          day: 3,
+          sales: 0,
+          pets: ['moon', 'queen', 'whiskerfin', 'comet'],
+          carrots: 0,
+          melons: 0,
+          harvested: 0,
+          plots: [{ crop: 'melon', nights: 2 }, ...Array(7).fill(null)],
+        },
+      },
+    });
+    const p = player(page, 'rain');
+    await p.play(1600);
+    if (id === 'teal') {
+      const bed = page.locator('.beds button').first();
+      check(
+        (await bed.textContent()).includes('1 night') &&
+          (await bed.getAttribute('aria-label')).includes('Rain'),
+        'rain shortens the melon forecast',
+      );
+      await p.shot('yard');
+    }
+    await leaveHome(page);
+    await p.play(13000);
+    await p.click('#spot-' + spot);
+    await p.rolls(0, 0, 0, 0.5, share, 0, 0.5);
+    await p.catchFish({ keep: true });
+    await p.play(240);
+    check(
+      (await p.look()).carrying === id && (await page.locator('[data-move="shower"]').isVisible()),
+      id + ' landed in the rain',
+    );
+    await p.shot(id);
+    check(!errors.length, 'no errors catching ' + id);
+    await context.close();
+  }
+}
+
 async function expandedFishing(browser, url, viewport, calm = false) {
   const label = 'new-' + viewport.width + (calm ? '-calm' : '');
   const { page, context, errors } = await openHandDriven(browser, url, {
@@ -4807,11 +4864,23 @@ async function diveAndCook(browser, url) {
   await swim('ArrowRight', 500);
   await swim('ArrowDown', 1350);
   await p.click('#net');
+  await swim('ArrowLeft', 315);
+  await swim('ArrowDown', 1395);
+  check(
+    (await page.textContent('#trip-status')).includes('urchin'),
+    'the net reaches the sea urchin',
+  );
+  await p.click('#net');
+  check((await page.textContent('#dive-bag')).includes('3/6'), 'the urchin takes one bag slot');
   await page.locator('#surface').focus();
   await page.keyboard.press('Space');
   await page.locator('#sprint').focus();
   await page.keyboard.press('Space');
   await p.play(2400);
+  check(
+    (await page.textContent('#farm-news')).includes('urchin +2 coins'),
+    'a safe return pays for the urchin',
+  );
   await page.reload();
   await p.play(1800);
   check(
@@ -6423,6 +6492,7 @@ const browser = await chromium.launch({
 });
 
 try {
+  await rainyFishing(browser, url);
   await surpriseCatches(browser, url, TABLET);
   await surpriseCatches(browser, url, PHONE_SMALLEST, true);
   await installable(browser, url);
