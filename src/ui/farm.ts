@@ -356,7 +356,12 @@ export function createFarm(
   backButton.addEventListener('click', () => market.close());
   market.addEventListener('close', () => {
     changedAt = time();
-    dialog.focus({ preventScroll: true });
+    if (!(
+      document.activeElement instanceof HTMLButtonElement &&
+      document.activeElement.matches(':focus-visible') &&
+      dialog.contains(document.activeElement)
+    ))
+      dialog.focus({ preventScroll: true });
   });
   // A key still held from opening a panel must not press the choice it landed on.
   market.addEventListener('keydown', (event) => {
@@ -1387,6 +1392,9 @@ export function createFarm(
   window.addEventListener('blur', () => {
     if (dialog.open) stopWalking();
   });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && dialog.open && !held.has('trail') && !route) stopWalking();
+  });
   // A tap or click on a button gives the focus back to the yard, so Space
   // goes on using things. The keyboard keeps its focus where it put it.
   dialog.addEventListener('click', (event) => {
@@ -1412,7 +1420,10 @@ export function createFarm(
 
   return {
     dialog,
-    stopWalking,
+    stopWalking() {
+      if (tripView.open()) tripView.stop();
+      else stopWalking();
+    },
     open() {
       arrive(!read().remainingMs, read().insideHouse ? 'door' : 'path');
       if (read().insideHouse) house.open();

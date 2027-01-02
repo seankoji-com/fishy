@@ -55,6 +55,7 @@
 #resume,
 #sound,
 #motion,
+#guide-reset,
 #music {
   background: var(--paper);
   color: var(--ink);
@@ -139,6 +140,32 @@
 }
 #guide form button {
   padding-inline: 0.45em;
+}
+#guide-reset {
+  display: none;
+  border-style: dashed;
+  border-radius: 8px;
+}
+@media (max-height: 520px), (max-width: 760px) {
+  #guide-reset:not([hidden]) {
+    display: block;
+  }
+  .hud--top .hint-box {
+    gap: 1px;
+  }
+  #reef-goal {
+    font-size: 14px;
+    line-height: 1.05;
+  }
+  .hud--top .hint {
+    line-height: 1.1;
+    background-size: 100% 1.1em;
+  }
+}
+.title,
+.hint,
+#reef-goal {
+  background-color: var(--paper);
 }
 #resume {
   background: var(--mint);

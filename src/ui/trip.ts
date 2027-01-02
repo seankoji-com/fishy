@@ -149,6 +149,8 @@ export function createTrip(
     if (document.hidden) stop();
   });
   document.addEventListener('keyup', (e) => release(e.key));
+  for (const type of ['pointerup', 'pointercancel'] as const)
+    window.addEventListener(type, (event) => release(String(event.pointerId)));
   function begin() {
     held.clear();
     const state = read();
@@ -159,7 +161,7 @@ export function createTrip(
     scoopedAt = -Infinity;
     commit(saveDive(state, dive));
     dialog.innerHTML = `<div class="ocean">${water()}
-      <div class="gauges"><strong id="air"></strong><span role="status" id="trip-status"></span><span id="dive-bag"></span></div>
+      <div class="gauges"><strong id="air"></strong><span role="status" id="trip-status"></span><span id="dive-bag"></span><button data-break aria-label="Pause dive">Ⅱ</button></div>
       ${sites.map(({ x, y, item }, i) => `<span data-site="${i}" aria-hidden="true" style="left:${x / 6.4}%;top:${y / 4}%">${food(item)}</span>`).join('')}
       <div class="return"><div class="swim-keys">${Object.keys(arrows)
         .map(
@@ -172,10 +174,15 @@ export function createTrip(
     buttons('[data-swim]').forEach((b) => {
       b.onpointerdown = (e) => {
         if (e.button !== 0) return;
-        b.setPointerCapture(e.pointerId);
+        try {
+          b.setPointerCapture(e.pointerId);
+        } catch {
+          // The window still receives releases outside the arrow.
+        }
         held.set(String(e.pointerId), b.dataset.swim!);
         steer();
       };
+      b.oncontextmenu = (e) => e.preventDefault();
       b.onpointerup =
         b.onpointercancel =
         b.onlostpointercapture =
@@ -360,5 +367,5 @@ export function createTrip(
       returnToBoat();
     }
   };
-  return { plan, frame, open: () => dialog.open };
+  return { plan, frame, stop, open: () => dialog.open };
 }

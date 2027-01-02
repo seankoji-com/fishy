@@ -388,7 +388,12 @@ export function createApp(root: Document, handlers: AppHandlers): App {
   }
   // A press whose capture failed can lift anywhere, and must still end.
   for (const type of ['pointerup', 'pointercancel'] as const) {
-    window.addEventListener(type, (event) => up(`pointer:${event.pointerId}`));
+    window.addEventListener(type, (event) => {
+      const source = `pointer:${event.pointerId}`;
+      up(source);
+      walkUp(source);
+      showWalkHeld();
+    });
   }
   // A long press must reel, not open a menu.
   action.addEventListener('contextmenu', (event) => event.preventDefault());
@@ -830,7 +835,7 @@ export function createApp(root: Document, handlers: AppHandlers): App {
           ? 'Abyssal Coil: owned. Put on your scuba gear at the house mirror, then walk to the pier to fish The Deep Sea'
           : 'Upgrade the Longer Rod to the Abyssal Coil for 300 coins to unlock The Deep Sea',
       );
-      setText('sea-price', seaPrice, seaOwned ? 'Owned · House mirror' : 'Upgrade · $300');
+      setText('sea-price', seaPrice, seaOwned ? 'Owned · House mirror' : `${SEA_ROD_COST} coins`);
       if (shown.kind !== 'cast' || !shown.ready) charging = null;
       const aim =
         !longRod || charging === null ? null : now - charging >= FAR_CAST_MS ? 'Far' : 'Near';

@@ -34,7 +34,8 @@
 .restaurant header,
 .restaurant footer {
   position: absolute;
-  inset: 1.6% 1.5% auto;
+  inset: max(1.6%, env(safe-area-inset-top)) max(1.5%, env(safe-area-inset-right)) auto
+    max(1.5%, env(safe-area-inset-left));
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -46,7 +47,7 @@
 }
 .restaurant footer {
   top: auto;
-  bottom: 2%;
+  bottom: max(2%, env(safe-area-inset-bottom));
   justify-content: center;
 }
 .restaurant header strong,

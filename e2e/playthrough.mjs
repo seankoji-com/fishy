@@ -645,7 +645,7 @@ async function fitsTheScreen(page, where, { thumbs = true } = {}) {
         '.corner',
         '#visit',
         '#walk-home',
-        '#hint',
+        '.hint-box',
         '.shop',
         '.pad',
         '.notes',
@@ -660,6 +660,7 @@ async function fitsTheScreen(page, where, { thumbs = true } = {}) {
         '[data-layer="tackle"]',
         '#spot-near',
         '#spot-deep',
+        '[data-layer="spots"] text:last-child',
       ]),
     };
   }, SCENE.width);
@@ -3028,6 +3029,13 @@ async function extras(browser, url) {
         `visible focus on ${id}`,
       );
     }
+    await smallPage.locator('#guide-reset').click();
+    check(
+      await smallPage.locator('#reset-no:focus').isVisible(),
+      'phone reset starts on the safe choice',
+    );
+    await smallPage.locator('#reset-no').click();
+    await smallPage.locator('#pause').click();
     await smallPage.locator('#resume').click();
   }
   await smallest.close();
@@ -4673,6 +4681,14 @@ async function dinnerRush(browser, url, viewport) {
     JSON.stringify((await saved()).dinner) === JSON.stringify(plate.dinner),
     label + ' reload restores the plate and freezes time',
   );
+  await p.click('#westont [data-break]');
+  await p.play(1500);
+  await p.click('#resume');
+  await page.waitForSelector('#guide', { state: 'hidden' });
+  check(
+    (await saved()).dinner.remainingMs === plate.dinner.remainingMs,
+    label + ' settings keep dinner paused',
+  );
   await p.click('[data-close]');
   await use('seat-0-0');
   const first = await saved();
@@ -4921,6 +4937,19 @@ async function diveAndCook(browser, url) {
   check(await fits(), 'the dive controls fit a landscape phone');
   await p.shot('swim');
   const air = await page.locator('#air').textContent();
+  await p.click('#reef-trip [data-break]');
+  await page.waitForSelector('#guide[open]');
+  await p.play(15000);
+  await p.game('hide', true);
+  await p.game('hide', false);
+  await p.play(15000);
+  await p.click('#resume');
+  await page.waitForSelector('#net:focus');
+  await p.play(10);
+  check(
+    (await page.locator('#air').textContent()) === air,
+    'a paused dive uses no air across a tab switch',
+  );
   await p.game('hide', true);
   await p.play(20000);
   await p.game('hide', false);
@@ -5370,6 +5399,20 @@ async function walkSigns(browser, url) {
     (await atBucket()) && seen.mode === 'go' && !seen.notReady,
     'a press released off the button still lets the sign rest and come ready',
   );
+
+  await page.locator('#walk-right').evaluate((button) => {
+    button.setPointerCapture = () => {
+      throw new DOMException('gone', 'NotFoundError');
+    };
+  });
+  const arrowBox = await page.locator('#walk-right').boundingBox();
+  await page.mouse.move(arrowBox.x + arrowBox.width / 2, arrowBox.y + arrowBox.height / 2);
+  await page.mouse.down();
+  await p.play(80);
+  await page.mouse.move(10, 200);
+  await page.mouse.up();
+  await p.play(20);
+  check(!(await p.look()).walking, 'lifting outside an uncaptured arrow ends the walk');
 
   // Clicks with no press behind them can also reel a fish all the way in.
   await p.walkTo('edge');
@@ -5876,8 +5919,8 @@ async function animalsInTheBarn(browser, url, viewport) {
     `${name}: an empty barn has only the outline of a rainbow`,
   );
   check(
-    view.buttons.slice().sort().join() === 'barn-exit,farmer,mat',
-    `${name}: only the barn's own buttons show in the barn (${view.buttons.join(', ')})`,
+    view.buttons.slice().sort().join() === 'barn-exit,farmer,mat,yard-pause',
+    `${name}: only Pause and the barn's own buttons show in the barn (${view.buttons.join(', ')})`,
   );
   await barnFits(page, `${name}, empty barn`);
   await p.shot('empty');
@@ -6162,7 +6205,9 @@ async function enterHouse(page, p) {
   await p.play(2100);
   await p.play(50);
   if (await page.locator('#meeting').isVisible()) {
-    await page.locator('#kitten-name').fill('Pepper');
+    await page.locator('#kitten-name').fill('Pe');
+    await page.keyboard.type('pper');
+    check(!(await p.count('#guide[open]')), 'typing p in the kitten name keeps the form open');
     await page.keyboard.press('Enter');
   }
   await p.play(50);
@@ -6193,6 +6238,10 @@ async function kittenGames(browser, url, viewport) {
   check((await hearts(0)) && (await fits()), label + ' names the kitten and fits room controls');
   if (viewport === PHONE_SMALLEST) await checkRoomSizes(page, '#house');
   await p.shot('house');
+  await p.click('#house [data-break]');
+  await page.waitForSelector('#guide[open]');
+  await p.click('#resume');
+  await page.waitForSelector('#guide', { state: 'hidden' });
   await p.click('#mirror');
   await p.play(2000);
   await p.click('#wardrobe');

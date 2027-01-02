@@ -58,7 +58,7 @@ export function createHouse(
       <g data-kitten></g>
       <g data-toy-art></g>
     </svg>
-    <header><p id="friendship"></p><p id="house-news" role="status"></p></header>
+    <header><p id="friendship"></p><p id="house-news" role="status"></p><button data-break aria-label="Pause and settings">Ⅱ</button></header>
     <button id="back-yard" aria-label="Back to yard"><span>Yard</span></button>
     <div id="tiles">${tileNames.map((name, i) => `<button class="tile" data-tile="${i}" aria-label="${name} tile"></button>`).join('')}</div>
     <footer>

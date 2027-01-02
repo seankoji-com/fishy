@@ -504,15 +504,21 @@ homeSign.addEventListener('click', visitFarm);
 const resetDialog = document.querySelector<HTMLDialogElement>('#reset-confirm')!;
 function pauseFor(dialog: HTMLDialogElement) {
   const home = yard.dialog.open;
+  const activity = document.querySelector<HTMLDialogElement>(
+    '#house[open], #reef-trip[open], #westont[open]',
+  );
   if (
     (home && dialog !== guide) ||
-    document.querySelector('dialog[open]:not(#farm)') ||
+    document.querySelector('dialog[open]:not(#farm, #house, #reef-trip, #westont)') ||
+    (activity && !activity.querySelector<HTMLElement>('[data-break]')?.getClientRects().length) ||
     document.querySelector('#rotate')!.getClientRects().length
   )
     return;
   if (dialog === guide) {
     guide.querySelector('#guide-heading')!.textContent = home ? 'Taking a break' : 'Fishing break';
-    guide.querySelector<HTMLElement>('#home-help')!.hidden = !home;
+    guide.querySelector<HTMLElement>('#home-help')!.hidden = !home || !!activity;
+    guide.querySelector<HTMLElement>('#guide-reset')!.hidden =
+      home || document.querySelector('#reset')!.getAttribute('aria-disabled') === 'true';
     guide.querySelector<HTMLElement>('#dock-help')!.hidden = home;
     guide.querySelector('#rod-help')!.textContent = touch
       ? 'Longer Rod? Tap near or deep, then tap Cast.'
@@ -532,11 +538,21 @@ function pauseFor(dialog: HTMLDialogElement) {
   dialog.showModal();
   sound.pause(true);
 }
+document.addEventListener('click', (event) => {
+  if (event.target instanceof Element && event.target.closest('[data-break]')) pauseFor(guide);
+});
+document.querySelector('#guide-reset')!.addEventListener('click', () => {
+  guide.close();
+  document.querySelector<HTMLButtonElement>('#reset')!.click();
+});
 document.querySelector('#yard-pause')!.addEventListener('click', () => pauseFor(guide));
 document.querySelector('#pause')!.addEventListener('click', () => pauseFor(guide));
 document.addEventListener('keydown', (event) => {
   if (
     changed.open ||
+    event.defaultPrevented ||
+    (event.target instanceof Element &&
+      event.target.closest('input, textarea, select, [contenteditable]')) ||
     event.repeat ||
     event.ctrlKey ||
     event.metaKey ||
@@ -554,8 +570,12 @@ function resumeGame(event: Event) {
   if (paused()) return;
   sound.pause(false);
   yardClock.resume();
-  if (yard.dialog.open) yard.dialog.focus({ preventScroll: true });
-  else {
+  if (yard.dialog.open) {
+    const dive = document.querySelector<HTMLButtonElement>('#reef-trip[open] #net');
+    if (dive) dive.focus({ preventScroll: true });
+    else if (!document.querySelector('#house[open], #westont[open]'))
+      yard.dialog.focus({ preventScroll: true });
+  } else {
     if (event.target === guide)
       document.querySelector<HTMLButtonElement>('#action')!.focus({ preventScroll: true });
     clock.resume();
@@ -601,6 +621,7 @@ document.addEventListener('visibilitychange', () => {
     clock.pause();
     yardClock.pause();
     sound.pause(true);
+    savePierTime();
   } else {
     if (paused()) return;
     yardClock.resume();
@@ -610,7 +631,8 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
-window.addEventListener('pagehide', () => {
+window.addEventListener('pagehide', savePierTime);
+function savePierTime() {
   if (!changed.open && state.dayEndsAt !== null) {
     const now = clock.now();
     const current = tick(state, now);
@@ -620,7 +642,7 @@ window.addEventListener('pagehide', () => {
     };
     persist(JSON.stringify(toSave(final)));
   }
-});
+}
 if (document.hidden) clock.pause();
 if (state.onPier) state = startShift(state, clock.now());
 else {

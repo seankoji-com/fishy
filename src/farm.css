@@ -80,6 +80,10 @@ body[data-sunset='true'] #scene > rect:first-of-type {
 #land [data-barn] .wash {
   stroke: none;
 }
+[data-prompt] {
+  stroke-width: 7px;
+  stroke-linejoin: round;
+}
 .yard-letter {
   stroke: var(--paper);
   stroke-width: 3px;
