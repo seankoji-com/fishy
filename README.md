@@ -55,7 +55,7 @@ With the Longer Rod, tap **Space** or **Shift** to cast near. Hold it until the 
 
 Everything in the drawing moves: the marker lines wobble, the water and the clouds drift, the cat breathes, blinks and swishes its tail, and the fish in the bucket flop. If your device asks for reduced motion, the wobble, the shaking and the things thrown through the air are left out, and the rest slows down.
 
-Progress is saved in the browser, a fish in the cat's paw included. The customers start again when you come back. **Start over**, on the note at the bottom of the screen, clears the save. On a phone the note has no room for it, and Tab still reaches it.
+Progress is saved in the browser, a fish in the cat's paw included. The customers start again when you come back. Choose **Start over** at the bottom of the dock to clear your save. On a phone, open **Pause** at the dock to find it. The game asks before it clears anything.
 
 ## Analytics
 
@@ -97,7 +97,7 @@ Step through the house door. Change into scuba gear at the mirror once you have 
 
 Make a sale to grow coral under the dock. Earn six coins to meet the seahorse. Spending coins counts towards that goal too. Buy both upgrades to bring in a turtle, serve two minnows in one order to open the pearl shell, then land a Buttonfish at least 24 cm long to crown the turtle. The game remembers earlier catches and orders.
 
-During a fight, the colour filling the reel button shows how close the fish is to landing. Watch the separate Snap! meter to see how tight the line is. Press P or tap Pause to stop the clock and change Music and FX separately. Both start on after your first input. The browser remembers your choices when storage is available. The tune slows down at bedtime. Listen for the float going under, then check the size of the shadow before you hook.
+During a fight, the colour filling the reel button shows how close the fish is to landing. Watch the separate Snap! meter to see how tight the line is. Press P or tap Pause at home, on the dock or during a dive. During dinner, pause and choose **Settings**. A break stops the clock, including your air supply on a dive. Music and FX start on after your first input. Switch **Calm** on to reduce motion. If your device already requests reduced motion, Calm stays on. The browser remembers your choices when storage is available. The tune slows down at bedtime. Listen for the float going under, then check the size of the shadow before you hook.
 
 ## Run it locally
 

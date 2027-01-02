@@ -1,3 +1,4 @@
+import { reducedMotion } from './motion';
 import { aisle, follow } from '../game/aisles';
 import {
   nightsToHarvest,
@@ -196,6 +197,7 @@ export function createFarm(
   resume: () => void,
   commit: (state: GameState) => void,
   time: () => number,
+  touch: () => boolean,
   cluck: () => void = () => {},
 ) {
   const read = () => game().farm;
@@ -207,8 +209,7 @@ export function createFarm(
   const eggs = dialog.querySelector<HTMLElement>('.eggs')!;
   const button = (id: string) => dialog.querySelector<HTMLButtonElement>('#' + id)!;
   const news = dialog.querySelector('#farm-news')!;
-  const calm = matchMedia('(prefers-reduced-motion: reduce)');
-  const touch = matchMedia('(pointer: coarse)');
+
   // What the cat could use from where it stands, written over its head.
   const prompt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
   prompt.setAttribute('class', 'yard-letter');
@@ -296,10 +297,14 @@ export function createFarm(
   const market = document.querySelector<HTMLDialogElement>('#market')!;
   const wares = market.querySelector('#wares')!;
   const marketNews = market.querySelector('#market-news')!;
+  let lastOffer: HTMLButtonElement | undefined;
   const offers = shopItems.map((item) => {
     const offer = document.createElement('button');
     offer.type = 'button';
     offer.dataset.buy = item;
+    offer.onfocus = () => {
+      lastOffer = offer;
+    };
     offer.onclick = () => {
       const before = game();
       const after = improve(before, item, Math.random);
@@ -322,7 +327,8 @@ export function createFarm(
     const { coins, farm } = game();
     market.querySelector('#market-title')!.textContent = `Home upgrades · ${countCoins(coins)}`;
     marketNews.textContent = message;
-    wares.replaceChildren(...offers.map(({ offer }) => offer));
+    if (wares.firstElementChild !== offers[0]?.offer)
+      wares.replaceChildren(...offers.map(({ offer }) => offer));
     market.querySelector('#market-back')!.textContent = 'Back home';
     for (const { offer, item } of offers) {
       const { name, cost, detail } = improvements[item];
@@ -342,13 +348,20 @@ export function createFarm(
     if (leaving) return;
     stopWalking();
     showOffers('Choose an upgrade. Tap a locked item to see what it needs.');
+    const previous = lastOffer;
     market.showModal();
+    previous?.focus({ preventScroll: true });
   };
   const backButton = market.querySelector<HTMLButtonElement>('button#market-back')!;
   backButton.addEventListener('click', () => market.close());
   market.addEventListener('close', () => {
     changedAt = time();
-    dialog.focus({ preventScroll: true });
+    if (!(
+      document.activeElement instanceof HTMLButtonElement &&
+      document.activeElement.matches(':focus-visible') &&
+      dialog.contains(document.activeElement)
+    ))
+      dialog.focus({ preventScroll: true });
   });
   // A key still held from opening a panel must not press the choice it landed on.
   market.addEventListener('keydown', (event) => {
@@ -695,8 +708,8 @@ export function createFarm(
       patted: patted && { id: patted.id, age: (now - patted.at) / 1000 },
       arriving: arriving && { id: arriving.id, since: now - arriving.at },
     };
-    animateBarn(land, now, calm.matches, extras);
-    drawInFront(overTheCat(catAt(now).y, read(), pooSlots, now, calm.matches, extras));
+    animateBarn(land, now, reducedMotion(), extras);
+    drawInFront(overTheCat(catAt(now).y, read(), pooSlots, now, reducedMotion(), extras));
   }
 
   /** Each `use` follows the drawing it copies, so only a change of list redraws. */
@@ -939,7 +952,7 @@ export function createFarm(
     entry = 'stay';
     key = '';
     since = 0;
-    dialog.style.filter = calm.matches ? '' : 'brightness(.55)';
+    dialog.style.filter = reducedMotion() ? '' : 'brightness(.55)';
     draw(
       to === 'centre'
         ? 'Welcome to the fish breeding centre! Step on the portal to go home.'
@@ -1285,7 +1298,7 @@ export function createFarm(
               : pondHint(game()),
     );
     if (!dialog.open) dialog.showModal();
-    dialog.style.filter = calm.matches ? '' : 'brightness(.55)';
+    dialog.style.filter = reducedMotion() ? '' : 'brightness(.55)';
     // The yard itself has the focus, so Space uses things and the arrows walk.
     dialog.focus({ preventScroll: true });
   }
@@ -1377,9 +1390,10 @@ export function createFarm(
     if (ARROWS[event.key] && held.delete(event.key)) steer();
   });
   window.addEventListener('blur', () => {
-    held.clear();
-    running = false;
-    if (dialog.open) steer();
+    if (dialog.open) stopWalking();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && dialog.open && !held.has('trail') && !route) stopWalking();
   });
   // A tap or click on a button gives the focus back to the yard, so Space
   // goes on using things. The keyboard keeps its focus where it put it.
@@ -1406,20 +1420,24 @@ export function createFarm(
 
   return {
     dialog,
+    stopWalking() {
+      if (tripView.open()) tripView.stop();
+      else stopWalking();
+    },
     open() {
       arrive(!read().remainingMs, read().insideHouse ? 'door' : 'path');
       if (read().insideHouse) house.open();
       else if (game().westont) westont.open();
     },
     frame(now: number) {
-      if (westont.dialog.open) return westont.frame(now, calm.matches);
-      if (house.room.open) return house.frame(now, calm.matches);
-      if (tripView.open()) return tripView.frame(now, calm.matches);
+      if (westont.dialog.open) return westont.frame(now, reducedMotion());
+      if (house.room.open) return house.frame(now, reducedMotion());
+      if (tripView.open()) return tripView.frame(now, reducedMotion());
       if (!since) since = now;
       if (enteredAt === null) enteredAt = now;
       if (dialog.style.filter)
         dialog.style.filter =
-          calm.matches || now - since >= 320
+          reducedMotion() || now - since >= 320
             ? ''
             : `brightness(${0.55 + (0.45 * (now - since)) / 320})`;
       const farm = read();
@@ -1448,11 +1466,11 @@ export function createFarm(
         return;
       }
       const doorway =
-        entry === 'door' && !calm.matches ? Math.min(1, (now - enteredAt) / DOOR_MS) : 1;
+        entry === 'door' && !reducedMotion() ? Math.min(1, (now - enteredAt) / DOOR_MS) : 1;
       const inside = 1 - doorway;
       // Up the path from the dock, the cat takes its last few steps into view.
       const arriving =
-        entry === 'path' && !calm.matches ? 1 - Math.min(1, (now - enteredAt) / PATH_MS) : 0;
+        entry === 'path' && !reducedMotion() ? 1 - Math.min(1, (now - enteredAt) / PATH_MS) : 0;
       const stepping = !!route || walk.dx !== 0 || walk.dy !== 0 || arriving > 0;
       const t = (now - since) / 1000;
       const pace = route || walk.run ? STEP_MS / 2 : STEP_MS;
@@ -1470,7 +1488,7 @@ export function createFarm(
       if (where === 'barn') animateInside(now, cluckTimes(now));
       else {
         drawInFront([]);
-        animateYard(land, now - since, calm.matches, {
+        animateYard(land, now - since, reducedMotion(), {
           clucks: cluckTimes(now),
           feed:
             fedAt === null || (now - fedAt) / 1000 >= FEED_SECONDS
@@ -1483,7 +1501,7 @@ export function createFarm(
       const spot = spotAt(farm, at, where, breedingOpen(game()));
       // While an animal does its trick, the words get out of the way of it.
       const text =
-        touch.matches || patted
+        touch() || patted
           ? ''
           : !moved
             ? // In the barn the longer line would lie across the lobster.

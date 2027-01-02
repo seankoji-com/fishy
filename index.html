@@ -159,7 +159,7 @@
                 />
                 <ellipse cx="36" cy="19" rx="13" ry="5" fill="#ffed75" />
                 <path d="M30 19h11M37 24v12q7 8 7 -1" /></svg
-              ><strong>Abyssal Coil</strong><span>Upgrade · $300</span>
+              ><strong>Abyssal Coil</strong><span>300 coins</span>
             </button>
             <h2 class="sr-only" id="shop-heading">Shop</h2>
             <article class="item" id="item-stall">
@@ -286,6 +286,14 @@
         <button type="button" id="upgrades" aria-haspopup="dialog">Upgrades</button>
         <button type="button" id="outing">Dive</button>
         <p id="produce"></p>
+        <button
+          type="button"
+          id="yard-pause"
+          aria-haspopup="dialog"
+          aria-label="Pause and settings"
+        >
+          Ⅱ<span> Pause</span>
+        </button>
       </header>
       <footer>
         <p id="farm-news" role="status"></p>
@@ -330,22 +338,27 @@
     <dialog id="reef-trip" aria-label="Reef dive"></dialog>
     <dialog id="guide" aria-labelledby="guide-heading">
       <h2 id="guide-heading">Fishing break</h2>
-      <p>
-        <strong>Watch the float.</strong> Let tiny fish and drifting objects pass. Hook a big fish
-        when it pulls the float under.
-      </p>
-      <p>
-        <strong>Feel the pull.</strong> Hold to reel, release when the fish pulls, then hold again.
-        Fill the button without hitting Snap!
-      </p>
-      <p>
-        <strong>Work the dock.</strong> Walk with ← →, tap a place or press the big button. Carry a
-        fish to the stall or keep it in the bucket. Press ← again at the stall to walk home.
-      </p>
-      <p>Longer Rod? Tap Shift or Space for near. Hold and release for far. P pauses.</p>
+      <p id="home-help" hidden></p>
+      <div id="dock-help">
+        <p>
+          <strong>Watch the float.</strong> Let tiny fish and drifting objects pass. Hook a big fish
+          when it pulls the float under.
+        </p>
+        <p>
+          <strong>Feel the pull.</strong> Hold to reel, release when the fish pulls, then hold
+          again. Fill the button without hitting Snap!
+        </p>
+        <p>
+          <strong>Work the dock.</strong> Walk with ← →, tap a place or press the big button. Carry
+          a fish to the stall or keep it in the bucket. Press ← again at the stall to walk home.
+        </p>
+        <p id="rod-help"></p>
+      </div>
       <form method="dialog">
         <button type="button" id="sound"></button>
         <button type="button" id="music"></button>
+        <button type="button" id="motion"></button>
+        <button type="button" id="guide-reset">Start over</button>
         <button type="submit" id="resume" autofocus>Keep fishing</button>
       </form>
     </dialog>

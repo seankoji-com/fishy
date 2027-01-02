@@ -530,9 +530,9 @@ function spotLabel(id: SpotId, view: SceneView): string {
   const selected = view.spot === id;
   if (!open) {
     return (
-      sketch(padlock(), { at: `translate(${spot.x} ${spot.y - 3})`, stroke: 2.2 }) +
-      text(spot.x - 6, spot.y + 29, 'Longer Rod', { halo: true }) +
-      text(spot.x - 6, spot.y + 46, 'opens this', { halo: true })
+      sketch(padlock(), { at: `translate(${spot.x} ${spot.y - 13})`, stroke: 2.2 }) +
+      text(spot.x - 6, spot.y + 19, 'Longer Rod', { halo: true }) +
+      text(spot.x - 6, spot.y + 36, 'opens this', { halo: true })
     );
   }
   if (id === 'ocean') return text(514, 263, 'The Deep Sea', { halo: true });
@@ -1586,7 +1586,7 @@ export function createScene(svg: SVGSVGElement): Scene {
       parts.shout.textContent = fight.cue ?? '';
     // Keep the word on the paper, clear of the cat and the right-hand edge.
     move(parts.shout, 'x', String(Math.min(Math.max(x, DECK_END + 44), SCENE.width - 42)));
-    move(parts.shout, 'y', String(y - 24));
+    move(parts.shout, 'y', String(Math.min(y - 24, WATER_Y - 12)));
 
     // The fish itself, seen through the water: it faces out to sea when it
     // pulls, and comes round to the dock when it is being reeled in.

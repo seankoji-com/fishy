@@ -645,7 +645,7 @@ async function fitsTheScreen(page, where, { thumbs = true } = {}) {
         '.corner',
         '#visit',
         '#walk-home',
-        '#hint',
+        '.hint-box',
         '.shop',
         '.pad',
         '.notes',
@@ -660,6 +660,7 @@ async function fitsTheScreen(page, where, { thumbs = true } = {}) {
         '[data-layer="tackle"]',
         '#spot-near',
         '#spot-deep',
+        '[data-layer="spots"] text:last-child',
       ]),
     };
   }, SCENE.width);
@@ -761,6 +762,7 @@ async function wordsOnWaterHaveHalo(page, when, expected) {
             const style = getComputedStyle(word);
             return {
               word: word.textContent,
+              cue: word.matches('[data-fight="shout"]'),
               shown: box.width > 0 && style.visibility !== 'hidden',
               // Where the middle of the word is, in scene units.
               x: (box.left + box.width / 2 - frame.left) / scale,
@@ -770,7 +772,8 @@ async function wordsOnWaterHaveHalo(page, when, expected) {
           })
           // The water starts below the dock, which stands in it up to its
           // end. A word that straddles the waterline counts as on the water.
-          .filter(({ shown, x, y }) => shown && y > waterY - 10 && x > deckEnd)
+          // The pull cue keeps its halo even when it clears the waves.
+          .filter(({ shown, x, y, cue }) => shown && (cue || y > waterY - 10) && x > deckEnd)
       );
     },
     { across: SCENE.width, waterY: WATER_Y, deckEnd: DECK_END },
@@ -781,7 +784,7 @@ async function wordsOnWaterHaveHalo(page, when, expected) {
     bare.length === 0 && missing.length === 0,
     `${when}: the words on the water have the paper halo` +
       (bare.length ? ` (no halo: ${bare.join(', ')})` : '') +
-      (missing.length ? ` (not on the water: ${missing.join(', ')})` : ''),
+      (missing.length ? ` (missing label: ${missing.join(', ')})` : ''),
   );
 }
 
@@ -1565,6 +1568,13 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
       );
       await letteringIsReadable(page, 'pulling', ['Let go!', 'near']);
       await wordsOnWaterHaveHalo(page, 'pulling', ['Let go!', 'near']);
+      check(
+        await page.locator('[data-fight="shout"]').evaluate((cue, water) => {
+          const scene = document.querySelector('#scene').getBoundingClientRect();
+          return cue.getBoundingClientRect().bottom < scene.top + scene.height * water;
+        }, WATER_Y / SCENE.height),
+        'the pull cue clears the waterline',
+      );
       await p.shot('10-fight-pulling');
     },
     async letGo() {
@@ -2877,7 +2887,7 @@ async function farmFits(page, name) {
         farm.open &&
         farm.scrollHeight <= farm.clientHeight &&
         farm.scrollWidth <= farm.clientWidth &&
-        buttons.map((button) => button.id).join(',') === 'path,upgrade,sleep' &&
+        buttons.map((button) => button.id).join(',') === 'path,yard-pause,upgrade,sleep' &&
         buttons.every((button) => {
           const r = button.getBoundingClientRect();
           return (
@@ -3018,7 +3028,7 @@ async function extras(browser, url) {
       `the full pause guide fits at ${viewport.width}x${viewport.height}`,
     );
     await smallPage.screenshot({ path: join(shots, `guide-${viewport.width}.png`) });
-    for (const id of ['resume', 'sound', 'music']) {
+    for (const id of ['resume', 'sound', 'music', 'motion']) {
       await smallPage.keyboard.press('Tab');
       await smallPage.focus('#' + id);
       check(
@@ -3028,6 +3038,13 @@ async function extras(browser, url) {
         `visible focus on ${id}`,
       );
     }
+    await smallPage.locator('#guide-reset').click();
+    check(
+      await smallPage.locator('#reset-no:focus').isVisible(),
+      'phone reset starts on the safe choice',
+    );
+    await smallPage.locator('#reset-no').click();
+    await smallPage.locator('#pause').click();
     await smallPage.locator('#resume').click();
   }
   await smallest.close();
@@ -3323,6 +3340,8 @@ async function extras(browser, url) {
   await blockedPage.keyboard.press('ArrowLeft');
   await blockedPage.locator('#sound').click();
   await blockedPage.locator('#sound[aria-pressed="false"]').waitFor();
+  await blockedPage.locator('#motion').click();
+  check((await blockedPage.locator('html.calm').count()) === 1, 'calm works with blocked storage');
   await blockedPage.locator('#music').click();
   check(
     (await blockedPage.locator('#music').getAttribute('aria-pressed')) === 'false',
@@ -3506,6 +3525,12 @@ async function farmAndCasting(browser, url) {
   );
   await p.play(100);
   check(
+    (await page.locator('#hint').textContent()) === 'Shift or Space · tap near, hold far',
+    'keyboard movement on a touch device switches the casting hint',
+  );
+  await p.click('#spot-deep');
+  await p.play(100);
+  check(
     (await page.locator('#hint').textContent()) === 'Tap near or deep, then Cast',
     'touch players see how to select a casting spot',
   );
@@ -3624,6 +3649,18 @@ async function paidGarden(browser, url) {
     await p.click('[data-buy="chicken"]');
     check((await p.count('[data-barn] [data-chicken]')) === i, `paid chicken ${i} appears`);
   }
+  check(
+    (await p.count('[data-buy="chicken"]:focus')) === 1,
+    'buying keeps the selected upgrade focused',
+  );
+  await p.click('#market-back');
+  await p.click('#upgrades');
+  check(
+    (await p.count('[data-buy="chicken"]:focus')) === 1,
+    'reopening upgrades restores the last choice',
+  );
+  await page.keyboard.press('p');
+  check(!(await p.count('#guide[open]')), 'pause leaves an open shop in control');
   await p.click('#market-back');
   const henAt = () => page.locator('[data-chicken="0"]').getAttribute('transform');
   const henBefore = await henAt();
@@ -3758,6 +3795,52 @@ async function surpriseCatches(browser, url, viewport, calm = false) {
   await p.shot('sold');
   check((await p.sell()) === 20 && (await p.look()).carrying === 'none', label + ' seal sold once');
   check(errors.length === 0, label + ' no page errors');
+  await context.close();
+}
+
+async function homeBreak(browser, url) {
+  const { context, page, errors } = await openHandDriven(browser, url, {
+    home: true,
+    viewport: PHONE_SMALLEST,
+    deviceScaleFactor: 1,
+  });
+  const p = player(page, 'home-break');
+  await p.play(1000);
+  await page.keyboard.down('ArrowLeft');
+  await p.play(150);
+  await page.keyboard.press('p');
+  await page.keyboard.up('ArrowLeft');
+  await page.waitForSelector('#guide[open]');
+  const yard = await page.locator('#land').innerHTML();
+  await p.game('hide', true);
+  await p.game('hide', false);
+  await p.play(4000);
+  check(yard === (await page.locator('#land').innerHTML()), 'a tab switch keeps the yard paused');
+  await p.click('#motion');
+  await p.click('#resume');
+  await page.waitForSelector('#farm:focus');
+  await p.play(100);
+  const cat = '#home-cat [data-kitty]';
+  const before = await feet(page, cat);
+  await p.play(500);
+  check(before.x === (await feet(page, cat)).x, 'resuming releases the held arrow');
+  await page.reload();
+  await p.play(500);
+  await p.click('#yard-pause');
+  check((await page.locator('#motion[aria-pressed=true]').count()) === 1, 'calm survives reload');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.waitForSelector('#motion[aria-disabled=true]');
+  await p.click('#motion');
+  check((await page.locator('html.calm').count()) === 1, 'device motion preference wins');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.waitForSelector('#motion[aria-disabled=false]');
+  await p.click('#motion');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#farm:focus');
+  check(
+    !(await page.locator('html.calm').count()) && !errors.length,
+    'normal motion returns without errors',
+  );
   await context.close();
 }
 
@@ -4607,6 +4690,14 @@ async function dinnerRush(browser, url, viewport) {
     JSON.stringify((await saved()).dinner) === JSON.stringify(plate.dinner),
     label + ' reload restores the plate and freezes time',
   );
+  await p.click('#westont [data-break]');
+  await p.play(1500);
+  await p.click('#resume');
+  await page.waitForSelector('#guide', { state: 'hidden' });
+  check(
+    (await saved()).dinner.remainingMs === plate.dinner.remainingMs,
+    label + ' settings keep dinner paused',
+  );
   await p.click('[data-close]');
   await use('seat-0-0');
   const first = await saved();
@@ -4855,6 +4946,19 @@ async function diveAndCook(browser, url) {
   check(await fits(), 'the dive controls fit a landscape phone');
   await p.shot('swim');
   const air = await page.locator('#air').textContent();
+  await p.click('#reef-trip [data-break]');
+  await page.waitForSelector('#guide[open]');
+  await p.play(15000);
+  await p.game('hide', true);
+  await p.game('hide', false);
+  await p.play(15000);
+  await p.click('#resume');
+  await page.waitForSelector('#net:focus');
+  await p.play(10);
+  check(
+    (await page.locator('#air').textContent()) === air,
+    'a paused dive uses no air across a tab switch',
+  );
   await p.game('hide', true);
   await p.play(20000);
   await p.game('hide', false);
@@ -5063,6 +5167,13 @@ async function breedingCentre(browser, url, viewport) {
     (await page.locator('#farm-title').textContent()) === 'Fish breeding centre' &&
       (await page.locator('.boxes button').first().textContent()).includes('2/10'),
     `${name}: the portal leads to the centre, where both parrotfish share a box`,
+  );
+  check(
+    await page.evaluate(() => {
+      const sign = document.querySelector('#land [data-sign] text').getBoundingClientRect();
+      return document.querySelector('#produce').getBoundingClientRect().left > sign.right;
+    }),
+    name + ' coins stay clear of the breeding centre sign',
   );
   await p.shot('centre');
   check(
@@ -5304,6 +5415,22 @@ async function walkSigns(browser, url) {
     (await atBucket()) && seen.mode === 'go' && !seen.notReady,
     'a press released off the button still lets the sign rest and come ready',
   );
+
+  await page.locator('#walk-right').evaluate((button) => {
+    button.setPointerCapture = () => {
+      throw new DOMException('gone', 'NotFoundError');
+    };
+  });
+  const arrowBox = await page.locator('#walk-right').boundingBox();
+  await page.mouse.move(arrowBox.x + arrowBox.width / 2, arrowBox.y + arrowBox.height / 2);
+  await page.mouse.down();
+  await p.play(80);
+  check((await p.look()).walking, 'an uncaptured arrow starts the walk');
+  await page.mouse.move(10, 200);
+  await page.mouse.up();
+  // Releasing within reach walks the last few steps back to the bucket.
+  await p.play(100);
+  check(await atBucket(), 'lifting outside an uncaptured arrow ends the walk at the bucket');
 
   // Clicks with no press behind them can also reel a fish all the way in.
   await p.walkTo('edge');
@@ -5810,8 +5937,8 @@ async function animalsInTheBarn(browser, url, viewport) {
     `${name}: an empty barn has only the outline of a rainbow`,
   );
   check(
-    view.buttons.slice().sort().join() === 'barn-exit,farmer,mat',
-    `${name}: only the barn's own buttons show in the barn (${view.buttons.join(', ')})`,
+    view.buttons.slice().sort().join() === 'barn-exit,farmer,mat,yard-pause',
+    `${name}: only Pause and the barn's own buttons show in the barn (${view.buttons.join(', ')})`,
   );
   await barnFits(page, `${name}, empty barn`);
   await p.shot('empty');
@@ -6096,7 +6223,9 @@ async function enterHouse(page, p) {
   await p.play(2100);
   await p.play(50);
   if (await page.locator('#meeting').isVisible()) {
-    await page.locator('#kitten-name').fill('Pepper');
+    await page.locator('#kitten-name').fill('Pe');
+    await page.keyboard.type('pper');
+    check(!(await p.count('#guide[open]')), 'typing p in the kitten name keeps the form open');
     await page.keyboard.press('Enter');
   }
   await p.play(50);
@@ -6127,6 +6256,10 @@ async function kittenGames(browser, url, viewport) {
   check((await hearts(0)) && (await fits()), label + ' names the kitten and fits room controls');
   if (viewport === PHONE_SMALLEST) await checkRoomSizes(page, '#house');
   await p.shot('house');
+  await p.click('#house [data-break]');
+  await page.waitForSelector('#guide[open]');
+  await p.click('#resume');
+  await page.waitForSelector('#guide', { state: 'hidden' });
   await p.click('#mirror');
   await p.play(2000);
   await p.click('#wardrobe');
@@ -6492,6 +6625,7 @@ const browser = await chromium.launch({
 });
 
 try {
+  await homeBreak(browser, url);
   await rainyFishing(browser, url);
   await surpriseCatches(browser, url, TABLET);
   await surpriseCatches(browser, url, PHONE_SMALLEST, true);

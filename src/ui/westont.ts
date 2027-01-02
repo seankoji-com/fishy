@@ -86,13 +86,13 @@ export function createWestont(
     number,
     { start: number; path: ReturnType<typeof leg>; end: YardPoint }
   >();
-  function seatGuests(game: GameState, now: number) {
+  function seatGuests(game: GameState, now: number, calm: boolean) {
     const d = game.dinner;
     const elapsed = d.remainingMs - (now - last);
     for (const [id, { start, path, end }] of arrivals) {
       const element = dialog.querySelector(`[data-guest="${id}"]`);
       const progress = Math.max(0, (start - elapsed) / 1150);
-      if (!element || progress >= 1) {
+      if (calm || !element || progress >= 1) {
         element?.removeAttribute('transform');
         arrivals.delete(id);
         continue;
@@ -200,7 +200,7 @@ export function createWestont(
   function pause() {
     paused = true;
     showPanel(
-      '<h2>Dinner break</h2><p>The clock is stopped. Take your time!</p><button data-close>Resume dinner</button>',
+      '<h2>Dinner break</h2><p>The clock is stopped. Take your time!</p><button data-close>Resume dinner</button><button data-break>Settings</button>',
     );
   }
   function visit() {
@@ -376,7 +376,7 @@ export function createWestont(
         else focus();
       }
     }
-    seatGuests(game, now);
+    seatGuests(game, now, calm);
     drawServer(game, now);
     const at = position(now);
     if (route && at === route.steps.at(-1)) {
@@ -449,7 +449,7 @@ export function createWestont(
   };
   panel.onclick = (e) => {
     const button = (e.target as HTMLElement).closest('button');
-    if (!button) return;
+    if (!button || button.hasAttribute('data-break')) return;
     if (button.hasAttribute('data-close')) return dismiss();
     const { table, action, reason } = button.dataset;
     if (reason) {

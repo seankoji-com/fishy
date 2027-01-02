@@ -213,6 +213,7 @@ p {
 
 .hud--top {
   top: 0;
+  padding-top: max(var(--gap), env(safe-area-inset-top));
   align-items: flex-start;
 }
 
@@ -1311,6 +1312,12 @@ button:focus-visible,
 /* ------------------------------------------------------------------ */
 
 @media (prefers-reduced-motion: reduce) {
+  html:not(.calm) * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+html.calm {
   *,
   *::before,
   *::after {

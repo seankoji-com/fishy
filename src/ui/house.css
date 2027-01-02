@@ -43,9 +43,9 @@
   text-align: center;
 }
 #house header {
-  top: 1%;
+  top: max(1%, env(safe-area-inset-top));
   justify-content: space-between;
-  padding: 0 1%;
+  padding: 0 max(1%, env(safe-area-inset-right)) 0 max(1%, env(safe-area-inset-left));
 }
 #friendship {
   max-width: 40%;
@@ -58,7 +58,7 @@
   flex: 1;
 }
 #house footer {
-  bottom: 2%;
+  bottom: max(2%, env(safe-area-inset-bottom));
 }
 #house button,
 #house input {

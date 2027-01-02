@@ -54,6 +54,8 @@
 #pause,
 #resume,
 #sound,
+#motion,
+#guide-reset,
 #music {
   background: var(--paper);
   color: var(--ink);
@@ -83,10 +85,18 @@
   background: var(--paper);
   padding: 22px;
 }
+#yard-pause,
 #pause {
   font-size: clamp(16px, calc(var(--u) * 10), 22px);
 }
 @media (max-width: 900px) {
+  #farm #yard-pause {
+    min-width: 44px;
+    font-size: 18px;
+  }
+  #yard-pause span {
+    display: none;
+  }
   #pause {
     font-size: 0;
     min-width: 44px;
@@ -122,18 +132,51 @@
   }
 }
 #guide form {
+  align-items: center;
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: 12px;
+  gap: 6px;
+}
+#guide form button {
+  padding-inline: 0.45em;
+}
+#guide-reset {
+  display: none;
+  border-style: dashed;
+  border-radius: 8px;
+}
+@media (max-height: 520px), (max-width: 760px) {
+  #guide-reset:not([hidden]) {
+    display: block;
+  }
+  .hud--top .hint-box {
+    gap: 1px;
+  }
+  #reef-goal {
+    font-size: 14px;
+    line-height: 1.05;
+  }
+  .hud--top .hint {
+    line-height: 1.1;
+    background-size: 100% 1.1em;
+  }
+}
+.title,
+.hint,
+#reef-goal {
+  background-color: var(--paper);
 }
 #resume {
-  padding-inline: 18px;
   background: var(--mint);
 }
 body:has(#guide[open]) .page * {
   animation-play-state: paused;
 }
+#motion[aria-disabled='true'] {
+  border-style: dashed;
+}
+#motion[aria-pressed='true'],
 #sound[aria-pressed='true'],
 #music[aria-pressed='true'] {
   background: var(--yellow);

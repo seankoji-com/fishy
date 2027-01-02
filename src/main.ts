@@ -3,6 +3,7 @@ import './styles.css';
 import './reef.css';
 import './farm.css';
 import { startAnalytics } from './analytics';
+import { setupMotion, reducedMotion } from './ui/motion';
 import { createFarm } from './ui/farm';
 import { petNames, DAY_MS, sideDish, crops, capacity } from './game/farm';
 import { CUSTOMER_NAMES } from './ui/art';
@@ -61,6 +62,7 @@ function findStorage(): StorageLike | null {
   }
 }
 
+setupMotion(document.querySelector<HTMLButtonElement>('#motion')!);
 const sound = createSound(
   document.querySelector<HTMLButtonElement>('#sound')!,
   document.querySelector<HTMLButtonElement>('#music')!,
@@ -123,8 +125,41 @@ let notice: { text: string; until: number } | null = null;
 // Screen reader news. What happened is collected in `news` and read out with
 // the next hint, in one message, so nothing is said twice.
 let news: string[] = [];
-const touch = matchMedia('(pointer: coarse)');
-let spoken: Hint = hintFor(state, clock.now(), touch.matches);
+// Hybrid devices keep their primary pointer even after the player switches inputs.
+let touch = matchMedia('(pointer: coarse)').matches;
+document.addEventListener(
+  'pointerdown',
+  (event) => {
+    touch = event.pointerType === 'touch' || event.pointerType === 'pen';
+  },
+  true,
+);
+document.addEventListener(
+  'keydown',
+  (event) => {
+    if (
+      !event.repeat &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      [
+        'ArrowLeft',
+        'ArrowRight',
+        'ArrowUp',
+        'ArrowDown',
+        'Shift',
+        ' ',
+        'Enter',
+        'Tab',
+        'p',
+        'P',
+      ].includes(event.key)
+    )
+      touch = false;
+  },
+  true,
+);
+let spoken: Hint = hintFor(state, clock.now(), touch);
 
 /** Why the cat cannot walk just now, said once per try. */
 function cannotWalk(): boolean {
@@ -375,7 +410,7 @@ function render(): void {
     waterKey = water.key;
     news.push(water.text);
   }
-  const hint = hintFor(state, now, touch.matches);
+  const hint = hintFor(state, now, touch);
   const fight = app.update(state, now, hint, notice?.text ?? null);
   sound.reel(fight);
   speak(hint);
@@ -406,7 +441,7 @@ function speak(hint: Hint): void {
       (spoken.id === 'missed-wait' && hint.id === 'wait');
     if (spoken.id === 'missed' && hint.id === 'missed-wait') {
       // The miss has been said. A cast straight after it is only a new wait.
-      parts.push(hintFor({ ...state, lastOutcome: null }, clock.now(), touch.matches).text);
+      parts.push(hintFor({ ...state, lastOutcome: null }, clock.now(), touch).text);
     } else if ((spoken.id === 'pull' || spoken.id === 'tight') && hint.id === 'fight') {
       // The pull is over. One word, not the whole lesson again.
       if (state.phase.kind === 'fighting' && allClear(spoken.text, state.phase.holding))
@@ -465,6 +500,7 @@ const yard = createFarm(
   },
   commit,
   yardClock.now,
+  () => touch,
   () => sound.cluck(),
 );
 function visitFarm() {
@@ -476,20 +512,56 @@ visit.addEventListener('click', visitFarm);
 homeSign.addEventListener('click', visitFarm);
 const resetDialog = document.querySelector<HTMLDialogElement>('#reset-confirm')!;
 function pauseFor(dialog: HTMLDialogElement) {
+  const home = yard.dialog.open;
+  const activity = document.querySelector<HTMLDialogElement>(
+    '#house[open], #reef-trip[open], #westont[open]',
+  );
   if (
-    document.querySelector('dialog[open]') ||
+    (home && dialog !== guide) ||
+    document.querySelector('dialog[open]:not(#farm, #house, #reef-trip, #westont)') ||
+    (activity && !activity.querySelector<HTMLElement>('[data-break]')?.getClientRects().length) ||
     document.querySelector('#rotate')!.getClientRects().length
   )
     return;
-  app.letGo();
-  clock.pause();
+  if (dialog === guide) {
+    guide.querySelector('#guide-heading')!.textContent = home ? 'Taking a break' : 'Fishing break';
+    guide.querySelector<HTMLElement>('#home-help')!.hidden = !home || !!activity;
+    guide.querySelector<HTMLElement>('#guide-reset')!.hidden =
+      home || document.querySelector('#reset')!.getAttribute('aria-disabled') === 'true';
+    guide.querySelector<HTMLElement>('#dock-help')!.hidden = home;
+    guide.querySelector('#rod-help')!.textContent = touch
+      ? 'Longer Rod? Tap near or deep, then tap Cast.'
+      : 'Longer Rod? Tap Shift or Space for near. Hold and release for far. P pauses.';
+    guide.querySelector('#home-help')!.textContent = touch
+      ? 'Tap a button to use it. In the yard, tap the sign to follow the path. Tap Pause to take a break.'
+      : 'Walk with the arrows. Hold Shift to run. Press Space to use what’s nearby, or tap its button. Press P to pause or resume.';
+    guide.querySelector('#resume')!.textContent = home ? 'Keep playing' : 'Keep fishing';
+  }
+  if (home) {
+    yard.stopWalking();
+    yardClock.pause();
+  } else {
+    app.letGo();
+    clock.pause();
+  }
   dialog.showModal();
   sound.pause(true);
 }
+document.addEventListener('click', (event) => {
+  if (event.target instanceof Element && event.target.closest('[data-break]')) pauseFor(guide);
+});
+document.querySelector('#guide-reset')!.addEventListener('click', () => {
+  guide.close();
+  document.querySelector<HTMLButtonElement>('#reset')!.click();
+});
+document.querySelector('#yard-pause')!.addEventListener('click', () => pauseFor(guide));
 document.querySelector('#pause')!.addEventListener('click', () => pauseFor(guide));
 document.addEventListener('keydown', (event) => {
   if (
     changed.open ||
+    event.defaultPrevented ||
+    (event.target instanceof Element &&
+      event.target.closest('input, textarea, select, [contenteditable]')) ||
     event.repeat ||
     event.ctrlKey ||
     event.metaKey ||
@@ -503,16 +575,24 @@ document.addEventListener('keydown', (event) => {
 function paused() {
   return document.hidden || guide.open || resetDialog.open || changed.open;
 }
-function resumeDock(event: Event) {
-  if (paused() || yard.dialog.open) return;
+function resumeGame(event: Event) {
+  if (paused()) return;
   sound.pause(false);
-  if (event.target === guide)
-    document.querySelector<HTMLButtonElement>('#action')!.focus({ preventScroll: true });
-  clock.resume();
+  yardClock.resume();
+  if (yard.dialog.open) {
+    const dive = document.querySelector<HTMLButtonElement>('#reef-trip[open] #net');
+    if (dive) dive.focus({ preventScroll: true });
+    else if (!document.querySelector('#house[open], #westont[open]'))
+      yard.dialog.focus({ preventScroll: true });
+  } else {
+    if (event.target === guide)
+      document.querySelector<HTMLButtonElement>('#action')!.focus({ preventScroll: true });
+    clock.resume();
+  }
   startLoop();
 }
-guide.addEventListener('close', resumeDock);
-resetDialog.addEventListener('close', resumeDock);
+guide.addEventListener('close', resumeGame);
+resetDialog.addEventListener('close', resumeGame);
 
 function frame(): void {
   if (paused()) {
@@ -524,7 +604,7 @@ function frame(): void {
     const now = clock.now();
     if (returnedAt !== null) {
       const progress = (now - returnedAt) / 280;
-      if (progress >= 1 || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      if (progress >= 1 || reducedMotion()) {
         dockPage.style.filter = '';
         returnedAt = null;
       } else dockPage.style.filter = `brightness(${0.65 + 0.35 * progress})`;
@@ -550,16 +630,18 @@ document.addEventListener('visibilitychange', () => {
     clock.pause();
     yardClock.pause();
     sound.pause(true);
+    savePierTime();
   } else {
-    yardClock.resume();
     if (paused()) return;
+    yardClock.resume();
     sound.pause(false);
     if (!yard.dialog.open) clock.resume();
     startLoop();
   }
 });
 
-window.addEventListener('pagehide', () => {
+window.addEventListener('pagehide', savePierTime);
+function savePierTime() {
   if (!changed.open && state.dayEndsAt !== null) {
     const now = clock.now();
     const current = tick(state, now);
@@ -569,7 +651,7 @@ window.addEventListener('pagehide', () => {
     };
     persist(JSON.stringify(toSave(final)));
   }
-});
+}
 if (document.hidden) clock.pause();
 if (state.onPier) state = startShift(state, clock.now());
 else {

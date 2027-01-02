@@ -80,6 +80,10 @@ body[data-sunset='true'] #scene > rect:first-of-type {
 #land [data-barn] .wash {
   stroke: none;
 }
+[data-prompt] {
+  stroke-width: 7px;
+  stroke-linejoin: round;
+}
 .yard-letter {
   stroke: var(--paper);
   stroke-width: 3px;
@@ -98,7 +102,8 @@ body[data-sunset='true'] #scene > rect:first-of-type {
 #farm header,
 #farm footer {
   position: absolute;
-  inset: 2% 2% auto;
+  inset: max(2%, env(safe-area-inset-top)) max(2%, env(safe-area-inset-right)) auto
+    max(2%, env(safe-area-inset-left));
   gap: 1vw;
   text-align: center;
   justify-content: space-between;
@@ -109,12 +114,17 @@ body[data-sunset='true'] #scene > rect:first-of-type {
   padding: 0.15em 0.6em;
   border-radius: 12px 20px 10px 18px;
 }
+/* Keep the middle of the sky clear for the breeding centre sign. */
+#outing[hidden] + #produce {
+  margin-left: auto;
+}
 #farm h2 {
   font-size: 1.34em;
   transform: rotate(-2deg);
 }
 #farm footer {
-  inset: auto 1% 2%;
+  inset: auto max(1%, env(safe-area-inset-right)) max(2%, env(safe-area-inset-bottom))
+    max(1%, env(safe-area-inset-left));
   flex-direction: column;
   gap: calc(3 * var(--u));
   /* The space round the news and the buttons lets taps through to the yard,
