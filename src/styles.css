@@ -1311,6 +1311,12 @@ button:focus-visible,
 /* under, and a pulling fish turns the button and the hint pink.       */
 /* ------------------------------------------------------------------ */
 
+@media (prefers-reduced-motion: reduce) {
+  html:not(.calm) * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
 html.calm {
   *,
   *::before,

@@ -142,9 +142,18 @@ document.addEventListener(
       !event.ctrlKey &&
       !event.metaKey &&
       !event.altKey &&
-      ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' ', 'Enter', 'Tab', 'p', 'P'].includes(
-        event.key,
-      )
+      [
+        'ArrowLeft',
+        'ArrowRight',
+        'ArrowUp',
+        'ArrowDown',
+        'Shift',
+        ' ',
+        'Enter',
+        'Tab',
+        'p',
+        'P',
+      ].includes(event.key)
     )
       touch = false;
   },

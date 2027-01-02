@@ -173,6 +173,9 @@
 body:has(#guide[open]) .page * {
   animation-play-state: paused;
 }
+#motion[aria-disabled='true'] {
+  border-style: dashed;
+}
 #motion[aria-pressed='true'],
 #sound[aria-pressed='true'],
 #music[aria-pressed='true'] {

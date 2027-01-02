@@ -5159,6 +5159,13 @@ async function breedingCentre(browser, url, viewport) {
       (await page.locator('.boxes button').first().textContent()).includes('2/10'),
     `${name}: the portal leads to the centre, where both parrotfish share a box`,
   );
+  check(
+    await page.evaluate(() => {
+      const sign = document.querySelector('#land [data-sign] text').getBoundingClientRect();
+      return document.querySelector('#produce').getBoundingClientRect().left > sign.right;
+    }),
+    name + ' coins stay clear of the breeding centre sign',
+  );
   await p.shot('centre');
   check(
     await page.locator('#farm').evaluate((farm) =>
