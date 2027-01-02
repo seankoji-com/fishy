@@ -213,6 +213,7 @@ p {
 
 .hud--top {
   top: 0;
+  padding-top: max(var(--gap), env(safe-area-inset-top));
   align-items: flex-start;
 }
 
@@ -1310,7 +1311,7 @@ button:focus-visible,
 /* under, and a pulling fish turns the button and the hint pink.       */
 /* ------------------------------------------------------------------ */
 
-@media (prefers-reduced-motion: reduce) {
+html.calm {
   *,
   *::before,
   *::after {

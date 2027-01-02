@@ -98,7 +98,8 @@ body[data-sunset='true'] #scene > rect:first-of-type {
 #farm header,
 #farm footer {
   position: absolute;
-  inset: 2% 2% auto;
+  inset: max(2%, env(safe-area-inset-top)) max(2%, env(safe-area-inset-right)) auto
+    max(2%, env(safe-area-inset-left));
   gap: 1vw;
   text-align: center;
   justify-content: space-between;
@@ -114,7 +115,8 @@ body[data-sunset='true'] #scene > rect:first-of-type {
   transform: rotate(-2deg);
 }
 #farm footer {
-  inset: auto 1% 2%;
+  inset: auto max(1%, env(safe-area-inset-right)) max(2%, env(safe-area-inset-bottom))
+    max(1%, env(safe-area-inset-left));
   flex-direction: column;
   gap: calc(3 * var(--u));
   /* The space round the news and the buttons lets taps through to the yard,

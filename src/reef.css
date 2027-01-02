@@ -54,6 +54,7 @@
 #pause,
 #resume,
 #sound,
+#motion,
 #music {
   background: var(--paper);
   color: var(--ink);
@@ -83,10 +84,18 @@
   background: var(--paper);
   padding: 22px;
 }
+#yard-pause,
 #pause {
   font-size: clamp(16px, calc(var(--u) * 10), 22px);
 }
 @media (max-width: 900px) {
+  #farm #yard-pause {
+    min-width: 44px;
+    font-size: 18px;
+  }
+  #yard-pause span {
+    display: none;
+  }
   #pause {
     font-size: 0;
     min-width: 44px;
@@ -122,18 +131,22 @@
   }
 }
 #guide form {
+  align-items: center;
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: 12px;
+  gap: 6px;
+}
+#guide form button {
+  padding-inline: 0.45em;
 }
 #resume {
-  padding-inline: 18px;
   background: var(--mint);
 }
 body:has(#guide[open]) .page * {
   animation-play-state: paused;
 }
+#motion[aria-pressed='true'],
 #sound[aria-pressed='true'],
 #music[aria-pressed='true'] {
   background: var(--yellow);

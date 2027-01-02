@@ -2877,7 +2877,7 @@ async function farmFits(page, name) {
         farm.open &&
         farm.scrollHeight <= farm.clientHeight &&
         farm.scrollWidth <= farm.clientWidth &&
-        buttons.map((button) => button.id).join(',') === 'path,upgrade,sleep' &&
+        buttons.map((button) => button.id).join(',') === 'path,yard-pause,upgrade,sleep' &&
         buttons.every((button) => {
           const r = button.getBoundingClientRect();
           return (
@@ -3018,7 +3018,7 @@ async function extras(browser, url) {
       `the full pause guide fits at ${viewport.width}x${viewport.height}`,
     );
     await smallPage.screenshot({ path: join(shots, `guide-${viewport.width}.png`) });
-    for (const id of ['resume', 'sound', 'music']) {
+    for (const id of ['resume', 'sound', 'music', 'motion']) {
       await smallPage.keyboard.press('Tab');
       await smallPage.focus('#' + id);
       check(
@@ -3323,6 +3323,8 @@ async function extras(browser, url) {
   await blockedPage.keyboard.press('ArrowLeft');
   await blockedPage.locator('#sound').click();
   await blockedPage.locator('#sound[aria-pressed="false"]').waitFor();
+  await blockedPage.locator('#motion').click();
+  check((await blockedPage.locator('html.calm').count()) === 1, 'calm works with blocked storage');
   await blockedPage.locator('#music').click();
   check(
     (await blockedPage.locator('#music').getAttribute('aria-pressed')) === 'false',
@@ -3506,6 +3508,12 @@ async function farmAndCasting(browser, url) {
   );
   await p.play(100);
   check(
+    (await page.locator('#hint').textContent()) === 'Shift or Space · tap near, hold far',
+    'keyboard movement on a touch device switches the casting hint',
+  );
+  await p.click('#spot-deep');
+  await p.play(100);
+  check(
     (await page.locator('#hint').textContent()) === 'Tap near or deep, then Cast',
     'touch players see how to select a casting spot',
   );
@@ -3624,6 +3632,18 @@ async function paidGarden(browser, url) {
     await p.click('[data-buy="chicken"]');
     check((await p.count('[data-barn] [data-chicken]')) === i, `paid chicken ${i} appears`);
   }
+  check(
+    (await p.count('[data-buy="chicken"]:focus')) === 1,
+    'buying keeps the selected upgrade focused',
+  );
+  await p.click('#market-back');
+  await p.click('#upgrades');
+  check(
+    (await p.count('[data-buy="chicken"]:focus')) === 1,
+    'reopening upgrades restores the last choice',
+  );
+  await page.keyboard.press('p');
+  check(!(await p.count('#guide[open]')), 'pause leaves an open shop in control');
   await p.click('#market-back');
   const henAt = () => page.locator('[data-chicken="0"]').getAttribute('transform');
   const henBefore = await henAt();
@@ -3758,6 +3778,52 @@ async function surpriseCatches(browser, url, viewport, calm = false) {
   await p.shot('sold');
   check((await p.sell()) === 20 && (await p.look()).carrying === 'none', label + ' seal sold once');
   check(errors.length === 0, label + ' no page errors');
+  await context.close();
+}
+
+async function homeBreak(browser, url) {
+  const { context, page, errors } = await openHandDriven(browser, url, {
+    home: true,
+    viewport: PHONE_SMALLEST,
+    deviceScaleFactor: 1,
+  });
+  const p = player(page, 'home-break');
+  await p.play(1000);
+  await page.keyboard.down('ArrowLeft');
+  await p.play(150);
+  await page.keyboard.press('p');
+  await page.keyboard.up('ArrowLeft');
+  await page.waitForSelector('#guide[open]');
+  const yard = await page.locator('#land').innerHTML();
+  await p.game('hide', true);
+  await p.game('hide', false);
+  await p.play(4000);
+  check(yard === (await page.locator('#land').innerHTML()), 'a tab switch keeps the yard paused');
+  await p.click('#motion');
+  await p.click('#resume');
+  await page.waitForSelector('#farm:focus');
+  await p.play(100);
+  const cat = '#home-cat [data-kitty]';
+  const before = await feet(page, cat);
+  await p.play(500);
+  check(before.x === (await feet(page, cat)).x, 'resuming releases the held arrow');
+  await page.reload();
+  await p.play(500);
+  await p.click('#yard-pause');
+  check((await page.locator('#motion[aria-pressed=true]').count()) === 1, 'calm survives reload');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.waitForSelector('#motion[aria-disabled=true]');
+  await p.click('#motion');
+  check((await page.locator('html.calm').count()) === 1, 'device motion preference wins');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.waitForSelector('#motion[aria-disabled=false]');
+  await p.click('#motion');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#farm:focus');
+  check(
+    !(await page.locator('html.calm').count()) && !errors.length,
+    'normal motion returns without errors',
+  );
   await context.close();
 }
 
@@ -6492,6 +6558,7 @@ const browser = await chromium.launch({
 });
 
 try {
+  await homeBreak(browser, url);
   await rainyFishing(browser, url);
   await surpriseCatches(browser, url, TABLET);
   await surpriseCatches(browser, url, PHONE_SMALLEST, true);

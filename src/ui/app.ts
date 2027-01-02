@@ -5,6 +5,7 @@
  * reel, Put in bucket, Sell). `update` is safe to call every frame; it only
  * touches the DOM where something has changed.
  */
+import { reducedMotion } from './motion';
 import { NIGHT_HINT, THING_NAME, TENSION_WARNING, type Hint } from '../game/hints';
 import { crops, sideDish } from '../game/farm';
 import {
@@ -618,7 +619,6 @@ export function createApp(root: Document, handlers: AppHandlers): App {
     }
   });
 
-  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   items.stall.button.addEventListener('click', () => handlers.buy('stall'));
   items.rod.button.addEventListener('click', () => handlers.buy('rod'));
   sea.addEventListener('click', () => handlers.seaRod());
@@ -777,7 +777,7 @@ export function createApp(root: Document, handlers: AppHandlers): App {
       setText('coins', coins, String(state.coins));
       setText('coins-unit', coinsUnit, state.coins === 1 ? 'coin' : 'coins');
 
-      const calm = reducedMotion.matches;
+      const calm = reducedMotion();
       const fight = fightView(state, now, calm);
       const view = sceneView(state, now, fight);
       const visitor = visitorView(state, now, calm);
