@@ -762,6 +762,7 @@ async function wordsOnWaterHaveHalo(page, when, expected) {
             const style = getComputedStyle(word);
             return {
               word: word.textContent,
+              cue: word.matches('[data-fight="shout"]'),
               shown: box.width > 0 && style.visibility !== 'hidden',
               // Where the middle of the word is, in scene units.
               x: (box.left + box.width / 2 - frame.left) / scale,
@@ -771,7 +772,8 @@ async function wordsOnWaterHaveHalo(page, when, expected) {
           })
           // The water starts below the dock, which stands in it up to its
           // end. A word that straddles the waterline counts as on the water.
-          .filter(({ shown, x, y }) => shown && y > waterY - 10 && x > deckEnd)
+          // The pull cue keeps its halo even when it clears the waves.
+          .filter(({ shown, x, y, cue }) => shown && (cue || y > waterY - 10) && x > deckEnd)
       );
     },
     { across: SCENE.width, waterY: WATER_Y, deckEnd: DECK_END },
@@ -782,7 +784,7 @@ async function wordsOnWaterHaveHalo(page, when, expected) {
     bare.length === 0 && missing.length === 0,
     `${when}: the words on the water have the paper halo` +
       (bare.length ? ` (no halo: ${bare.join(', ')})` : '') +
-      (missing.length ? ` (not on the water: ${missing.join(', ')})` : ''),
+      (missing.length ? ` (missing label: ${missing.join(', ')})` : ''),
   );
 }
 
@@ -1566,6 +1568,13 @@ async function theWholeLoop(browser, url, label, viewport, options = {}, input =
       );
       await letteringIsReadable(page, 'pulling', ['Let go!', 'near']);
       await wordsOnWaterHaveHalo(page, 'pulling', ['Let go!', 'near']);
+      check(
+        await page.locator('[data-fight="shout"]').evaluate((cue, water) => {
+          const scene = document.querySelector('#scene').getBoundingClientRect();
+          return cue.getBoundingClientRect().bottom < scene.top + scene.height * water;
+        }, WATER_Y / SCENE.height),
+        'the pull cue clears the waterline',
+      );
       await p.shot('10-fight-pulling');
     },
     async letGo() {
