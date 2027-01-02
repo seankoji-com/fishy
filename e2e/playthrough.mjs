@@ -5409,10 +5409,12 @@ async function walkSigns(browser, url) {
   await page.mouse.move(arrowBox.x + arrowBox.width / 2, arrowBox.y + arrowBox.height / 2);
   await page.mouse.down();
   await p.play(80);
+  check((await p.look()).walking, 'an uncaptured arrow starts the walk');
   await page.mouse.move(10, 200);
   await page.mouse.up();
-  await p.play(20);
-  check(!(await p.look()).walking, 'lifting outside an uncaptured arrow ends the walk');
+  // Releasing within reach walks the last few steps back to the bucket.
+  await p.play(100);
+  check(await atBucket(), 'lifting outside an uncaptured arrow ends the walk at the bucket');
 
   // Clicks with no press behind them can also reel a fish all the way in.
   await p.walkTo('edge');
